@@ -188,6 +188,133 @@ namespace MiniFanControl
                 : string.Format("{0,2}{1}", cpuT, tUnit);
         }
 
+        internal bool HasVisibleCpuSubGrid()
+        {
+            return (ShowCpuCores && _status.CpuCoreLoads != null && _status.CpuCoreLoads.Length > 0)
+                || (ShowCpuThreads && _status.CpuThreadLoads != null && _status.CpuThreadLoads.Length > 0);
+        }
+
+        internal bool HasAnyCoreTemp()
+        {
+            if (_status.CpuCoreTemps == null) return false;
+            for (int i = 0; i < _status.CpuCoreTemps.Length; i++)
+            {
+                if (_status.CpuCoreTemps[i] > 0) return true;
+            }
+            return false;
+        }
+
+        internal void GetCpuGridLayout(bool vertical, int itemCount, out int cols, out int rows)
+        {
+            if (itemCount <= 0)
+            {
+                cols = 0;
+                rows = 0;
+                return;
+            }
+            if (vertical)
+            {
+                if (itemCount <= 2) cols = itemCount;
+                else if (itemCount <= 16) cols = 2;
+                else if (!ShowClocks && !ShowPeaks) cols = 4;
+                else if (!ShowClocks || !ShowPeaks) cols = 3;
+                else cols = 2;
+            }
+            else
+            {
+                if (itemCount <= 6) cols = itemCount;
+                else if (itemCount <= 16) cols = 6;
+                else cols = 8;
+            }
+            rows = (itemCount + cols - 1) / cols;
+        }
+
+        internal int GetCpuGridSectionHeight(bool vertical, int itemCount, float sc, int rowH)
+        {
+            if (itemCount <= 0) return 0;
+            int cols, rows;
+            GetCpuGridLayout(vertical, itemCount, out cols, out rows);
+            int gridRowH = Math.Max(14, (int)Math.Round(rowH * 0.84f));
+            int hdrH = (int)Math.Round(13 * sc);
+            return hdrH + rows * gridRowH + (int)Math.Round(4 * sc);
+        }
+
+        internal int GetCpuSubGridHeight(bool vertical, float sc, int rowH)
+        {
+            int h = 0;
+            if (ShowCpuCores && _status.CpuCoreLoads != null && _status.CpuCoreLoads.Length > 0)
+                h += GetCpuGridSectionHeight(vertical, _status.CpuCoreLoads.Length, sc, rowH);
+            if (ShowCpuThreads && _status.CpuThreadLoads != null && _status.CpuThreadLoads.Length > 0)
+                h += GetCpuGridSectionHeight(vertical, _status.CpuThreadLoads.Length, sc, rowH);
+            return h;
+        }
+
+        internal static string FormatCpuUnitLabel(bool isCores, int index, bool isHybrid, bool isPerf, string effArchLabel)
+        {
+            string prefix = isCores ? "C" : "T";
+            if (!isHybrid)
+                return string.Format("{0}{1}", prefix, index);
+            string effSuffix = (!string.IsNullOrEmpty(effArchLabel) && effArchLabel.EndsWith("c", StringComparison.OrdinalIgnoreCase)) ? "c" : "e";
+            return string.Format("{0}{1}{2}", prefix, index, isPerf ? "p" : effSuffix);
+        }
+
+        internal string FormatCpuUnitValue(int tempC, int loadPct, int clockMhz)
+        {
+            bool hasTemp = tempC > 0;
+            bool hasLoad = ShowCpuLoad && loadPct >= 0;
+            bool hasClock = ShowClocks && clockMhz > 0;
+            int clampedLoad = Math.Max(0, Math.Min(100, loadPct));
+            string clkPart = hasClock ? string.Format("{0}M", clockMhz) : null;
+
+            if (hasTemp)
+            {
+                int dispT = TelemetrySessionStats.ToDisplayTemp(tempC, UseFahrenheit);
+                if (hasLoad && hasClock)
+                    return string.Format("{0,2}° {1,3}% {2}", dispT, clampedLoad, clkPart);
+                if (hasClock)
+                    return string.Format("{0,2}° {1}", dispT, clkPart);
+                if (hasLoad)
+                    return string.Format("{0,2}° {1,3}%", dispT, clampedLoad);
+                return string.Format("{0,2}{1}", dispT, TelemetrySessionStats.TempUnit(UseFahrenheit));
+            }
+
+            if (hasLoad && hasClock)
+                return string.Format("{0,3}% {1}", clampedLoad, clkPart);
+            if (hasClock)
+                return string.Format("{0}MHz", clockMhz);
+            return string.Format("{0,3}%", clampedLoad);
+        }
+
+        internal string FormatCoreOverlayPeak(int coreIndex)
+        {
+            if (!ShowPeaks || Stats == null) return null;
+            if (Stats.GetMaxCoreTemp(coreIndex) > 0)
+            {
+                return FormatSingleTracker(
+                    Stats.GetMinCoreTemp(coreIndex),
+                    Stats.GetMaxCoreTemp(coreIndex),
+                    Stats.GetAvgCoreTemp(coreIndex),
+                    "°");
+            }
+            return FormatSingleTracker(
+                Stats.GetMinCoreLoad(coreIndex),
+                Stats.GetMaxCoreLoad(coreIndex),
+                Stats.GetAvgCoreLoad(coreIndex),
+                "%",
+                true);
+        }
+
+        internal string FormatThreadOverlayPeak(int threadIndex)
+        {
+            if (!ShowPeaks || Stats == null) return null;
+            return FormatSingleTracker(
+                Stats.GetMinThreadLoad(threadIndex),
+                Stats.GetMaxThreadLoad(threadIndex),
+                Stats.GetAvgThreadLoad(threadIndex),
+                "%",
+                true);
+        }
+
         internal string FormatGpuOverlayValue()
         {
             bool hasGpuTemp = ShowGpu && _status.GpuTemp > 0;
@@ -216,6 +343,39 @@ namespace MiniFanControl
             if (gpuLoadPart != null)
                 return gpuLoadPart;
             return "N/A";
+        }
+
+        private static string ExpandPowerModeLabel(string shortTag)
+        {
+            if (string.IsNullOrEmpty(shortTag)) return "Balanced";
+            if (shortTag.Equals("Perf", StringComparison.OrdinalIgnoreCase)) return "Performance";
+            if (shortTag.Equals("Sil", StringComparison.OrdinalIgnoreCase)) return "Silent";
+            if (shortTag.Equals("Bal", StringComparison.OrdinalIgnoreCase)) return "Balanced";
+            return shortTag;
+        }
+
+        internal void FormatModeOverlayRow(bool vertical, out string label, out string value)
+        {
+            bool wantFan = ShowMode && !IsEffectivelyReadOnly();
+            bool wantPwr = ShowPowerMode && !string.IsNullOrEmpty(_powerModeSummary);
+            string fanPart = !string.IsNullOrEmpty(_modeSummary) ? _modeSummary : (!string.IsNullOrEmpty(_status.Mode) ? _status.Mode : "Auto");
+
+            if (wantPwr && wantFan)
+            {
+                label = vertical ? "Pwr / Fan" : "MODE";
+                string fanClean = fanPart.IndexOf('/') >= 0 ? fanPart.Replace("/", "·") : fanPart;
+                value = string.Format("{0} / {1}", _powerModeSummary, fanClean);
+            }
+            else if (wantPwr)
+            {
+                label = vertical ? "Power Mode" : "PWR MODE";
+                value = vertical ? ExpandPowerModeLabel(_powerModeSummary) : _powerModeSummary;
+            }
+            else
+            {
+                label = vertical ? "Mode" : "MODE";
+                value = fanPart;
+            }
         }
 
         private string FormatPowerOverlayValue()
@@ -523,9 +683,10 @@ namespace MiniFanControl
 
             if (ShouldShowModeRow())
             {
-                string modeVal = !string.IsNullOrEmpty(_modeSummary) ? _modeSummary : (!string.IsNullOrEmpty(_status.Mode) ? _status.Mode : "Auto");
+                string modeLbl, modeVal;
+                FormatModeOverlayRow(false, out modeLbl, out modeVal);
                 list.Add(new HorizColumn {
-                    Key = "MODE", Label = "MODE", Value = modeVal, Peak = null,
+                    Key = "MODE", Label = modeLbl, Value = modeVal, Peak = null,
                     LabelBrush = bLabel, ValueBrush = bWhite, PeakBrush = bPeak,
                     SparkSamples = null, SparkColor = Color.Empty
                 });
@@ -583,9 +744,9 @@ namespace MiniFanControl
                 }
                 else if (col.Key == "MODE")
                 {
-                    float lblW = g.MeasureString("MODE", _fontLabel).Width;
+                    float lblW = g.MeasureString(col.Label, _fontLabel).Width;
                     float valW = g.MeasureString(col.Value, _fontVal).Width;
-                    float modeW = lblW + valW + (10f * sc);
+                    float modeW = Math.Max(lblW, valW) + (10f * sc);
                     col.MinWidth = Math.Max(38f * sc, modeW);
                 }
                 else

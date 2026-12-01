@@ -353,10 +353,16 @@ namespace MiniFanControl
 
         private bool _simulatedReg14Configured = false;
         private bool? _sioPolarityOverride = null;
+        private bool? _lastKnownSioInverted = null;
 
         public void SetSuperIoPolarityOverride(bool? inverted)
         {
             _sioPolarityOverride = inverted;
+        }
+
+        public void ResetSuperIoPolarityCache()
+        {
+            _lastKnownSioInverted = null;
         }
 
         /// <summary>
@@ -364,15 +370,18 @@ namespace MiniFanControl
         /// - Bit 7 = 1 (Active High, e.g. 0xC7): Direct polarity (0x00 = 0% stop, 0xFF = 100% full speed)
         /// - Bit 7 = 0 (Active Low / chip reset default after sleep/resume): Inverted polarity (0x00 = 100% full, 0xFF = 0% stop)
         /// Dynamically tracking Reg 0x14 prevents fans running backwards if BIOS or Modern Standby resets Bit 7.
+        /// If Reg 0x14 transiently reads 0xFF (bus contention or S0ix reset), falls back to the last valid polarity.
         /// </summary>
         public bool IsSuperIoPwmInverted()
         {
             if (SuperIoBaseAddr == 0) return false;
             if (_sioPolarityOverride.HasValue) return _sioPolarityOverride.Value;
             byte reg14 = ReadSuperIoHwReg(0x14);
-            if (reg14 == 0xFF) return false;
+            if (reg14 == 0xFF) return _lastKnownSioInverted.HasValue ? _lastKnownSioInverted.Value : false;
             if (_isSimulatedMode && !_simulatedReg14Configured) return false;
-            return (reg14 & 0x80) == 0;
+            bool inverted = (reg14 & 0x80) == 0;
+            _lastKnownSioInverted = inverted;
+            return inverted;
         }
 
         public static byte EncodeSuperIoDuty(int pct, bool inverted)
@@ -752,20 +761,6 @@ namespace MiniFanControl
                 return allOk;
             }
 
-            byte autoModeVal = 0x00;
-            WritePortByte(addrPort, 0x15);
-            WritePortByte(dataPort, autoModeVal);
-            WritePortByte(addrPort, 0x16);
-            WritePortByte(dataPort, autoModeVal);
-            WritePortByte(addrPort, 0x17);
-            WritePortByte(dataPort, autoModeVal);
-            if (_isSimulatedMode)
-            {
-                _simulatedSioRegs[0x15] = autoModeVal;
-                _simulatedSioRegs[0x16] = autoModeVal;
-                _simulatedSioRegs[0x17] = autoModeVal;
-            }
-
             // Determine current CPU temperature so hot workloads / anti-cheat pauses never drop to 35%
             int effectiveCpuTemp = 0;
             if (hintCpuTempC.HasValue)
@@ -781,9 +776,27 @@ namespace MiniFanControl
                 else if (_lastStatusCache.CpuTemp >= 15 && _lastStatusCache.CpuTemp <= 115) effectiveCpuTemp = _lastStatusCache.CpuTemp;
             }
 
-            // Safe baseline PWM duty: 35% quiet floor when cool/idle, 60% under active load / anti-cheat pause, 75% at >= 80°C
+            // Safe baseline PWM duty: 35% quiet floor when cool/idle, 60% under active load / anti-cheat pause, 75% at >= 80°C.
+            // Sync 7-bit manual mode registers (0x15..0x17, Bit 7 = 0) with polarity-encoded duty7 BEFORE writing 8-bit extended
+            // registers (0x63/0x6B/0x73). Writing raw 0x00 to 0x15..0x17 on Active-Low/Inverted IT8613E (Reg 0x14 Bit 7 = 0)
+            // commands 100% full-blast PWM!
             int safePct = ComputeSafeSuperIoFallbackPct(effectiveCpuTemp, thermalLoadContext);
             byte safeDuty = EncodeSuperIoDuty(safePct, IsSuperIoPwmInverted());
+            byte safeDuty7 = (byte)((safeDuty * 127) / 255); // Bit 7 = 0 (manual mode), Bits 6:0 synced to safeDuty polarity
+
+            WritePortByte(addrPort, 0x15);
+            WritePortByte(dataPort, safeDuty7);
+            WritePortByte(addrPort, 0x16);
+            WritePortByte(dataPort, safeDuty7);
+            WritePortByte(addrPort, 0x17);
+            WritePortByte(dataPort, safeDuty7);
+            if (_isSimulatedMode)
+            {
+                _simulatedSioRegs[0x15] = safeDuty7;
+                _simulatedSioRegs[0x16] = safeDuty7;
+                _simulatedSioRegs[0x17] = safeDuty7;
+            }
+
             if (!WriteSuperIoHwReg(0x63, safeDuty)) allOk = false;
             if (!WriteSuperIoHwReg(0x6B, safeDuty)) allOk = false;
             if (Profile == null || Profile.HasDualFans)

@@ -93,6 +93,8 @@ namespace MiniFanControl
         public bool IsXmasTheme = false;
 
         public bool ShowCpu = true;
+        public bool ShowCpuCores = false;
+        public bool ShowCpuThreads = false;
         public bool ShowGpu = true;
         public bool ShowPower = true;
         public bool ShowFps = true;
@@ -101,6 +103,7 @@ namespace MiniFanControl
         public bool ShowApuFan = true;
         public bool ShowSysFan = true;
         public bool ShowMode = true;
+        public bool ShowPowerMode = false;
         public bool ShowPeaks = true;
         // 0 = Peaks (▲), 1 = Lows (▼), 2 = Min/Max (▼▲), 3 = Avg (~)
         public int PeakTrackerMode = 0;
@@ -167,9 +170,9 @@ namespace MiniFanControl
 
         private bool ShouldShowModeRow()
         {
-            if (!ShowMode) return false;
-            if (IsEffectivelyReadOnly()) return false;
-            return true;
+            bool wantFan = ShowMode && !IsEffectivelyReadOnly();
+            bool wantPwr = ShowPowerMode && !string.IsNullOrEmpty(_powerModeSummary);
+            return wantFan || wantPwr;
         }
 
         private int ComputeDisplayAvgFps(int curLiveFps)
@@ -227,6 +230,7 @@ namespace MiniFanControl
 
         private FanStatus _status;
         private string _modeSummary = "Balanced";
+        private string _powerModeSummary = null;
         private bool _dragging;
         private Point _dragStartMouse;
         private Point _dragStartForm;
@@ -249,6 +253,8 @@ namespace MiniFanControl
 
         private Font _fontLabel;
         private Font _fontVal;
+        private Font _fontGridLabel;
+        private Font _fontGridVal;
         private Font _fontPeak;
         private Font _fontHdr;
         private Font _fontChart;
@@ -280,6 +286,8 @@ namespace MiniFanControl
             _lastFontsScale = sc;
             if (_fontLabel != null) _fontLabel.Dispose();
             if (_fontVal != null) _fontVal.Dispose();
+            if (_fontGridLabel != null) _fontGridLabel.Dispose();
+            if (_fontGridVal != null) _fontGridVal.Dispose();
             if (_fontPeak != null) _fontPeak.Dispose();
             if (_fontHdr != null) _fontHdr.Dispose();
             if (_fontChart != null) _fontChart.Dispose();
@@ -289,6 +297,8 @@ namespace MiniFanControl
 
             _fontLabel = new Font("Consolas", 8.75f * sc, FontStyle.Bold);
             _fontVal   = new Font("Consolas", 9.5f * sc, FontStyle.Bold);
+            _fontGridLabel = new Font("Consolas", 7.75f * sc, FontStyle.Bold);
+            _fontGridVal   = new Font("Consolas", 8.0f * sc, FontStyle.Bold);
             _fontPeak  = new Font("Segoe UI", 6.75f * sc, FontStyle.Regular);
             _fontHdr   = new Font("Segoe UI", 7.5f * sc, FontStyle.Bold);
             _fontChart = new Font("Segoe UI", 6.75f * sc, FontStyle.Bold);
@@ -449,6 +459,8 @@ namespace MiniFanControl
             {
                 if (_fontLabel != null) { _fontLabel.Dispose(); _fontLabel = null; }
                 if (_fontVal != null) { _fontVal.Dispose(); _fontVal = null; }
+                if (_fontGridLabel != null) { _fontGridLabel.Dispose(); _fontGridLabel = null; }
+                if (_fontGridVal != null) { _fontGridVal.Dispose(); _fontGridVal = null; }
                 if (_fontPeak != null) { _fontPeak.Dispose(); _fontPeak = null; }
                 if (_fontHdr != null) { _fontHdr.Dispose(); _fontHdr = null; }
                 if (_fontChart != null) { _fontChart.Dispose(); _fontChart = null; }
@@ -599,6 +611,14 @@ namespace MiniFanControl
             if (VerticalLayout)
             {
                 int baseW = showSpark ? 350 : (ShowPeaks ? 340 : 280);
+                if (!graphsOnly && HasVisibleCpuSubGrid())
+                {
+                    bool hasCoreTemps = HasAnyCoreTemp();
+                    int gridMinW = (ShowClocks && ShowPeaks)
+                        ? (hasCoreTemps ? 430 : 395)
+                        : ((ShowClocks || ShowPeaks) ? 360 : 340);
+                    baseW = Math.Max(baseW, gridMinW);
+                }
                 if (showCombined || hasFpsGraph)
                 {
                     baseW = Math.Max(baseW, 340);
@@ -627,7 +647,8 @@ namespace MiniFanControl
                 int baseGraphH = (int)Math.Round(GraphHeight * sc);
                 int rowH = (int)Math.Round((showSpark ? 25 : 21) * sc);
                 int topH = graphsOnly ? (int)Math.Round(6 * sc) : (int)Math.Round(24 * sc);
-                int rowsH = graphsOnly ? 0 : (cols > 0 ? cols * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(2 * sc));
+                int subGridH = graphsOnly ? 0 : GetCpuSubGridHeight(true, sc, rowH);
+                int rowsH = graphsOnly ? 0 : (cols > 0 ? cols * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(2 * sc)) + subGridH;
 
                 int dfFtH = (DfGraphStyle && !DfCornerInset) ? GetDfFrametimeHeight(sc, baseGraphH) : baseGraphH;
                 int dfFpsH = DfGraphStyle ? (DfCornerInset ? GetDfFramerateHeight(sc, baseGraphH) + (int)Math.Round(22 * sc) : GetDfFramerateHeight(sc, baseGraphH)) : 0;
@@ -677,7 +698,8 @@ namespace MiniFanControl
                         baseGraphH = (int)Math.Max(32, Math.Round(baseGraphH * fitFactor));
                         rowH = (int)Math.Max(16, Math.Round(rowH * fitFactor));
                         topH = (int)Math.Round(24 * sc);
-                        rowsH = (cols > 0 ? cols * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(2 * sc));
+                        subGridH = graphsOnly ? 0 : GetCpuSubGridHeight(true, sc, rowH);
+                        rowsH = (cols > 0 ? cols * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(2 * sc)) + subGridH;
                         dfFtH = (DfGraphStyle && !DfCornerInset) ? GetDfFrametimeHeight(sc, baseGraphH) : baseGraphH;
                         dfFpsH = DfGraphStyle ? (DfCornerInset ? GetDfFramerateHeight(sc, baseGraphH) + (int)Math.Round(22 * sc) : GetDfFramerateHeight(sc, baseGraphH)) : 0;
 
@@ -741,7 +763,8 @@ namespace MiniFanControl
                 float sc = baseSc;
                 int scaledGraphH = _effectiveGraphHeight;
                 int topH = graphsOnly ? (int)Math.Round(6 * sc) : ((cols > 0) ? (int)Math.Round((showSpark ? 58 : 42) * sc) : (int)Math.Round(24 * sc));
-                int h = topH;
+                int horizSubGridH = graphsOnly ? 0 : GetCpuSubGridHeight(false, sc, _effectiveRowHeight);
+                int h = topH + horizSubGridH;
                 if (showCombined) h += scaledGraphH + (int)Math.Round(10 * sc);
                 if (hasFpsGraph)
                 {
@@ -755,6 +778,10 @@ namespace MiniFanControl
 
                 int numGraphs = (showCombined ? 1 : 0) + (hasFpsGraph ? ((DfGraphStyle && !DfCornerInset) ? 2 : 1) : 0);
                 int minW = (int)Math.Round((graphsOnly ? 640 : (numGraphs > 0 ? 420 : 180)) * sc);
+                if (!graphsOnly && HasVisibleCpuSubGrid())
+                {
+                    minW = Math.Max(minW, (int)Math.Round(760 * sc));
+                }
 
                 float requiredColsW = graphsOnly ? 0f : MeasureHorizontalRequiredWidth(sc, showSpark);
                 int w = Math.Max(minW, (int)Math.Ceiling(requiredColsW + (16f * sc)));
@@ -828,6 +855,30 @@ namespace MiniFanControl
                 hash = hash * 31 + (ShowNvmeIo ? 1 : 0);
                 hash = hash * 31 + (ShowNvmeDual ? 1 : 0);
                 hash = hash * 31 + (ShowCpuLoad ? 1 : 0);
+                hash = hash * 31 + (ShowCpuCores ? 1 : 0);
+                hash = hash * 31 + (ShowCpuThreads ? 1 : 0);
+                if (ShowCpuCores && st.CpuCoreLoads != null)
+                {
+                    hash = hash * 31 + st.CpuCoreLoads.Length;
+                    for (int ci = 0; ci < st.CpuCoreLoads.Length; ci++)
+                    {
+                        hash = hash * 31 + st.CpuCoreLoads[ci];
+                        if (st.CpuCoreClocksMhz != null && ci < st.CpuCoreClocksMhz.Length)
+                            hash = hash * 31 + st.CpuCoreClocksMhz[ci];
+                        if (st.CpuCoreTemps != null && ci < st.CpuCoreTemps.Length)
+                            hash = hash * 31 + st.CpuCoreTemps[ci];
+                    }
+                }
+                if (ShowCpuThreads && st.CpuThreadLoads != null)
+                {
+                    hash = hash * 31 + st.CpuThreadLoads.Length;
+                    for (int ti = 0; ti < st.CpuThreadLoads.Length; ti++)
+                    {
+                        hash = hash * 31 + st.CpuThreadLoads[ti];
+                        if (st.CpuThreadClocksMhz != null && ti < st.CpuThreadClocksMhz.Length)
+                            hash = hash * 31 + st.CpuThreadClocksMhz[ti];
+                    }
+                }
                 hash = hash * 31 + (ShowGpuHotspot ? 1 : 0);
                 hash = hash * 31 + (ShowPowerLimit ? 1 : 0);
                 hash = hash * 31 + (ShowFclkSync ? 1 : 0);
@@ -850,30 +901,40 @@ namespace MiniFanControl
                     hash = hash * 31 + Stats.CpuHistory.Count;
                 }
                 if (mode != null) hash = hash * 31 + mode.GetHashCode();
+                hash = hash * 31 + (ShowPowerMode ? 1 : 0);
+                if (_powerModeSummary != null) hash = hash * 31 + _powerModeSummary.GetHashCode();
                 if (game != null) hash = hash * 31 + game.GetHashCode();
                 if (ProcessorBadgeText != null) hash = hash * 31 + ProcessorBadgeText.GetHashCode();
                 return hash;
             }
         }
 
-        public void UpdateMetrics(FanStatus st, string modeSummary, bool hasDualFans)
+        public void UpdateMetrics(FanStatus st, string modeSummary, bool hasDualFans, string powerModeSummary = null)
         {
             int prevCols = CountVisibleMetrics();
             int prevTags = (_status.GetActiveRadeonTags() != null) ? _status.GetActiveRadeonTags().Count : 0;
+            int prevCoreCnt = (_status.CpuCoreLoads != null) ? _status.CpuCoreLoads.Length : 0;
+            int prevThrCnt = (_status.CpuThreadLoads != null) ? _status.CpuThreadLoads.Length : 0;
             bool layoutChanged = (HasDualFans != hasDualFans);
             string prevMode = _modeSummary;
+            string prevPowerMode = _powerModeSummary;
             string prevGame = _lastGameTitle;
             _status = st;
             _modeSummary = string.IsNullOrEmpty(modeSummary) ? st.Mode : modeSummary;
+            if (powerModeSummary != null)
+                _powerModeSummary = powerModeSummary;
             HasDualFans = hasDualFans;
             _lastGameTitle = ShowGameName ? FormatGameName(st.RtssProcessName) : null;
             bool gameChanged = (prevGame != _lastGameTitle);
 
             int newCols = CountVisibleMetrics();
             int newTags = (_status.GetActiveRadeonTags() != null) ? _status.GetActiveRadeonTags().Count : 0;
-            bool modeChanged = (prevMode != _modeSummary);
+            int newCoreCnt = (_status.CpuCoreLoads != null) ? _status.CpuCoreLoads.Length : 0;
+            int newThrCnt = (_status.CpuThreadLoads != null) ? _status.CpuThreadLoads.Length : 0;
+            bool modeChanged = (prevMode != _modeSummary) || (prevPowerMode != _powerModeSummary);
+            bool coreGridChanged = (ShowCpuCores && prevCoreCnt != newCoreCnt) || (ShowCpuThreads && prevThrCnt != newThrCnt);
 
-            if (layoutChanged || modeChanged || gameChanged || prevCols != newCols || prevTags != newTags || TargetHeight != Height || TargetWidth != Width)
+            if (layoutChanged || modeChanged || gameChanged || coreGridChanged || prevCols != newCols || prevTags != newTags || TargetHeight != Height || TargetWidth != Width)
                 UpdateDimensions();
 
             // When the overlay window is hidden or minimized, skip GDI+ rendering and Win32 blits completely

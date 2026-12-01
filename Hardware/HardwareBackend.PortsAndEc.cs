@@ -320,6 +320,10 @@ namespace MiniFanControl
 
                 if (TryPortIoRead(0x62, 0x66, reg, out val)) return val;
 
+                Thread.SpinWait(80);
+
+                if (TryPortIoRead(0x62, 0x66, reg, out val)) return val;
+
                 return 0xFF;
 
             }
@@ -329,6 +333,10 @@ namespace MiniFanControl
             {
 
                 byte val;
+
+                if (TryPortIoRead(0x6C, 0x6E, reg, out val)) return val;
+
+                Thread.SpinWait(80);
 
                 if (TryPortIoRead(0x6C, 0x6E, reg, out val)) return val;
 
@@ -438,7 +446,8 @@ namespace MiniFanControl
 
         {
 
-            if (hi == 0xFF && lo == 0xFF) return 0;
+            // Reject bus-float and single-byte ACPI EC read-timeout sentinels (0xFFFF, 0xFFxx, and 0x00FF = 255 RPM glitch)
+            if (hi == 0xFF || (hi == 0x00 && lo == 0xFF)) return 0;
 
             int rpm = (hi << 8) | lo;
 

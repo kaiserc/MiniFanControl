@@ -35,6 +35,27 @@ namespace MiniFanControl
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool UnregisterPowerSettingNotification(IntPtr Handle);
 
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate uint DeviceNotifyCallbackRoutine(IntPtr context, uint type, IntPtr setting);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS
+        {
+            public IntPtr Callback;
+            public IntPtr Context;
+        }
+
+        [DllImport("powrprof.dll", SetLastError = true)]
+        private static extern uint PowerRegisterSuspendResumeNotification(
+            uint flags,
+            ref DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS recipient,
+            out IntPtr registrationHandle);
+
+        [DllImport("powrprof.dll", SetLastError = true)]
+        private static extern uint PowerUnregisterSuspendResumeNotification(IntPtr registrationHandle);
+
+        private const uint DEVICE_NOTIFY_CALLBACK = 2u;
+
         private const int WM_HOTKEY              = 0x0312;
         private const int WM_POWERBROADCAST      = 0x0218;
         private const int PBT_APMSUSPEND         = 0x0004;
@@ -50,13 +71,18 @@ namespace MiniFanControl
             public byte Data;
         }
 
-        private static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("4838e551-f71f-4e03-9e60-429a4c2b97c6");
+        // Official Windows SDK GUID_CONSOLE_DISPLAY_STATE (0 = Off, 1 = On, 2 = Dimmed)
+        private static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
         private static readonly Guid GUID_MONITOR_POWER_ON     = new Guid("02731015-4510-4526-99e6-e5a17ebd1aea");
         private static readonly Guid GUID_LOW_POWER_EPOCH      = new Guid("fc8b2612-a7f4-42f1-82bb-23d948fe4457");
 
         private IntPtr _hDisplayStateNotify = IntPtr.Zero;
         private IntPtr _hMonitorPowerNotify = IntPtr.Zero;
         private IntPtr _hLowPowerEpochNotify = IntPtr.Zero;
+        private IntPtr _hSuspendResumeNotify = IntPtr.Zero;
+        private DeviceNotifyCallbackRoutine _suspendResumeCallback;
+        private readonly object _powerStateLock = new object();
+        private int _powerEventEpoch = 0;
 
         private const uint MOD_ALT       = 0x0001;
         private const uint MOD_CONTROL   = 0x0002;
@@ -533,6 +559,8 @@ namespace MiniFanControl
                 _refreshTimer = new System.Windows.Forms.Timer { Interval = Math.Max(500, _refreshIntervalMs) };
                 _refreshTimer.Tick += (s, e) =>
                 {
+                    if (_isSystemSuspended) return;
+
                     if ((DateTime.UtcNow - _lastWorkerSampleUtc).TotalMilliseconds < 4500)
                     {
                         PulseWatchdogHeartbeat();
@@ -690,6 +718,14 @@ namespace MiniFanControl
 
             _controller.WorkerIterationCompleted += () =>
             {
+                // When the display is off (screen timeout before S0ix), Windows Desktop Activity Moderator (DAM)
+                // can throttle WinForms WM_TIMER ticks even while the hardware worker is healthy. Keep the
+                // watchdog heartbeat alive from the worker so DAM throttling never trips false failsafes.
+                if (_isDisplayOff && !_isSystemSuspended)
+                {
+                    PulseWatchdogHeartbeat();
+                }
+
                 if (_watchdogStarted && _watchdogProcess != null && _watchdogProcess.HasExited)
                 {
                     _watchdogStarted = false;
@@ -720,8 +756,8 @@ namespace MiniFanControl
             try { EtwLatencyMonitor.Shutdown(); } catch { }
         }
 
-        private bool _isSystemSuspended = false;
-        private bool _isDisplayOff = false;
+        private volatile bool _isSystemSuspended = false;
+        private volatile bool _isDisplayOff = false;
         internal bool TestIsSystemSuspended { get { return _isSystemSuspended; } }
         internal bool TestIsDisplayOff { get { return _isDisplayOff; } }
         internal bool TestHwWorkerPaused { get { return _hwWorkerPaused; } }
@@ -729,6 +765,10 @@ namespace MiniFanControl
         internal bool TestSilentSleepStandby { get { return _silentSleepStandby; } set { _silentSleepStandby = value; } }
         internal void TestOnPowerSuspend() { OnPowerSuspend(); }
         internal void TestOnPowerResume() { OnPowerResume(); }
+        internal uint TestInvokeSuspendResumeCallback(uint pbtType) { return OnNativeSuspendResumeNotification(IntPtr.Zero, pbtType, IntPtr.Zero); }
+        internal int TestPowerEventEpoch { get { return Volatile.Read(ref _powerEventEpoch); } }
+        internal void TestInvokePowerResumeForEpoch(int expectedEpoch) { OnPowerResumeIfEpochCurrent(expectedEpoch); }
+        internal static Guid ConsoleDisplayStateGuid { get { return GUID_CONSOLE_DISPLAY_STATE; } }
         internal void TestHandleModernStandbySettingChange(Guid settingGuid, byte data)
         {
             if (settingGuid == GUID_CONSOLE_DISPLAY_STATE || settingGuid == GUID_MONITOR_POWER_ON)
@@ -755,69 +795,144 @@ namespace MiniFanControl
             }
         }
 
-        private void OnPowerSuspend()
+        private void OnPowerResumeIfEpochCurrent(int expectedEpoch)
         {
-            if (_isSystemSuspended) return;
-            _isSystemSuspended = true;
-
-            WatchdogSupervisor.LogWatchdogEvent("Power state: System suspending / entering sleep. Pausing hardware worker and putting fans into safe standby auto.");
-
-            if (_controller != null) _controller.PauseForSuspend();
-            if (_refreshTimer != null) _refreshTimer.Stop();
-
-            StopWatchdogSupervisorGracefully();
-            StopSingleInstanceWakeListener();
-
-            if (!_demoMode && _hw != null)
+            if (Volatile.Read(ref _powerEventEpoch) != expectedEpoch)
             {
-                try
+                WatchdogSupervisor.LogWatchdogEvent("Skipping stale queued OnPowerResume (superseded by newer suspend/resume event).");
+                return;
+            }
+            OnPowerResume();
+        }
+
+        private uint OnNativeSuspendResumeNotification(IntPtr context, uint type, IntPtr setting)
+        {
+            try
+            {
+                if (type == PBT_APMSUSPEND)
                 {
-                    bool isSuperIo = (_hw.SuperIoBaseAddr != 0 || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo2E || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo4E);
-                    if (_silentSleepStandby)
+                    // Advance epoch immediately so any already-queued BeginInvoke(OnPowerResume)
+                    // from a brief dark wake cannot run AFTER PBT_APMSUSPEND and un-suspend the app.
+                    Interlocked.Increment(ref _powerEventEpoch);
+                    WatchdogSupervisor.LogWatchdogEvent("PowerRegisterSuspendResumeNotification: PBT_APMSUSPEND (Modern Standby S0ix / Sleep entry).");
+                    // Execute synchronously BEFORE returning so watchdog shutdown and SilentSleepStandby
+                    // complete before Windows freezes threads for S0ix DRIPS.
+                    OnPowerSuspend();
+                }
+                else if (type == PBT_APMRESUMEAUTOMATIC || type == PBT_APMRESUMESUSPEND)
+                {
+                    int resumeEpoch = Interlocked.Increment(ref _powerEventEpoch);
+                    WatchdogSupervisor.LogWatchdogEvent(string.Format("PowerRegisterSuspendResumeNotification: Resume (0x{0:X4}).", type));
+                    if (IsHandleCreated && !IsDisposed && InvokeRequired)
                     {
-                        _hw.SetFan(1, 0);
-                        if (_hasDualFans) _hw.SetFan(2, 0);
+                        try { BeginInvoke((Action)(() => OnPowerResumeIfEpochCurrent(resumeEpoch))); }
+                        catch { OnPowerResumeIfEpochCurrent(resumeEpoch); }
                     }
                     else
                     {
-                        if (isSuperIo)
+                        OnPowerResumeIfEpochCurrent(resumeEpoch);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                WatchdogSupervisor.LogWatchdogEvent("Native suspend/resume callback error: " + ex.Message);
+            }
+            return 0u;
+        }
+
+        private void OnPowerSuspend()
+        {
+            lock (_powerStateLock)
+            {
+                if (_isSystemSuspended) return;
+                _isSystemSuspended = true;
+
+                WatchdogSupervisor.LogWatchdogEvent("Power state: System suspending / entering sleep. Pausing hardware worker and putting fans into safe standby auto.");
+
+                if (_controller != null) _controller.PauseForSuspend();
+                if (_refreshTimer != null)
+                {
+                    if (IsHandleCreated && !IsDisposed && InvokeRequired)
+                    {
+                        try { BeginInvoke((Action)(() => { if (_refreshTimer != null) _refreshTimer.Stop(); })); } catch { }
+                    }
+                    else
+                    {
+                        _refreshTimer.Stop();
+                    }
+                }
+
+                StopWatchdogSupervisorGracefully();
+                StopSingleInstanceWakeListener();
+
+                if (!_demoMode && _hw != null)
+                {
+                    try
+                    {
+                        bool isSuperIo = (_hw.SuperIoBaseAddr != 0 || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo2E || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo4E);
+                        if (_silentSleepStandby)
                         {
-                            _hw.SetAuto();
+                            _hw.SetFan(1, 0);
+                            if (_hasDualFans) _hw.SetFan(2, 0);
                         }
                         else
                         {
-                            _hw.SetFan(1, 0);
-                            if (_hasDualFans)
+                            if (isSuperIo)
                             {
-                                _hw.SetFan(2, 0);
+                                _hw.SetAuto();
                             }
-                            _hw.SetAuto();
+                            else
+                            {
+                                _hw.SetFan(1, 0);
+                                if (_hasDualFans)
+                                {
+                                    _hw.SetFan(2, 0);
+                                }
+                                _hw.SetAuto();
+                            }
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    WatchdogSupervisor.LogWatchdogEvent("Error putting fans to safe auto on suspend: " + ex.Message);
+                    catch (Exception ex)
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("Error putting fans to safe auto on suspend: " + ex.Message);
+                    }
                 }
             }
         }
 
         private void OnPowerResume()
         {
-            if (!_isSystemSuspended) return;
-            _isSystemSuspended = false;
+            lock (_powerStateLock)
+            {
+                if (!_isSystemSuspended) return;
+                _isSystemSuspended = false;
 
-            WatchdogSupervisor.LogWatchdogEvent("Power state: System resumed from sleep / standby. Reinitializing hardware state and resuming worker.");
+                WatchdogSupervisor.LogWatchdogEvent("Power state: System resumed from sleep / standby. Reinitializing hardware state and resuming worker.");
 
-            _safeExitRestored = false;
+                _safeExitRestored = false;
 
-            if (_controller != null) _controller.ResumeFromSuspend(true);
-            else if (_hw != null) _hw.ReinitializeHardwareAfterResume();
+                if (_controller != null) _controller.ResumeFromSuspend(true);
+                else if (_hw != null) _hw.ReinitializeHardwareAfterResume();
 
-            StartWatchdogSupervisor();
-            StartSingleInstanceWakeListener();
+                if (!_isUnitTest)
+                {
+                    StartWatchdogSupervisor();
+                    StartSingleInstanceWakeListener();
+                }
 
-            if (_refreshTimer != null) _refreshTimer.Start();
+                if (_refreshTimer != null)
+                {
+                    if (IsHandleCreated && !IsDisposed && InvokeRequired)
+                    {
+                        try { BeginInvoke((Action)(() => { if (_refreshTimer != null && !_isSystemSuspended) _refreshTimer.Start(); })); } catch { }
+                    }
+                    else
+                    {
+                        _refreshTimer.Start();
+                    }
+                }
+            }
         }
 
         private void RestoreHardwareSafeAutoIfNeeded()
@@ -1099,7 +1214,7 @@ namespace MiniFanControl
 
         private void RegisterModernStandbyNotifications()
         {
-            if (!IsHandleCreated || Handle == IntPtr.Zero) return;
+            if (_isUnitTest || !IsHandleCreated || Handle == IntPtr.Zero) return;
             UnregisterModernStandbyNotifications();
             try
             {
@@ -1109,6 +1224,20 @@ namespace MiniFanControl
                 _hMonitorPowerNotify = RegisterPowerSettingNotification(Handle, ref gMonitor, 0);
                 Guid gEpoch = GUID_LOW_POWER_EPOCH;
                 _hLowPowerEpochNotify = RegisterPowerSettingNotification(Handle, ref gEpoch, 0);
+
+                // Register powrprof.dll Modern Standby (S0ix) suspend/resume callback so Windows 11
+                // delivers PBT_APMSUSPEND / PBT_APMRESUMEAUTOMATIC even when legacy S3 WM_POWERBROADCAST does not fire.
+                _suspendResumeCallback = new DeviceNotifyCallbackRoutine(OnNativeSuspendResumeNotification);
+                DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS sub = new DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS
+                {
+                    Callback = Marshal.GetFunctionPointerForDelegate(_suspendResumeCallback),
+                    Context = IntPtr.Zero
+                };
+                IntPtr hReg;
+                if (PowerRegisterSuspendResumeNotification(DEVICE_NOTIFY_CALLBACK, ref sub, out hReg) == 0u)
+                {
+                    _hSuspendResumeNotify = hReg;
+                }
             }
             catch { }
         }
@@ -1117,6 +1246,12 @@ namespace MiniFanControl
         {
             try
             {
+                if (_hSuspendResumeNotify != IntPtr.Zero)
+                {
+                    PowerUnregisterSuspendResumeNotification(_hSuspendResumeNotify);
+                    _hSuspendResumeNotify = IntPtr.Zero;
+                }
+                _suspendResumeCallback = null;
                 if (_hDisplayStateNotify != IntPtr.Zero)
                 {
                     UnregisterPowerSettingNotification(_hDisplayStateNotify);
@@ -1502,7 +1637,7 @@ namespace MiniFanControl
                 if (_showOverlay)
                 {
                     _overlayForm.IsReadOnlyMode = IsReadOnlyMonitoringMode;
-                    _overlayForm.UpdateMetrics(st, GetCurrentOsdModeSummary(st), _hasDualFans);
+                    _overlayForm.UpdateMetrics(st, GetCurrentOsdModeSummary(st), _hasDualFans, GetCurrentOsdPowerModeSummary(st));
                 }
                 else if (_overlayForm.Visible || _overlayForm.IsNativeWindowVisible())
                 {
@@ -2016,6 +2151,7 @@ namespace MiniFanControl
             }
             AppDomain.CurrentDomain.ProcessExit -= OnProcessOrCrashExit;
             AppDomain.CurrentDomain.UnhandledException -= OnProcessOrCrashExit;
+            UnregisterModernStandbyNotifications();
             UnregisterGlobalHotkeys();
             if (_refreshTimer != null)
             {

@@ -11,7 +11,7 @@ This specification establishes the physical hardware verification methodology, r
 | **`gmktec-k12`** | GMKtec NucBox K12 | AMD Ryzen 7 H 255 / 8845HS | Native ITE IT5570E EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware** |
 | **`gmktec-k8-k11`** | GMKtec NucBox K8 Plus / K11 | AMD Ryzen 7 8845HS / 8945HS | Native ITE IT5570E EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware** |
 | **`ryzen-hx370-ec`** | GMKtec EVO-X1, TOPC TS-12C | AMD Ryzen AI 9 HX 370 | Dual: ITE IT8613E Super I/O + IT5570E EC | `0x31`–`0x38`, `0x70` | Super I/O @ `0x0A30` (Inverted PWM `255 - (pct * 255) / 100`) | Safe Super I/O Fallback + EC Auto | **Verified on Hardware** |
-| **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | Dual: ITE IT8613E Super I/O + IT5570E EC | `0x31`–`0x38`, `0x70` | Super I/O @ `0x0A30` / `0x0290` (Inverted) | Safe Super I/O Fallback + EC Auto | **Verified on Hardware** |
+| **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | ITE IT5570E EC (`LPC 0x4E`; ACPI `0x32`–`0x38` unmapped on BIOS 104) | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (I2EC Pending)** |
 | **`generic-it5570e`** | Generic Zen 4 / Zen 5 Mini PC | AMD Ryzen APU (Phoenix/Hawk/Strix) | Standard AMI Aptio V EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Manual Opt-In Profile** |
 | **`unknown-safe`** | Unrecognized / New Motherboards | Any x86 APU / CPU | Read-Only Safe Fail-Closed Default | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Enforced Fail-Closed** |
 
@@ -66,7 +66,7 @@ You can execute the hardware validation matrix directly from the command line:
 # Export supported hardware profiles & probed Super I/O ID prefixes (JSON or table)
 .\minifan-helper.exe export-profiles --json
 
-# Execute the 128-point automated hardware safety & regression test suite
+# Execute the 136-point automated hardware safety & regression test suite
 .\minifan-helper.exe test
 
 # Dump hardware registers & diagnostic report for new Mini PC qualification

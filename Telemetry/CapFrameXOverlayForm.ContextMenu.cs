@@ -174,6 +174,8 @@ namespace MiniFanControl
             ToolStripMenuItem metricsMenu = new ToolStripMenuItem("Visible Telemetry Metrics");
             AddMetricToggleMenuItem(metricsMenu, "Active Game Title", () => ShowGameName, v => { ShowGameName = v; UpdateDimensions(); Invalidate(); });
             AddMetricToggleMenuItem(metricsMenu, "CPU Temperature", () => ShowCpu, v => ShowCpu = v);
+            AddMetricToggleMenuItem(metricsMenu, "CPU Cores (Per-Core Grid)", () => ShowCpuCores, v => ShowCpuCores = v);
+            AddMetricToggleMenuItem(metricsMenu, "CPU Threads (Per-Thread Grid)", () => ShowCpuThreads, v => ShowCpuThreads = v);
             AddMetricToggleMenuItem(metricsMenu, "iGPU Temperature", () => ShowGpu, v => ShowGpu = v);
             AddMetricToggleMenuItem(metricsMenu, "Clock Speeds (@ GHz / MHz)", () => ShowClocks, v => { ShowClocks = v; UpdateDimensions(); Invalidate(); });
             AddMetricToggleMenuItem(metricsMenu, "NVMe SSD Temp", () => ShowNvme, v => ShowNvme = v);
@@ -194,7 +196,8 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(metricsMenu, "APU Fan Speed", () => ShowApuFan, v => ShowApuFan = v);
             if (HasDualFans)
                 AddMetricToggleMenuItem(metricsMenu, "System Fan Speed", () => ShowSysFan, v => ShowSysFan = v);
-            AddMetricToggleMenuItem(metricsMenu, "Thermal Mode", () => ShowMode, v => ShowMode = v);
+            AddMetricToggleMenuItem(metricsMenu, "Fan / Thermal Mode", () => ShowMode, v => ShowMode = v);
+            AddMetricToggleMenuItem(metricsMenu, "Power Mode (Win / BIOS)", () => ShowPowerMode, v => ShowPowerMode = v);
             AddMetricToggleMenuItem(metricsMenu, "Peak / Low Trackers", () => ShowPeaks, v => ShowPeaks = v);
             ToolStripMenuItem trackerModeMenu = new ToolStripMenuItem("Tracker Mode (Peaks / Lows / Avg)");
             Action<int> setTrackerMode = m => { PeakTrackerMode = m; UpdateDimensions(); Invalidate(); if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty); };

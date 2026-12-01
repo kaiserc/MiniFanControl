@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -7,20 +8,31 @@ namespace MiniFanControl
     /// <summary>
     /// Encapsulates AMD FCH SMBus DDR5 SPD5118 dual-SODIMM thermal sensing,
     /// SMBIOS Type-17 physical stick-count detection, and 3-miss 30-second backoff throttling.
-    /// Synchronized via Global\Access_SMBUS.HTP.Method / Global\Access_PCI with HWiNFO64.
+    /// Uses HVCI-safe PawnIO SmbusPIIX4.bin (Tier 0) with legacy PIIX4 I/O port fallback (Tier 1),
+    /// synchronized via Global\Access_SMBUS.HTP.Method / Global\Access_PCI with HWiNFO64.
     /// </summary>
     public static class Ddr5SpdSensor
     {
+        private const byte SPD5118_REG_DEV_TYPE_MSB = 0x00; // MR0 = 0x51 (SPD5 Hub)
+        private const byte SPD5118_REG_DEV_TYPE_LSB = 0x01; // MR1 = 0x18 (Integrated Thermal Sensor)
+        private const byte SPD5118_REG_TEMP_LSB     = 0x31; // MR49 = Current Sensed Temp Low Byte
+        private const byte SPD5118_REG_TEMP_MSB     = 0x32; // MR50 = Current Sensed Temp High Byte
+
         private static ushort _amdSmbusBase = 0;
         private static bool _smbusBaseProbed = false;
         private static int _cachedDdrStickCount = 0;
 
+        private static readonly RefreshThrottle _spdDiscoveryThrottle = new RefreshThrottle(TimeSpan.FromSeconds(30), TimeSpan.Zero);
         private static readonly RefreshThrottle _spdThrottleStick0 = new RefreshThrottle(TimeSpan.FromMilliseconds(1500), TimeSpan.Zero);
         private static readonly RefreshThrottle _spdThrottleStick1 = new RefreshThrottle(TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(250));
+
+        private static byte[] _discoveredAddrs = null;
         private static int _cachedSpd1 = 0;
         private static int _cachedSpd2 = 0;
         private static bool _cachedSpd1Ok = false;
         private static bool _cachedSpd2Ok = false;
+        private static DateTime _cachedSpd1Utc = DateTime.MinValue;
+        private static DateTime _cachedSpd2Utc = DateTime.MinValue;
         private static int _spd1ConsecutiveMisses = 0;
         private static int _spd2ConsecutiveMisses = 0;
 
@@ -29,8 +41,19 @@ namespace MiniFanControl
 
         public static void ResetBackoffState()
         {
+            _smbusBaseProbed = false;
+            _amdSmbusBase = 0;
+            _discoveredAddrs = null;
+            _cachedSpd1 = 0;
+            _cachedSpd2 = 0;
+            _cachedSpd1Ok = false;
+            _cachedSpd2Ok = false;
+            _cachedSpd1Utc = DateTime.MinValue;
+            _cachedSpd2Utc = DateTime.MinValue;
             _spd1ConsecutiveMisses = 0;
             _spd2ConsecutiveMisses = 0;
+            _spdDiscoveryThrottle.Interval = TimeSpan.FromSeconds(30);
+            _spdDiscoveryThrottle.Reset();
             _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
             _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
             _spdThrottleStick0.Reset();
@@ -38,26 +61,66 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Decodes a JEDEC SPD5118 11-bit signed two's-complement temperature register (0.25°C/LSB).
+        /// Decodes a JEDEC JESD300-5 SPD5118 MR49 (0x31, LSB) + MR50 (0x32, MSB)
+        /// 11-bit signed two's-complement temperature register (0.25°C/LSB).
+        /// MR49[7:2] = 8, 4, 2, 1, 0.5, 0.25 °C; MR49[1:0] = RSVD (0).
+        /// MR50[4] = Sign (±); MR50[3:0] = 128, 64, 32, 16 °C; MR50[7:5] = RSVD (0).
         /// </summary>
-        public static bool DecodeSpd5118Temperature(byte lsb, byte msb, out int tempC)
+        public static bool DecodeSpd5118TemperatureExact(byte lsb, byte msb, out double tempC)
         {
-            tempC = 0;
-            int raw = ((msb & 0x07) << 8) | lsb;
-            if ((msb & 0x10) != 0) raw = raw - 2048;
+            tempC = 0.0;
+            // MR50 bits [7:5] are reserved 0 in JESD300-5; non-zero indicates floating bus / 0xFF / non-SPD5118 data
+            if ((msb & 0xE0) != 0) return false;
+
+            int raw = (((msb & 0x1F) << 8) | lsb) >> 2;
+            if ((raw & 0x400) != 0) raw -= 0x800; // 11-bit signed two's complement
             double dec = raw * 0.25;
-            if (dec >= 15.0 && dec <= 95.0)
+            if (dec >= 10.0 && dec <= 115.0)
             {
-                tempC = (int)Math.Round(dec);
+                tempC = dec;
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Decodes a JEDEC JESD300-5 SPD5118 temperature register rounded to the nearest integer °C.
+        /// </summary>
+        public static bool DecodeSpd5118Temperature(byte lsb, byte msb, out int tempC)
+        {
+            double exact;
+            if (DecodeSpd5118TemperatureExact(lsb, msb, out exact))
+            {
+                tempC = (int)Math.Round(exact);
+                return true;
+            }
+            tempC = 0;
+            return false;
+        }
+
+        private static bool IsPawnIoSmbusAvailable()
+        {
+            return NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO && PawnIoDriver.HasSmbusPiix4Module;
+        }
+
+        private static bool AcquireSmbusMutex()
+        {
+            if (EcBusMutex.WaitSmbus(50)) return true;
+            // Brief yield and single retry to cleanly interleave with HWiNFO64 SMBus polling
+            Thread.Sleep(5);
+            return EcBusMutex.WaitSmbus(50);
         }
 
         public static ushort GetAmdSmbusBase()
         {
             if (_smbusBaseProbed) return _amdSmbusBase;
             _smbusBaseProbed = true;
+            if (IsPawnIoSmbusAvailable())
+            {
+                _amdSmbusBase = 0x0B00;
+                return _amdSmbusBase;
+            }
+
             try
             {
                 // AMD FCH SMBus Controller is PCI device 0:20:0 (0x8000A000); offset 0x90 holds base address (bits 15:5)
@@ -99,12 +162,65 @@ namespace MiniFanControl
             return 0;
         }
 
-        public static bool ReadSpdHubTemp(ushort smbusBase, byte slaveAddr, out int tempC)
+        private static bool TryLegacyPiix4ReadByteNoLock(ushort smbusBase, byte slaveAddr, byte reg, out byte value)
         {
-            tempC = 0;
+            value = 0;
             if (smbusBase == 0) return false;
+            try
+            {
+                ushort stsPort = smbusBase;
+                ushort cntPort = (ushort)(smbusBase + 0x02);
+                ushort cmdPort = (ushort)(smbusBase + 0x03);
+                ushort addPort = (ushort)(smbusBase + 0x04);
+                ushort dat0Port = (ushort)(smbusBase + 0x05);
 
-            if (!EcBusMutex.WaitSmbus(25)) return false;
+                byte sts = NativeInpOut.DlPortReadPortUchar(stsPort);
+                if (sts == 0xFF) return false;
+
+                NativeInpOut.DlPortWritePortUchar(stsPort, (byte)(sts & 0x1E));
+
+                int timeout = 50;
+                while ((NativeInpOut.DlPortReadPortUchar(stsPort) & 0x01) != 0 && --timeout > 0)
+                {
+                    Thread.Sleep(1);
+                }
+                if (timeout == 0) return false;
+
+                // Byte Data + Start (0x48)
+                NativeInpOut.DlPortWritePortUchar(addPort, (byte)((slaveAddr << 1) | 0x01));
+                NativeInpOut.DlPortWritePortUchar(cmdPort, reg);
+                NativeInpOut.DlPortWritePortUchar(cntPort, 0x48);
+
+                timeout = 100;
+                byte finalSts = 0;
+                while (--timeout > 0)
+                {
+                    finalSts = NativeInpOut.DlPortReadPortUchar(stsPort);
+                    if ((finalSts & 0x1E) != 0) break;
+                    Thread.Sleep(1);
+                }
+
+                if ((finalSts & 0x1C) != 0 || (finalSts & 0x02) == 0)
+                {
+                    NativeInpOut.DlPortWritePortUchar(stsPort, finalSts);
+                    return false;
+                }
+
+                value = NativeInpOut.DlPortReadPortUchar(dat0Port);
+                NativeInpOut.DlPortWritePortUchar(stsPort, finalSts);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryLegacyPiix4ReadWordNoLock(ushort smbusBase, byte slaveAddr, byte reg, out byte lsb, out byte msb)
+        {
+            lsb = 0;
+            msb = 0;
+            if (smbusBase == 0) return false;
             try
             {
                 ushort stsPort = smbusBase;
@@ -128,9 +244,9 @@ namespace MiniFanControl
                 }
                 if (timeout == 0) return false;
 
-                // Slave address: (slaveAddr << 1) | 0x01 (Read), JEDEC SPD5118 register 0x31, Word Data + Start (0x4C)
+                // Slave address: (slaveAddr << 1) | 0x01 (Read), Word Data + Start (0x4C)
                 NativeInpOut.DlPortWritePortUchar(addPort, (byte)((slaveAddr << 1) | 0x01));
-                NativeInpOut.DlPortWritePortUchar(cmdPort, 0x31);
+                NativeInpOut.DlPortWritePortUchar(cmdPort, reg);
                 NativeInpOut.DlPortWritePortUchar(cntPort, 0x4C);
 
                 timeout = 100;
@@ -148,11 +264,66 @@ namespace MiniFanControl
                     return false;
                 }
 
-                byte lsb = NativeInpOut.DlPortReadPortUchar(dat0Port);
-                byte msb = NativeInpOut.DlPortReadPortUchar(dat1Port);
+                lsb = NativeInpOut.DlPortReadPortUchar(dat0Port);
+                msb = NativeInpOut.DlPortReadPortUchar(dat1Port);
                 NativeInpOut.DlPortWritePortUchar(stsPort, finalSts);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
-                return DecodeSpd5118Temperature(lsb, msb, out tempC);
+        private static bool TryReadSmbusWordNoLock(ushort smbusBase, bool usePawnIo, byte slaveAddr, byte reg, out byte lsb, out byte msb)
+        {
+            lsb = 0;
+            msb = 0;
+            if (usePawnIo)
+            {
+                ushort word;
+                if (PawnIoDriver.TryReadSmbusPiix4Word(slaveAddr, reg, out word))
+                {
+                    lsb = (byte)(word & 0xFF);
+                    msb = (byte)((word >> 8) & 0xFF);
+                    return true;
+                }
+                return false;
+            }
+            return TryLegacyPiix4ReadWordNoLock(smbusBase, slaveAddr, reg, out lsb, out msb);
+        }
+
+        private static bool TryReadSmbusBytePairNoLock(ushort smbusBase, bool usePawnIo, byte slaveAddr, byte regLow, byte regHigh, out byte lsb, out byte msb)
+        {
+            lsb = 0;
+            msb = 0;
+            if (usePawnIo)
+            {
+                return PawnIoDriver.TryReadSmbusPiix4Byte(slaveAddr, regLow, out lsb)
+                    && PawnIoDriver.TryReadSmbusPiix4Byte(slaveAddr, regHigh, out msb);
+            }
+            return TryLegacyPiix4ReadByteNoLock(smbusBase, slaveAddr, regLow, out lsb)
+                && TryLegacyPiix4ReadByteNoLock(smbusBase, slaveAddr, regHigh, out msb);
+        }
+
+        private static bool IsSpd5118Device(ushort smbusBase, bool usePawnIo, byte slaveAddr)
+        {
+            if (!usePawnIo && smbusBase == 0) return false;
+            if (!AcquireSmbusMutex()) return false;
+            try
+            {
+                byte mr0, mr1;
+                if (TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, SPD5118_REG_DEV_TYPE_MSB, out mr0, out mr1)
+                    && mr0 == 0x51 && mr1 == 0x18)
+                {
+                    return true;
+                }
+                if (TryReadSmbusBytePairNoLock(smbusBase, usePawnIo, slaveAddr, SPD5118_REG_DEV_TYPE_MSB, SPD5118_REG_DEV_TYPE_LSB, out mr0, out mr1)
+                    && mr0 == 0x51 && mr1 == 0x18)
+                {
+                    return true;
+                }
+                return false;
             }
             catch
             {
@@ -164,43 +335,179 @@ namespace MiniFanControl
             }
         }
 
+        public static bool ReadSpdHubTemp(ushort smbusBase, byte slaveAddr, out int tempC)
+        {
+            return ReadSpdHubTemp(smbusBase, IsPawnIoSmbusAvailable(), slaveAddr, out tempC);
+        }
+
+        private static bool ReadSpdHubTemp(ushort smbusBase, bool usePawnIo, byte slaveAddr, out int tempC)
+        {
+            tempC = 0;
+            if (!usePawnIo && smbusBase == 0) return false;
+            if (!AcquireSmbusMutex()) return false;
+            try
+            {
+                byte lsb, msb;
+                // Prefer atomic Word Data read on MR49 (0x31) -> LSB=MR49, MSB=MR50 to prevent conversion tearing
+                if (TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, SPD5118_REG_TEMP_LSB, out lsb, out msb)
+                    && DecodeSpd5118Temperature(lsb, msb, out tempC))
+                {
+                    return true;
+                }
+
+                // Fallback to sequential Byte Data reads on MR49 (0x31) and MR50 (0x32) for hubs/controllers with word-read quirks
+                if (TryReadSmbusBytePairNoLock(smbusBase, usePawnIo, slaveAddr, SPD5118_REG_TEMP_LSB, SPD5118_REG_TEMP_MSB, out lsb, out msb)
+                    && DecodeSpd5118Temperature(lsb, msb, out tempC))
+                {
+                    return true;
+                }
+
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                EcBusMutex.ReleaseSmbus();
+            }
+        }
+
+        private static byte[] DiscoverSpd5118Addresses(ushort smbusBase, bool usePawnIo)
+        {
+            List<byte> found = new List<byte>(4);
+            // Scan full JEDEC DDR5 SPD5118 7-bit address range (0x50..0x57) verifying MR0=0x51, MR1=0x18
+            for (byte addr = 0x50; addr <= 0x57; addr++)
+            {
+                if (IsSpd5118Device(smbusBase, usePawnIo, addr))
+                {
+                    found.Add(addr);
+                }
+            }
+            return found.ToArray();
+        }
+
         public static void SampleDualSticks(bool allowSmbusProbe, out int spd1, out bool spd1Ok, out int spd2, out bool spd2Ok)
         {
-            ushort smbusBase = allowSmbusProbe ? GetAmdSmbusBase() : (ushort)0;
-            if (smbusBase != 0)
+            bool usePawnIo = allowSmbusProbe && IsPawnIoSmbusAvailable();
+            ushort smbusBase = allowSmbusProbe ? (usePawnIo ? (ushort)0x0B00 : GetAmdSmbusBase()) : (ushort)0;
+
+            if (usePawnIo || smbusBase != 0)
             {
-                if (_spdThrottleStick0.TryBegin())
+                // Discover exact active SPD5118 slave addresses (e.g. 0x50+0x51, 0x50+0x52, or 0x50+0x54)
+                if ((_discoveredAddrs == null || _discoveredAddrs.Length == 0) && _spdDiscoveryThrottle.TryBegin())
                 {
-                    int s1;
-                    _cachedSpd1Ok = ReadSpdHubTemp(smbusBase, 0x50, out s1) || ReadSpdHubTemp(smbusBase, 0x51, out s1);
-                    if (_cachedSpd1Ok)
+                    byte[] probed = DiscoverSpd5118Addresses(smbusBase, usePawnIo);
+                    if (probed != null && probed.Length > 0)
                     {
-                        _cachedSpd1 = s1;
-                        _spd1ConsecutiveMisses = 0;
-                        _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
-                    }
-                    else
-                    {
-                        _spd1ConsecutiveMisses++;
-                        if (_spd1ConsecutiveMisses >= 3)
-                            _spdThrottleStick0.Interval = TimeSpan.FromSeconds(30);
+                        _discoveredAddrs = probed;
                     }
                 }
-                if (_spdThrottleStick1.TryBegin())
+
+                if (_discoveredAddrs != null && _discoveredAddrs.Length > 0)
                 {
-                    int s2;
-                    _cachedSpd2Ok = ReadSpdHubTemp(smbusBase, 0x52, out s2) || ReadSpdHubTemp(smbusBase, 0x53, out s2);
-                    if (_cachedSpd2Ok)
+                    if (_discoveredAddrs.Length == 1)
                     {
-                        _cachedSpd2 = s2;
-                        _spd2ConsecutiveMisses = 0;
-                        _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
+                        if (_spdThrottleStick0.TryBegin())
+                        {
+                            int s1;
+                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[0], out s1))
+                            {
+                                _cachedSpd1 = s1;
+                                _cachedSpd1Ok = true;
+                                _cachedSpd1Utc = DateTime.UtcNow;
+                                _spd1ConsecutiveMisses = 0;
+                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                            }
+                            else
+                            {
+                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                            }
+                        }
+                        _cachedSpd2Ok = false;
+                        _cachedSpd2 = 0;
+                    }
+                    else if (_discoveredAddrs.Length == 2)
+                    {
+                        if (_spdThrottleStick0.TryBegin())
+                        {
+                            int s1;
+                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[0], out s1))
+                            {
+                                _cachedSpd1 = s1;
+                                _cachedSpd1Ok = true;
+                                _cachedSpd1Utc = DateTime.UtcNow;
+                                _spd1ConsecutiveMisses = 0;
+                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                            }
+                            else
+                            {
+                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                            }
+                        }
+
+                        if (_spdThrottleStick1.TryBegin())
+                        {
+                            int s2;
+                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[1], out s2))
+                            {
+                                _cachedSpd2 = s2;
+                                _cachedSpd2Ok = true;
+                                _cachedSpd2Utc = DateTime.UtcNow;
+                                _spd2ConsecutiveMisses = 0;
+                                _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
+                            }
+                            else
+                            {
+                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                            }
+                        }
                     }
                     else
                     {
-                        _spd2ConsecutiveMisses++;
-                        if (_spd2ConsecutiveMisses >= 3)
-                            _spdThrottleStick1.Interval = TimeSpan.FromSeconds(30);
+                        // 3-4 DIMM desktop board: report coolest stick as spd1 and hottest stick as spd2 for true ΔT spread
+                        if (_spdThrottleStick0.TryBegin())
+                        {
+                            int minT = int.MaxValue;
+                            int maxT = 0;
+                            int okCount = 0;
+                            for (int i = 0; i < _discoveredAddrs.Length; i++)
+                            {
+                                int t;
+                                if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[i], out t))
+                                {
+                                    okCount++;
+                                    if (t < minT) minT = t;
+                                    if (t > maxT) maxT = t;
+                                }
+                            }
+                            if (okCount >= 2)
+                            {
+                                _cachedSpd1 = minT;
+                                _cachedSpd2 = maxT;
+                                _cachedSpd1Ok = true;
+                                _cachedSpd2Ok = true;
+                                _cachedSpd1Utc = DateTime.UtcNow;
+                                _cachedSpd2Utc = _cachedSpd1Utc;
+                                _spd1ConsecutiveMisses = 0;
+                                _spd2ConsecutiveMisses = 0;
+                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                            }
+                            else if (okCount == 1)
+                            {
+                                _cachedSpd1 = maxT;
+                                _cachedSpd1Ok = true;
+                                _cachedSpd1Utc = DateTime.UtcNow;
+                                _spd1ConsecutiveMisses = 0;
+                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                            }
+                            else
+                            {
+                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                            }
+                        }
                     }
                 }
             }
@@ -209,6 +516,19 @@ namespace MiniFanControl
             spd2 = _cachedSpd2;
             spd1Ok = _cachedSpd1Ok;
             spd2Ok = _cachedSpd2Ok;
+        }
+
+        private static void HandleStickMiss(ref bool cachedOk, DateTime lastOkUtc, ref int consecutiveMisses, RefreshThrottle throttle)
+        {
+            consecutiveMisses++;
+            // Hold last valid reading across 1-2 transient HWiNFO64 SMBus mutex contentions (up to 10s)
+            // to prevent fallback flicker; only invalidate and back off after 3 consecutive misses.
+            if (consecutiveMisses >= 3 || lastOkUtc == DateTime.MinValue || (DateTime.UtcNow - lastOkUtc).TotalSeconds > 10.0)
+            {
+                cachedOk = false;
+                if (consecutiveMisses >= 3)
+                    throttle.Interval = TimeSpan.FromSeconds(30);
+            }
         }
 
         private static int DetectPhysicalMemoryStickCountFromSmbios()
@@ -269,16 +589,16 @@ namespace MiniFanControl
                 return _cachedDdrStickCount;
             }
 
-            ushort smbus = allowSmbusProbe ? GetAmdSmbusBase() : (ushort)0;
-            if (smbus != 0)
+            bool usePawnIo = allowSmbusProbe && IsPawnIoSmbusAvailable();
+            ushort smbus = allowSmbusProbe ? (usePawnIo ? (ushort)0x0B00 : GetAmdSmbusBase()) : (ushort)0;
+            if (usePawnIo || smbus != 0)
             {
-                int t1, t2;
-                bool ok1 = ReadSpdHubTemp(smbus, 0x50, out t1) || ReadSpdHubTemp(smbus, 0x51, out t1);
-                bool ok2 = ReadSpdHubTemp(smbus, 0x52, out t2) || ReadSpdHubTemp(smbus, 0x53, out t2);
-                if (ok1 && ok2)
+                byte[] found = DiscoverSpd5118Addresses(smbus, usePawnIo);
+                if (found != null && found.Length > 0)
                 {
-                    _cachedDdrStickCount = 2;
-                    return 2;
+                    _discoveredAddrs = found;
+                    _cachedDdrStickCount = found.Length;
+                    return _cachedDdrStickCount;
                 }
             }
 

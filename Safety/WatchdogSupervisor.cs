@@ -325,6 +325,16 @@ namespace MiniFanControl
             return ExecuteLoop(currentProc, parentPid, timeoutMs, heartbeatEvent, shutdownEvent, true, true);
         }
 
+        /// <summary>
+        /// Detects an OS Modern Standby (S0ix) or system sleep freeze where a single WaitAny(pollWait)
+        /// call took vastly longer than requested, preventing false failsafe triggers upon wake.
+        /// </summary>
+        internal static bool IsSystemSleepGap(double singleWaitElapsedMs, int requestedWaitMs)
+        {
+            double thresholdMs = Math.Max(2000.0, Math.Max(50, requestedWaitMs) * 4.0);
+            return singleWaitElapsedMs >= thresholdMs;
+        }
+
         public static int ExecuteLoop(
             Process parentProcess,
             int parentPid,
@@ -385,6 +395,7 @@ namespace MiniFanControl
                 int pollWait = Math.Min(DEFAULT_POLL_INTERVAL_MS, Math.Max(20, timeoutMs / 3));
                 WaitHandle[] waitHandles = new WaitHandle[] { heartbeatEvent, shutdownEvent };
                 int waitIndex = WaitHandle.WaitTimeout;
+                Stopwatch iterWatch = Stopwatch.StartNew();
                 try
                 {
                     waitIndex = WaitHandle.WaitAny(waitHandles, pollWait);
@@ -394,6 +405,7 @@ namespace MiniFanControl
                     LogWatchdogEvent("WaitAny exception: " + ex.Message);
                     Thread.Sleep(pollWait);
                 }
+                double iterElapsedMs = iterWatch.Elapsed.TotalMilliseconds;
 
                 if (waitIndex == 1) // Clean shutdown signaled immediately!
                 {
@@ -410,6 +422,13 @@ namespace MiniFanControl
                         LogWatchdogEvent(string.Format("Parent PID {0} heartbeat resumed after timeout. Supervisor re-armed.", parentPid));
                         Console.WriteLine(string.Format("[WATCHDOG] Parent PID {0} heartbeat resumed. Supervisor re-armed.", parentPid));
                     }
+                }
+                else if (!testMode && IsSystemSleepGap(iterElapsedMs, pollWait))
+                {
+                    // Entire OS froze across Modern Standby (S0ix) / sleep: grant parent a fresh grace window
+                    // instead of falsely blasting fallback PWM while parent reinitializes Super I/O on wake.
+                    LogWatchdogEvent(string.Format("OS sleep/S0ix gap detected (WaitAny took {0:0}ms vs {1}ms poll) — resetting watchdog timer for wake grace period.", iterElapsedMs, pollWait));
+                    heartbeatWatch.Restart();
                 }
                 else // Timeout: waitIndex == WaitHandle.WaitTimeout
                 {

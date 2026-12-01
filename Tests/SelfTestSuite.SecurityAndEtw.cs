@@ -137,7 +137,7 @@ namespace MiniFanControl
 
                     // Modern Standby display timeout (0) vs low-power epoch (1) simulation:
                     // A. Display timeout (0) sets display-off flag but DOES NOT suspend system or stop worker!
-                    Guid gDisplay = new Guid("4838e551-f71f-4e03-9e60-429a4c2b97c6");
+                    Guid gDisplay = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
                     testForm.TestHandleModernStandbySettingChange(gDisplay, 0); // Display off (screen timeout)
                     bool displayOffKeptWorkerRunning = (!testForm.TestIsSystemSuspended && !testForm.TestHwWorkerPaused && testForm.TestIsDisplayOff);
 
@@ -155,7 +155,7 @@ namespace MiniFanControl
                     modernStandbyWorked = displayOffKeptWorkerRunning && displayOnRestored && msEpochSuspended && msEpochResumed;
                 }
 
-                // B. Super I/O Extended PWM Safe Quiet Standby Duty (0x00: Bit 7 = 0 Extended PWM, safe baseline duty)
+                // B. Super I/O Extended PWM Safe Quiet Standby Duty (Bit 7 = 0 manual mode, synced 7-bit duty = 44 for 35% Direct)
                 HardwareBackend sioHw = new HardwareBackend();
                 sioHw.EnableSimulationMode();
                 sioHw.Profile = DeviceProfile.FindProfile("ryzen-hx370-ec");
@@ -165,7 +165,7 @@ namespace MiniFanControl
                 byte r16 = sioHw.ReadSuperIoHwReg(0x16);
                 byte r17 = sioHw.ReadSuperIoHwReg(0x17);
                 byte r63 = sioHw.ReadSuperIoHwReg(0x63);
-                bool sioInvertedSafe = fallbackApplied && (r15 == 0x00) && (r16 == 0x00) && (r17 == 0x00) &&
+                bool sioInvertedSafe = fallbackApplied && (r15 == 44) && (r16 == 44) && (r17 == 44) &&
                                       ((r16 & 0x80) == 0) && (r63 == 89);
 
                 // C. Disconnected Bus Float & Sensor Drop-off Tripwire Protection

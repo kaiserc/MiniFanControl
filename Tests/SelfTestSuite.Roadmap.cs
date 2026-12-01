@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Threading;
 
@@ -870,6 +871,532 @@ namespace MiniFanControl
             Check(menuDisposeOk,
                 "ContextMenuStrip Deferred Disposal Safety (Prevents ModalMenuFilter ObjectDisposedException Crash)",
                 menuDisposeDetail);
+
+            // 129. ADREAMER AriesBox 10 Native IT5570E Profile & Tier 2 Scanner Diagnostics Hardening
+            bool ariesScannerOk = false;
+            string ariesScannerDetail = "";
+            try
+            {
+                DeviceProfile ariesProf = DeviceProfile.FindProfile("adreamer-ariesbox10");
+                bool notesOk = ariesProf != null
+                    && ariesProf.ChipsetNotes != null
+                    && ariesProf.ChipsetNotes.IndexOf("IT5570E", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // Reproduce Issue #8 dump: IT5570E with valid 0x70 temp & 0x31 mode, 0 RPM tachs, static 0x15=0x02
+                byte[] ariesDump = new byte[256];
+                ariesDump[0x00] = 0x01;
+                ariesDump[0x01] = 0x0A;
+                ariesDump[0x04] = 0x01;
+                ariesDump[0x15] = 0x02;
+                ariesDump[0x31] = 0x00;
+                ariesDump[0x32] = 0x80;
+                ariesDump[0x54] = 0x80;
+                ariesDump[0x55] = 0x01;
+                ariesDump[0x70] = 0x26; // 38C
+                ariesDump[0x7F] = 0x01;
+                string candReport = SystemHardwareInfo.AnalyzeEcCandidates(ariesDump);
+                bool partialOk = candReport.Contains("[~] Partial ITE IT5570E layout")
+                    && !candReport.Contains("[OK] Standard GMKtec")
+                    && !candReport.Contains("0x15..16=512 RPM");
+
+                // Reproduce Issue #9 Tier 2 scan: Load cooler than Idle (45C -> 43C) + transient 0x06=0xFF read glitch
+                EcSnapshot idleAries = new EcSnapshot { Label = "Idle", CpuTemp = 43, GpuTemp = 41, ApuPowerWatts = 11 };
+                Array.Copy(ariesDump, idleAries.Registers, 256);
+                idleAries.Registers[0x70] = 45;
+
+                EcSnapshot loadAries = new EcSnapshot { Label = "Load", CpuTemp = 42, GpuTemp = 36, ApuPowerWatts = 9 };
+                Array.Copy(idleAries.Registers, loadAries.Registers, 256);
+                loadAries.Registers[0x70] = 43;
+                loadAries.Registers[0x06] = 0xFF;
+
+                EcDiffReport ariesDiff = EcDifferentialScanner.Analyze(idleAries, loadAries, ariesProf);
+                string ariesText = EcDifferentialScanner.GenerateTextReport(ariesDiff);
+
+                bool deltaSignClean = ariesText.Contains("(Δ-2°C)") && !ariesText.Contains("Δ+-");
+                bool lowDeltaWarn = ariesDiff.HasInsufficientThermalDelta && ariesText.Contains("LOW THERMAL DELTA WARNING");
+                bool busGlitchCaught = ariesDiff.BusGlitchCandidates.Count == 1
+                    && ariesDiff.BusGlitchCandidates[0].Register == 0x06
+                    && ariesDiff.BusGlitchCandidates[0].Category == EcRegisterCategory.BusReadGlitch
+                    && ariesText.Contains("LIKELY ACPI EC READ-TIMEOUT GLITCHES");
+
+                ariesScannerOk = notesOk && partialOk && deltaSignClean && lowDeltaWarn && busGlitchCaught;
+                ariesScannerDetail = string.Format("Notes={0}, PartialCand={1}, SignClean={2}, LowDeltaWarn={3}, GlitchCaught={4}",
+                    notesOk, partialOk, deltaSignClean, lowDeltaWarn, busGlitchCaught);
+            }
+            catch (Exception ex) { ariesScannerDetail = ex.Message; }
+            Check(ariesScannerOk,
+                "ADREAMER AriesBox 10 Native IT5570E Profile & Tier 2 Scanner Diagnostics Hardening",
+                ariesScannerDetail);
+
+            // 130. Modern Standby (S0ix) Screen-Sleep Fan Protection (Inverted IT8613E Fallback, Sticky Polarity, powrprof Callback & Watchdog Sleep Gap)
+            bool s0ixScreenSleepOk = false;
+            string s0ixScreenSleepDetail = "";
+            try
+            {
+                // A. Active-Low/Inverted IT8613E (Reg 0x14 = 0x40): ApplySafeSuperIoFallback must write synced duty7 (82 = 0x52), NEVER 0x00 (100% blast)
+                HardwareBackend invHw = new HardwareBackend(DeviceProfile.FindProfile("ryzen-hx370-ec"));
+                invHw.EnableSimulationMode();
+                invHw.SuperIoBaseAddr = 0x0A30;
+                invHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                invHw.WriteSuperIoHwReg(0x14, 0x40); // Active-Low / Inverted (matches TOPC TS-12C / IT8613E)
+                bool invFallbackOk = invHw.ApplySafeSuperIoFallback();
+                byte r15Inv = invHw.ReadSuperIoHwReg(0x15);
+                byte r16Inv = invHw.ReadSuperIoHwReg(0x16);
+                byte r17Inv = invHw.ReadSuperIoHwReg(0x17);
+                byte r63Inv = invHw.ReadSuperIoHwReg(0x63);
+                bool syncedDuty7Ok = invFallbackOk && r63Inv == 166 && r15Inv == 82 && r16Inv == 82 && r17Inv == 82
+                    && (r15Inv & 0x80) == 0 && (r16Inv & 0x80) == 0 && (r17Inv & 0x80) == 0;
+
+                // B. Sticky polarity cache: transient Reg 0x14 = 0xFF read after S0ix reset must preserve Active-Low instead of flipping Direct
+                invHw.WriteSuperIoHwReg(0x14, 0xFF);
+                bool stickyInvOk = invHw.IsSuperIoPwmInverted();
+
+                // C. Official GUID_CONSOLE_DISPLAY_STATE & native powrprof PBT_APMSUSPEND / PBT_APMRESUMEAUTOMATIC callback
+                bool guidOk = MainForm.ConsoleDisplayStateGuid == new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
+                bool nativeCbOk = false;
+                using (MainForm s0Form = new MainForm(true, false, true))
+                {
+                    uint rcSusp = s0Form.TestInvokeSuspendResumeCallback(0x0004u); // PBT_APMSUSPEND
+                    bool suspOk = (rcSusp == 0u) && s0Form.TestIsSystemSuspended && s0Form.TestHwWorkerPaused;
+                    uint rcRes = s0Form.TestInvokeSuspendResumeCallback(0x0012u); // PBT_APMRESUMEAUTOMATIC
+                    bool resOk = (rcRes == 0u) && !s0Form.TestIsSystemSuspended && !s0Form.TestHwWorkerPaused;
+                    nativeCbOk = suspOk && resOk;
+                }
+
+                // D. WatchdogSupervisor S0ix OS sleep-gap guard (distinguishes 250ms poll vs 30s/643s S0ix freeze)
+                bool wdGapOk = !WatchdogSupervisor.IsSystemSleepGap(260.0, 250)
+                    && !WatchdogSupervisor.IsSystemSleepGap(900.0, 250)
+                    && WatchdogSupervisor.IsSystemSleepGap(29615.0, 250)
+                    && WatchdogSupervisor.IsSystemSleepGap(642538.0, 250);
+
+                s0ixScreenSleepOk = syncedDuty7Ok && stickyInvOk && guidOk && nativeCbOk && wdGapOk;
+                s0ixScreenSleepDetail = string.Format("Duty7={0}(0x{1:X2}/0x{2:X2}), StickyPol={3}, Guid={4}, NativeCb={5}, WdGap={6}",
+                    syncedDuty7Ok, r15Inv, r63Inv, stickyInvOk, guidOk, nativeCbOk, wdGapOk);
+            }
+            catch (Exception ex) { s0ixScreenSleepDetail = ex.Message; }
+            Check(s0ixScreenSleepOk,
+                "Modern Standby (S0ix) Screen-Sleep Fan Protection (Inverted IT8613E Fallback, Sticky Polarity, powrprof Callback & Watchdog Sleep Gap)",
+                s0ixScreenSleepDetail);
+
+            // 131. ADREAMER AriesBox 10 Fail-Closed Read-Only Guard, 0x00FF Tach Timeout Filter & IT5570E I2EC Scanner
+            bool it5570ScanOk = false;
+            string it5570ScanDetail = "";
+            try
+            {
+                // A. adreamer-ariesbox10 must be fail-closed read-only (BIOS 104 ACPI 0x32..0x38 unmapped)
+                DeviceProfile ariesRo = DeviceProfile.FindProfile("adreamer-ariesbox10");
+                HardwareBackend ariesHw = new HardwareBackend(ariesRo);
+                ariesHw.EnableSimulationMode();
+                bool ariesBlocked = ariesRo != null && ariesRo.IsReadOnly && !ariesRo.IsVerified
+                    && !ariesHw.SetFan(1, 80) && !ariesHw.SetMode(1) && !ariesHw.SetAuto();
+
+                // B. DecodeTachometerRpm must reject single-byte EC timeout artifacts (0x00FF = 255 RPM, 0xFF00, 0xFFFF) while preserving valid RPM
+                bool tachFilterOk = HardwareBackend.DecodeTachometerRpm(0x00, 0xFF) == 0
+                    && HardwareBackend.DecodeTachometerRpm(0xFF, 0x00) == 0
+                    && HardwareBackend.DecodeTachometerRpm(0xFF, 0xFF) == 0
+                    && HardwareBackend.DecodeTachometerRpm(0x01, 0xFF) == 511
+                    && HardwareBackend.DecodeTachometerRpm(0x05, 0xDC) == 1500;
+
+                // C. Read-only IT5570E I2EC scanner (single-pass & idle-vs-load diff)
+                bool chipDetectOk = It5570I2ecScanner.IsIt55xxChipId(0x5570)
+                    && !It5570I2ecScanner.IsIt55xxChipId(0x8613)
+                    && !It5570I2ecScanner.IsIt55xxChipId(0xFFFF);
+                It5570I2ecSnapshot simIdle = It5570I2ecScanner.CaptureSnapshot(null, "Sim Idle", true, false);
+                It5570I2ecSnapshot simLoad = It5570I2ecScanner.CaptureSnapshot(null, "Sim Load", true, true);
+                string singleRep = It5570I2ecScanner.FormatSingleReport(simIdle);
+                string diffRep = It5570I2ecScanner.FormatDiffReport(simIdle, simLoad);
+                List<It5570I2ecDiffEntry> i2ecDiffs = It5570I2ecScanner.ComputeDiff(simIdle, simLoad);
+                bool hasDcr7 = false, hasSram42C = false;
+                for (int i = 0; i < i2ecDiffs.Count; i++)
+                {
+                    if (i2ecDiffs[i].Address == 0x1809) hasDcr7 = true;
+                    if (i2ecDiffs[i].Address == 0x042C) hasSram42C = true;
+                }
+                bool reportsOk = singleRep.Contains("ITE IT5570E") && singleRep.Contains("DCR7 (0x1809)")
+                    && diffRep.Contains("0x1809") && diffRep.Contains("0x042C") && hasDcr7 && hasSram42C;
+
+                it5570ScanOk = ariesBlocked && tachFilterOk && chipDetectOk && reportsOk;
+                it5570ScanDetail = string.Format("AriesRO={0}, Tach00FF={1}, ChipId={2}, I2ecDiffs={3}(DCR7={4},42C={5})",
+                    ariesBlocked, tachFilterOk, chipDetectOk, i2ecDiffs.Count, hasDcr7, hasSram42C);
+            }
+            catch (Exception ex) { it5570ScanDetail = ex.Message; }
+            Check(it5570ScanOk,
+                "ADREAMER AriesBox 10 Fail-Closed Read-Only Guard, 0x00FF Tach Timeout Filter & IT5570E I2EC Scanner",
+                it5570ScanDetail);
+
+            // 132. Modern Standby Dark-Wake Epoch Guard & Super I/O BIOS Duty-Drift Self-Correction
+            bool driftAndEpochOk = false;
+            string driftAndEpochDetail = "";
+            try
+            {
+                // A. Stale queued OnPowerResume from a dark wake must NOT un-suspend the app after PBT_APMSUSPEND
+                bool staleResumeBlocked = false;
+                using (MainForm epForm = new MainForm(true, false, true))
+                {
+                    int staleEpoch = epForm.TestPowerEventEpoch;
+                    epForm.TestInvokeSuspendResumeCallback(0x0004u); // PBT_APMSUSPEND advances epoch and suspends
+                    bool isSuspBefore = epForm.TestIsSystemSuspended && epForm.TestHwWorkerPaused;
+                    epForm.TestInvokePowerResumeForEpoch(staleEpoch); // Stale queued Resume from before suspend
+                    bool stillSuspAfter = epForm.TestIsSystemSuspended && epForm.TestHwWorkerPaused;
+                    staleResumeBlocked = isSuspBefore && stillSuspAfter;
+                }
+
+                // B. Super I/O BIOS duty overwrite drift: BIOS blasts 0x6B=0x3C (76% inv) & 0x73=0x64 (61% inv)
+                // while controller cache still thinks target is 30% -> next tick must detect drift and rewrite 30%!
+                HardwareBackend driftHw = new HardwareBackend(DeviceProfile.FindProfile("ryzen-hx370-ec"));
+                driftHw.EnableSimulationMode();
+                driftHw.SuperIoBaseAddr = 0x0A30;
+                driftHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                driftHw.WriteSuperIoHwReg(0x14, 0x40); // Active-Low / Inverted
+
+                FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                using (FanControllerService svc = new FanControllerService(driftHw, new DemoBackend(), builtIns, false))
+                {
+                    // Initial curve evaluation at 50C applies quiet duty
+                    bool initWrote = svc.EvaluateAndApplyFanProfiles(50);
+                    int expectedApu = svc.LastAppliedApuPct;
+                    int expectedSys = svc.LastAppliedSysPct;
+
+                    // Simulate motherboard BIOS/EC silently overwriting 0x6B (76%) & 0x73 (61%) during S0ix dark wake
+                    driftHw.WriteSuperIoHwReg(0x6B, 0x3C); // 76% inverted
+                    driftHw.WriteSuperIoHwReg(0x73, 0x64); // 61% inverted
+                    svc.SetInitialStatus(driftHw.GetStatus()); // Refresh live snapshot showing 76% / 61%
+
+                    // Same 50C temp (so curve delta == 0): drift self-correction MUST still rewrite hardware!
+                    bool driftHealed = svc.EvaluateAndApplyFanProfiles(50);
+                    FanStatus afterHeal = driftHw.GetStatus();
+                    bool dutyRestored = Math.Abs(afterHeal.Fan1Pct - expectedApu) <= 1
+                        && Math.Abs(afterHeal.Fan2Pct - expectedSys) <= 1;
+
+                    driftAndEpochOk = staleResumeBlocked && initWrote && driftHealed && dutyRestored;
+                    driftAndEpochDetail = string.Format("StaleResumeBlocked={0}, Init={1}, DriftHealed={2}, Restored={3}({4}%/{5}% vs {6}%/{7}%)",
+                        staleResumeBlocked, initWrote, driftHealed, dutyRestored,
+                        afterHeal.Fan1Pct, afterHeal.Fan2Pct, expectedApu, expectedSys);
+                }
+            }
+            catch (Exception ex) { driftAndEpochDetail = ex.Message; }
+            Check(driftAndEpochOk,
+                "Modern Standby Dark-Wake Epoch Guard & Super I/O BIOS Duty-Drift Self-Correction",
+                driftAndEpochDetail);
+
+            // 133. JEDEC SPD5118 Temperature Decoding, PawnIO SmbusPIIX4 Pinning & Dual-DIMM Delta Accuracy
+            bool spdPiix4Ok = false;
+            string spdPiix4Detail = "";
+            try
+            {
+                // A. Verify JEDEC JESD300-5 MR49 (0x31, LSB) + MR50 (0x32, MSB) decoding (bits [12:2], 0.25C/LSB)
+                int t58, t74, t7425, t4175, tBadNeg, tBadFloat;
+                double d7425;
+                bool decOk = Ddr5SpdSensor.DecodeSpd5118Temperature(0xA0, 0x03, out t58) && t58 == 58
+                    && Ddr5SpdSensor.DecodeSpd5118Temperature(0xA0, 0x04, out t74) && t74 == 74
+                    && Ddr5SpdSensor.DecodeSpd5118TemperatureExact(0xA4, 0x04, out d7425) && Math.Abs(d7425 - 74.25) < 0.001
+                    && Ddr5SpdSensor.DecodeSpd5118Temperature(0xA4, 0x04, out t7425) && t7425 == 74
+                    && Ddr5SpdSensor.DecodeSpd5118Temperature(0x9C, 0x02, out t4175) && t4175 == 42
+                    && !Ddr5SpdSensor.DecodeSpd5118Temperature(0xFC, 0x1F, out tBadNeg)
+                    && !Ddr5SpdSensor.DecodeSpd5118Temperature(0xFF, 0xFF, out tBadFloat);
+
+                // B. Verify bundled SmbusPIIX4.bin SHA256 pin & read-only SPD5118 address/register allowlist
+                string smbusPath = PawnIoDriver.FindModuleBlobPath("SmbusPIIX4");
+                string smbusHash;
+                bool smbusPinOk = !string.IsNullOrEmpty(smbusPath) && File.Exists(smbusPath)
+                    && PawnIoDriver.IsModuleBlobHashAllowed("SmbusPIIX4", File.ReadAllBytes(smbusPath), out smbusHash);
+                bool smbusAllowOk = PawnIoDriver.IsSmbusReadAllowed(0x50, 0x00)
+                    && PawnIoDriver.IsSmbusReadAllowed(0x57, 0x31)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x4F, 0x31)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x58, 0x31)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x50, 0x80);
+
+                // C. Simulate PawnIO SmbusPIIX4 with DIMM #0 @ 0x50 (58.0C) & DIMM #1 @ 0x51 (74.0C) -> exact Δ16°C
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                Ddr5SpdSensor.ResetBackoffState();
+                PawnIoDriver.SimulatedAvailable = true;
+                PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                {
+                    if (fn == "ioctl_smbus_xfer" && inp.Length >= 4 && inp[1] == 1UL)
+                    {
+                        byte addr = (byte)inp[0];
+                        byte reg = (byte)inp[2];
+                        ulong proto = inp[3];
+                        if (addr == 0x50 || addr == 0x51)
+                        {
+                            if (reg == 0x00 && proto == 3UL) return new ulong[] { 0x1851UL }; // MR0=0x51, MR1=0x18
+                            if (reg == 0x31 && proto == 3UL) return new ulong[] { addr == 0x50 ? 0x03A0UL : 0x04A0UL };
+                        }
+                        if (addr == 0x53 && reg == 0x00 && proto == 3UL)
+                        {
+                            return new ulong[] { 0x1123UL }; // Non-SPD5118 (e.g. DDR4 SPD) must be ignored
+                        }
+                    }
+                    return null;
+                };
+
+                bool preOk = NativeInpOut.PreloadDriverDll();
+                bool hasSmbusMod = PawnIoDriver.HasSmbusPiix4Module && PawnIoDriver.LoadedModulesSummary.Contains("SmbusPIIX4");
+                int s1, s2;
+                bool s1Ok, s2Ok;
+                Ddr5SpdSensor.SampleDualSticks(true, out s1, out s1Ok, out s2, out s2Ok);
+                FanStatus spdSt = new FanStatus { DdrStickCount = 2, DdrTemp1 = s1, DdrTemp2 = s2, DdrTemp = Math.Max(s1, s2) };
+                bool deltaOk = s1Ok && s2Ok && s1 == 58 && s2 == 74 && spdSt.DdrTemp == 74 && spdSt.DdrTempSpread == 16;
+
+                spdPiix4Ok = decOk && smbusPinOk && smbusAllowOk && preOk && hasSmbusMod && deltaOk;
+                spdPiix4Detail = string.Format("Dec={0}, Pin={1}, Allow={2}, Mod={3}, Sample={4}/{5}C (Δ{6}°)",
+                    decOk, smbusPinOk, smbusAllowOk, hasSmbusMod, s1, s2, spdSt.DdrTempSpread);
+            }
+            catch (Exception ex) { spdPiix4Detail = ex.Message; }
+            finally
+            {
+                Ddr5SpdSensor.ResetBackoffState();
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+            }
+            Check(spdPiix4Ok,
+                "JEDEC SPD5118 Temperature Decoding, PawnIO SmbusPIIX4 Pinning & Dual-DIMM Delta Accuracy",
+                spdPiix4Detail);
+
+            // 134. Per-Core & Per-Thread CPU Telemetry, PawnIO APERF/MPERF Allowlist & Multi-Column OSD Grids
+            bool coreOsdOk = false;
+            string coreOsdDetail = "";
+            try
+            {
+                // A. Native Win32 topology & per-thread/per-core utilization sampling
+                CpuCoreSensor.ResetState();
+                CpuCoreTelemetry ct1 = CpuCoreSensor.Sample(3200, false);
+                Thread.Sleep(25);
+                CpuCoreTelemetry ct2 = CpuCoreSensor.Sample(3200, false);
+                bool sensorOk = ct2.IsAvailable
+                    && ct2.CoreCount >= 1
+                    && ct2.ThreadCount >= ct2.CoreCount
+                    && ct2.CoreLoads != null && ct2.CoreLoads.Length == ct2.CoreCount
+                    && ct2.ThreadLoads != null && ct2.ThreadLoads.Length == ct2.ThreadCount;
+
+                // B. APERF/MPERF boost clock math & PawnIO read-only MSR allowlist
+                int clk3952 = CpuCoreSensor.ComputeActiveClockFromAperfMperf(1000000UL, 1000000UL + 1976000UL, 500000UL, 500000UL + 1000000UL, 2000);
+                int clkZero = CpuCoreSensor.ComputeActiveClockFromAperfMperf(1000UL, 1000UL, 500UL, 500UL, 2000);
+                bool msrAllowOk = PawnIoDriver.IsAmdMsrReadAllowed(0xC00000E7U)
+                    && PawnIoDriver.IsAmdMsrReadAllowed(0xC00000E8U)
+                    && PawnIoDriver.IsAmdMsrReadAllowed(0xC0010293U)
+                    && !PawnIoDriver.IsAmdMsrReadAllowed(0xC0010015U)
+                    && !PawnIoDriver.IsAmdMsrReadAllowed(0x00000010U);
+                bool clkMathOk = (clk3952 == 3952) && (clkZero == 0) && msrAllowOk;
+
+                // C. DemoBackend 12C/24T stats, sparklines, and Min/Max/Avg trackers
+                DemoBackend coreDemo = new DemoBackend();
+                TelemetrySessionStats cStats = new TelemetrySessionStats();
+                FanStatus ds1 = coreDemo.GetStatus();
+                FanStatus ds2 = coreDemo.GetStatus();
+                cStats.Record(ds1);
+                cStats.Record(ds2);
+                bool statsOk = ds1.CpuCoreCount == 12 && ds1.CpuThreadCount == 24
+                    && cStats.GetCoreLoadHistory(0) != null && cStats.GetCoreLoadHistory(0).Count == 2
+                    && cStats.GetThreadLoadHistory(23) != null && cStats.GetThreadLoadHistory(23).Count == 2
+                    && cStats.GetMaxCoreTemp(0) > 0 && cStats.GetMinCoreTemp(0) <= cStats.GetMaxCoreTemp(0);
+
+                // D. OsdOverlayConfig persistence round-trip & EnablePerCoreClockProbing gating
+                OsdOverlayConfig cfgOut = new OsdOverlayConfig { ShowCpuCores = true, ShowCpuThreads = true };
+                List<string> cfgLines = new List<string>();
+                cfgOut.AppendSettings(cfgLines);
+                OsdOverlayConfig cfgIn = new OsdOverlayConfig();
+                foreach (string line in cfgLines)
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0) cfgIn.TryParseSetting(line.Substring(0, eq), line.Substring(eq + 1));
+                }
+                bool cfgRoundTripOk = cfgIn.ShowCpuCores && cfgIn.ShowCpuThreads;
+
+                // E. Compact multi-column Vertical & Horizontal OSD grid sizing, render signature, and DrawToBitmap
+                bool osdRenderOk = false;
+                using (CapFrameXOverlayForm osdCores = new CapFrameXOverlayForm())
+                {
+                    osdCores.Stats = cStats;
+                    osdCores.ClampToScreen = false;
+                    osdCores.VerticalLayout = true;
+                    osdCores.ShowCpu = true;
+                    osdCores.ShowCpuCores = false;
+                    osdCores.ShowCpuThreads = false;
+                    osdCores.UpdateMetrics(ds1, "Balanced", true);
+                    osdCores.UpdateDimensions();
+                    int baseH = osdCores.TargetHeight;
+
+                    cfgIn.ApplyToOverlay(osdCores, ThemePreference.Dark, true, false);
+                    bool probeFlagOk = CpuCoreSensor.EnablePerCoreClockProbing && CpuCoreSensor.ProbePerThreadClocks;
+                    osdCores.UpdateDimensions();
+                    int expandedVertH = osdCores.TargetHeight;
+
+                    int cCols, cRows, tCols, tRows;
+                    osdCores.GetCpuGridLayout(true, 12, out cCols, out cRows);
+                    osdCores.GetCpuGridLayout(false, 24, out tCols, out tRows);
+                    bool gridDimsOk = (cCols == 2 && cRows == 6) && (tCols == 8 && tRows == 3) && (expandedVertH > baseH);
+
+                    long sig1 = osdCores.ComputeRenderSignature(ds1, "Balanced", null);
+                    ds1.CpuCoreLoads[0] = (ds1.CpuCoreLoads[0] + 17) % 100;
+                    long sig2 = osdCores.ComputeRenderSignature(ds1, "Balanced", null);
+
+                    using (Bitmap bmpV = new Bitmap(Math.Max(1, osdCores.TargetWidth), Math.Max(1, osdCores.TargetHeight)))
+                    {
+                        osdCores.DrawToBitmap(bmpV, new Rectangle(0, 0, osdCores.TargetWidth, osdCores.TargetHeight));
+                    }
+
+                    osdCores.VerticalLayout = false;
+                    osdCores.UpdateDimensions();
+                    using (Bitmap bmpH = new Bitmap(Math.Max(1, osdCores.TargetWidth), Math.Max(1, osdCores.TargetHeight)))
+                    {
+                        osdCores.DrawToBitmap(bmpH, new Rectangle(0, 0, osdCores.TargetWidth, osdCores.TargetHeight));
+                    }
+
+                    osdRenderOk = probeFlagOk && gridDimsOk && (sig1 != sig2);
+                }
+
+                coreOsdOk = sensorOk && clkMathOk && statsOk && cfgRoundTripOk && osdRenderOk;
+                coreOsdDetail = string.Format("Topo={0}C/{1}T, ClkMath={2}({3}MHz), Stats={4}, Cfg={5}, OsdRender={6}",
+                    ct2.CoreCount, ct2.ThreadCount, clkMathOk, clk3952, statsOk, cfgRoundTripOk, osdRenderOk);
+            }
+            catch (Exception ex) { coreOsdDetail = ex.Message; }
+            finally
+            {
+                CpuCoreSensor.EnablePerCoreClockProbing = false;
+                CpuCoreSensor.ProbePerThreadClocks = false;
+            }
+            Check(coreOsdOk,
+                "Per-Core & Per-Thread CPU Telemetry, PawnIO APERF/MPERF Allowlist & Multi-Column OSD Grids",
+                coreOsdDetail);
+
+            // 135. OSD Power Mode Config Persistence & Combined Pwr / Fan Row Formatting
+            bool pwrModeOsdOk = false;
+            string pwrModeOsdDetail = "";
+            try
+            {
+                OsdOverlayConfig pmOut = new OsdOverlayConfig { ShowMode = true, ShowPowerMode = true };
+                List<string> pmLines = new List<string>();
+                pmOut.AppendSettings(pmLines);
+                OsdOverlayConfig pmIn = new OsdOverlayConfig { ShowPowerMode = false };
+                foreach (string line in pmLines)
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0) pmIn.TryParseSetting(line.Substring(0, eq), line.Substring(eq + 1));
+                }
+                bool cfgOk = pmIn.ShowPowerMode;
+
+                using (CapFrameXOverlayForm pmOsd = new CapFrameXOverlayForm())
+                {
+                    FanStatus pmSt = new DemoBackend().GetStatus();
+                    pmOsd.ShowMode = true;
+                    pmOsd.ShowPowerMode = true;
+                    pmOsd.UpdateMetrics(pmSt, "AutoTune", true, "Perf");
+                    string lblBoth, valBoth;
+                    pmOsd.FormatModeOverlayRow(true, out lblBoth, out valBoth);
+                    bool bothOk = (lblBoth == "Pwr / Fan" && valBoth == "Perf / AutoTune");
+
+                    pmOsd.UpdateMetrics(pmSt, "AutoTune/Sil", true, "Bal");
+                    string lblSplit, valSplit;
+                    pmOsd.FormatModeOverlayRow(true, out lblSplit, out valSplit);
+                    bool splitOk = (lblSplit == "Pwr / Fan" && valSplit == "Bal / AutoTune·Sil");
+
+                    long sigBal = pmOsd.ComputeRenderSignature(pmSt, "AutoTune/Sil", null);
+                    pmOsd.UpdateMetrics(pmSt, "AutoTune/Sil", true, "Perf");
+                    long sigPerf = pmOsd.ComputeRenderSignature(pmSt, "AutoTune/Sil", null);
+
+                    pmOsd.ShowMode = false;
+                    pmOsd.ShowPowerMode = true;
+                    string lblPwrOnly, valPwrOnly;
+                    pmOsd.FormatModeOverlayRow(true, out lblPwrOnly, out valPwrOnly);
+                    bool pwrOnlyOk = (lblPwrOnly == "Power Mode" && valPwrOnly == "Performance");
+                    int cntPwrOnly = pmOsd.CountVisibleMetrics();
+
+                    pmOsd.ShowMode = true;
+                    pmOsd.ShowPowerMode = false;
+                    pmOsd.UpdateMetrics(pmSt, "AutoTune", true, "Perf");
+                    string lblFanOnly, valFanOnly;
+                    pmOsd.FormatModeOverlayRow(true, out lblFanOnly, out valFanOnly);
+                    bool fanOnlyOk = (lblFanOnly == "Mode" && valFanOnly == "AutoTune");
+
+                    pmOsd.ShowMode = false;
+                    pmOsd.ShowPowerMode = false;
+                    int cntNone = pmOsd.CountVisibleMetrics();
+                    bool hideOk = (cntNone == cntPwrOnly - 1);
+
+                    pwrModeOsdOk = cfgOk && bothOk && splitOk && (sigBal != sigPerf) && pwrOnlyOk && fanOnlyOk && hideOk;
+                    pwrModeOsdDetail = string.Format("Cfg={0}, Both='{1}: {2}', Split='{3}', PwrOnly='{4}: {5}', FanOnly='{6}: {7}', Hide={8}",
+                        cfgOk, lblBoth, valBoth, valSplit, lblPwrOnly, valPwrOnly, lblFanOnly, valFanOnly, hideOk);
+                }
+            }
+            catch (Exception ex) { pwrModeOsdDetail = ex.Message; }
+            Check(pwrModeOsdOk,
+                "OSD Power Mode Config Persistence & Combined Pwr / Fan Row Formatting",
+                pwrModeOsdDetail);
+
+            // 136. Hybrid Core/Thread Architecture Detection (Zen5/Zen5c & Intel P/E) & OSD Badge Rendering
+            bool hybridOsdOk = false;
+            string hybridOsdDetail = "";
+            try
+            {
+                string pAmd5, eAmd5, pAmd4, eAmd4, pIntel, eIntel;
+                CpuCoreSensor.ResolveHybridArchLabels("AMD Ryzen AI 9 HX 370 w/ Radeon 890M", true, out pAmd5, out eAmd5);
+                CpuCoreSensor.ResolveHybridArchLabels("AMD Ryzen 5 7540U with Radeon 740M", true, out pAmd4, out eAmd4);
+                CpuCoreSensor.ResolveHybridArchLabels("Intel(R) Core(TM) Ultra 7 155H", false, out pIntel, out eIntel);
+                bool archOk = (pAmd5 == "Zen5" && eAmd5 == "Zen5c")
+                    && (pAmd4 == "Zen4" && eAmd4 == "Zen4c")
+                    && (pIntel == "P" && eIntel == "E");
+
+                bool lblOk = CapFrameXOverlayForm.FormatCpuUnitLabel(true, 0, true, true, "Zen5c") == "C0p"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(true, 4, true, false, "Zen5c") == "C4c"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(false, 0, true, true, "Zen5c") == "T0p"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(false, 8, true, false, "Zen5c") == "T8c"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(true, 8, true, false, "E") == "C8e"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(false, 16, true, false, "E") == "T16e"
+                    && CapFrameXOverlayForm.FormatCpuUnitLabel(true, 3, false, true, "Zen5c") == "C3";
+
+                CpuCoreTelemetry liveTopo = CpuCoreSensor.Sample(3000, false);
+                bool liveArrOk = liveTopo.CoreIsPerformance != null && liveTopo.CoreIsPerformance.Length == liveTopo.CoreCount
+                    && liveTopo.ThreadIsPerformance != null && liveTopo.ThreadIsPerformance.Length == liveTopo.ThreadCount;
+
+                FanStatus hybridDemo = new DemoBackend().GetStatus();
+                int demoPerfC = 0, demoEffC = 0, demoPerfT = 0, demoEffT = 0;
+                for (int i = 0; i < hybridDemo.CpuCoreIsPerformance.Length; i++)
+                {
+                    if (hybridDemo.CpuCoreIsPerformance[i]) demoPerfC++; else demoEffC++;
+                }
+                for (int i = 0; i < hybridDemo.CpuThreadIsPerformance.Length; i++)
+                {
+                    if (hybridDemo.CpuThreadIsPerformance[i]) demoPerfT++; else demoEffT++;
+                }
+                bool demoHybridOk = hybridDemo.CpuIsHybrid
+                    && hybridDemo.CpuPerfCoreLabel == "Zen5" && hybridDemo.CpuEffCoreLabel == "Zen5c"
+                    && demoPerfC == 4 && demoEffC == 8 && demoPerfT == 8 && demoEffT == 16;
+
+                using (CapFrameXOverlayForm hOsd = new CapFrameXOverlayForm())
+                {
+                    TelemetrySessionStats hStats = new TelemetrySessionStats();
+                    hStats.Record(hybridDemo);
+                    hStats.Record(hybridDemo);
+                    hOsd.Stats = hStats;
+                    hOsd.ClampToScreen = false;
+                    hOsd.ShowCpu = true;
+                    hOsd.ShowCpuCores = true;
+                    hOsd.ShowCpuThreads = true;
+                    hOsd.UpdateMetrics(hybridDemo, "AutoTune", true, "Perf");
+                    hOsd.UpdateDimensions();
+                    using (Bitmap bmp = new Bitmap(Math.Max(1, hOsd.TargetWidth), Math.Max(1, hOsd.TargetHeight)))
+                    {
+                        hOsd.DrawToBitmap(bmp, new Rectangle(0, 0, hOsd.TargetWidth, hOsd.TargetHeight));
+                    }
+                    hOsd.VerticalLayout = false;
+                    hOsd.UpdateDimensions();
+                    using (Bitmap bmpH = new Bitmap(Math.Max(1, hOsd.TargetWidth), Math.Max(1, hOsd.TargetHeight)))
+                    {
+                        hOsd.DrawToBitmap(bmpH, new Rectangle(0, 0, hOsd.TargetWidth, hOsd.TargetHeight));
+                    }
+                }
+
+                hybridOsdOk = archOk && lblOk && liveArrOk && demoHybridOk;
+                hybridOsdDetail = string.Format("Arch={0}, Labels={1}, LiveHybrid={2}({3}/{4}), Demo={5}C/{6}C & {7}T/{8}T",
+                    archOk, lblOk, liveTopo.IsHybridCpu, liveTopo.PerfCoreArchLabel, liveTopo.EffCoreArchLabel,
+                    demoPerfC, demoEffC, demoPerfT, demoEffT);
+            }
+            catch (Exception ex) { hybridOsdDetail = ex.Message; }
+            Check(hybridOsdOk,
+                "Hybrid Core/Thread Architecture Detection (Zen5/Zen5c & Intel P/E) & OSD Badge Rendering",
+                hybridOsdDetail);
         }
     }
 }

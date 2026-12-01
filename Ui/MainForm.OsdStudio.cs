@@ -46,7 +46,7 @@ namespace MiniFanControl
             string initMode = (!_hasDualFans || _apuProfile == null)
                 ? ShortModeTag(_apuProfile != null ? _apuProfile.Name : "Auto")
                 : string.Format("{0}/{1}", ShortModeTag(_apuProfile.Name), ShortModeTag(_sysProfile != null ? _sysProfile.Name : _apuProfile.Name));
-            _overlayForm.UpdateMetrics(_lastStatus, initMode, _hasDualFans);
+            _overlayForm.UpdateMetrics(_lastStatus, initMode, _hasDualFans, GetCurrentOsdPowerModeSummary(_lastStatus));
 
             if (_showOverlay)
             {
@@ -283,6 +283,19 @@ namespace MiniFanControl
             UpdateWideLayout();
         }
 
+        private string GetCurrentOsdPowerModeSummary(FanStatus st)
+        {
+            int code = GetLiveActivePowerModeCode();
+            if (code < 0 || code > 2) code = st.ModeCode;
+            switch (code)
+            {
+                case 1: return "Perf";
+                case 2: return "Sil";
+                case 0: return "Bal";
+                default: return null;
+            }
+        }
+
         private string GetCurrentOsdModeSummary(FanStatus st)
         {
             if (IsReadOnlyMonitoringMode) return "Read-Only";
@@ -309,7 +322,7 @@ namespace MiniFanControl
                     _overlayForm.BringToFront();
                     if (_lastStatus.CpuTemp > 0 || _lastStatus.RamTotalGb > 0)
                     {
-                        _overlayForm.UpdateMetrics(_lastStatus, GetCurrentOsdModeSummary(_lastStatus), _hasDualFans);
+                        _overlayForm.UpdateMetrics(_lastStatus, GetCurrentOsdModeSummary(_lastStatus), _hasDualFans, GetCurrentOsdPowerModeSummary(_lastStatus));
                     }
                     _overlayForm.Invalidate();
                 }

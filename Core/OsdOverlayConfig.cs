@@ -17,6 +17,8 @@ namespace MiniFanControl
         public bool MatchTheme = true;
 
         public bool ShowCpu = true;
+        public bool ShowCpuCores = false;
+        public bool ShowCpuThreads = false;
         public bool ShowGpu = true;
         public bool ShowNvme = true;
         public bool ShowPower = true;
@@ -31,6 +33,7 @@ namespace MiniFanControl
         public bool ShowApuFan = true;
         public bool ShowSysFan = true;
         public bool ShowMode = true;
+        public bool ShowPowerMode = true;
         public bool ShowPeaks = true;
         public int PeakTrackerMode = 0; // 0=Peaks, 1=Lows, 2=Min/Max, 3=Avg
         public bool ShowRadeon = true;
@@ -76,6 +79,8 @@ namespace MiniFanControl
         public void ResetDefaults(bool hasDualFans)
         {
             ShowCpu = true;
+            ShowCpuCores = false;
+            ShowCpuThreads = false;
             ShowGpu = true;
             ShowNvme = true;
             ShowPower = true;
@@ -90,6 +95,7 @@ namespace MiniFanControl
             ShowApuFan = true;
             ShowSysFan = hasDualFans;
             ShowMode = true;
+            ShowPowerMode = true;
             ShowPeaks = true;
             PeakTrackerMode = 0;
             ShowRadeon = true;
@@ -152,6 +158,7 @@ namespace MiniFanControl
             ShowApuFan = true;
             if (hasDualFans) ShowSysFan = true;
             ShowMode = true;
+            ShowPowerMode = true;
             ShowPeaks = true;
             ShowRadeon = true;
             ShowClocks = false;
@@ -165,6 +172,8 @@ namespace MiniFanControl
         public void DeselectAllMetrics()
         {
             ShowCpu = false;
+            ShowCpuCores = false;
+            ShowCpuThreads = false;
             ShowGpu = false;
             ShowNvme = false;
             ShowPower = false;
@@ -179,6 +188,7 @@ namespace MiniFanControl
             ShowApuFan = false;
             ShowSysFan = false;
             ShowMode = false;
+            ShowPowerMode = false;
             ShowPeaks = false;
             ShowRadeon = false;
             ShowGameName = false;
@@ -324,6 +334,10 @@ namespace MiniFanControl
             overlay.ShowGameName = ShowGameName;
             overlay.SparklinesAsBackground = SparklineBg;
             overlay.ShowCpu = ShowCpu;
+            overlay.ShowCpuCores = ShowCpuCores;
+            overlay.ShowCpuThreads = ShowCpuThreads;
+            CpuCoreSensor.EnablePerCoreClockProbing = ShowCpuCores || ShowCpuThreads;
+            CpuCoreSensor.ProbePerThreadClocks = ShowCpuThreads;
             overlay.ShowGpu = ShowGpu;
             overlay.ShowNvme = ShowNvme;
             overlay.ShowPower = ShowPower;
@@ -338,6 +352,7 @@ namespace MiniFanControl
             overlay.ShowApuFan = ShowApuFan;
             overlay.ShowSysFan = ShowSysFan;
             overlay.ShowMode = ShowMode;
+            overlay.ShowPowerMode = ShowPowerMode;
             overlay.ShowPeaks = ShowPeaks;
             overlay.PeakTrackerMode = PeakTrackerMode;
             overlay.ShowRadeonSettings = ShowRadeon;
@@ -388,6 +403,10 @@ namespace MiniFanControl
             VerticalLayout = overlay.VerticalLayout;
             MatchTheme = overlay.MatchAppTheme;
             ShowCpu = overlay.ShowCpu;
+            ShowCpuCores = overlay.ShowCpuCores;
+            ShowCpuThreads = overlay.ShowCpuThreads;
+            CpuCoreSensor.EnablePerCoreClockProbing = ShowCpuCores || ShowCpuThreads;
+            CpuCoreSensor.ProbePerThreadClocks = ShowCpuThreads;
             ShowGpu = overlay.ShowGpu;
             ShowNvme = overlay.ShowNvme;
             ShowPower = overlay.ShowPower;
@@ -402,6 +421,7 @@ namespace MiniFanControl
             ShowApuFan = overlay.ShowApuFan;
             ShowSysFan = overlay.ShowSysFan;
             ShowMode = overlay.ShowMode;
+            ShowPowerMode = overlay.ShowPowerMode;
             ShowPeaks = overlay.ShowPeaks;
             PeakTrackerMode = overlay.PeakTrackerMode;
             ShowRadeon = overlay.ShowRadeonSettings;
@@ -466,6 +486,8 @@ namespace MiniFanControl
             if (k == "OsdOpacityPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { OpacityPct = Math.Max(35, Math.Min(100, intVal)); return true; }
             if (k == "OsdMatchTheme") { MatchTheme = ParseBool(v); return true; }
             if (k == "OsdShowCpu") { ShowCpu = ParseBool(v); return true; }
+            if (k == "OsdShowCpuCores") { ShowCpuCores = ParseBool(v); return true; }
+            if (k == "OsdShowCpuThreads") { ShowCpuThreads = ParseBool(v); return true; }
             if (k == "OsdShowGpu") { ShowGpu = ParseBool(v); return true; }
             if (k == "OsdShowNvme") { ShowNvme = ParseBool(v); return true; }
             if (k == "OsdShowPower") { ShowPower = ParseBool(v); return true; }
@@ -480,6 +502,7 @@ namespace MiniFanControl
             if (k == "OsdShowApuFan") { ShowApuFan = ParseBool(v); return true; }
             if (k == "OsdShowSysFan") { ShowSysFan = ParseBool(v); return true; }
             if (k == "OsdShowMode") { ShowMode = ParseBool(v); return true; }
+            if (k == "OsdShowPowerMode") { ShowPowerMode = ParseBool(v); return true; }
             if (k == "OsdShowPeaks") { ShowPeaks = ParseBool(v); return true; }
             if (k == "OsdPeakTrackerMode" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { PeakTrackerMode = Math.Max(0, Math.Min(3, intVal)); return true; }
             if (k == "OsdShowRadeon") { ShowRadeon = ParseBool(v); return true; }
@@ -532,6 +555,8 @@ namespace MiniFanControl
             lines.Add("OsdOpacityPct=" + OpacityPct.ToString(CultureInfo.InvariantCulture));
             lines.Add("OsdMatchTheme=" + (MatchTheme ? "1" : "0"));
             lines.Add("OsdShowCpu=" + (ShowCpu ? "1" : "0"));
+            lines.Add("OsdShowCpuCores=" + (ShowCpuCores ? "1" : "0"));
+            lines.Add("OsdShowCpuThreads=" + (ShowCpuThreads ? "1" : "0"));
             lines.Add("OsdShowGpu=" + (ShowGpu ? "1" : "0"));
             lines.Add("OsdShowNvme=" + (ShowNvme ? "1" : "0"));
             lines.Add("OsdShowPower=" + (ShowPower ? "1" : "0"));
@@ -546,6 +571,7 @@ namespace MiniFanControl
             lines.Add("OsdShowApuFan=" + (ShowApuFan ? "1" : "0"));
             lines.Add("OsdShowSysFan=" + (ShowSysFan ? "1" : "0"));
             lines.Add("OsdShowMode=" + (ShowMode ? "1" : "0"));
+            lines.Add("OsdShowPowerMode=" + (ShowPowerMode ? "1" : "0"));
             lines.Add("OsdShowPeaks=" + (ShowPeaks ? "1" : "0"));
             lines.Add("OsdPeakTrackerMode=" + PeakTrackerMode.ToString(CultureInfo.InvariantCulture));
             lines.Add("OsdShowRadeon=" + (ShowRadeon ? "1" : "0"));

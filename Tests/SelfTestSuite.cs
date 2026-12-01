@@ -129,7 +129,7 @@ namespace MiniFanControl
                 hw.EnableSimulationMode();
                 hw.Profile = prof;
 
-                if (prof.Id == "ryzen-hx370-ec" || prof.Id == "adreamer-ariesbox10")
+                if (prof.Id == "ryzen-hx370-ec")
                 {
                     hw.SuperIoBaseAddr = 0x0A30;
                     bool autoOk = hw.SetAuto();

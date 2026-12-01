@@ -1365,7 +1365,7 @@ namespace MiniFanControl
                 testHw.EnableSimulationMode();
                 testHw.Profile = prof;
 
-                if (prof.Id == "ryzen-hx370-ec" || prof.Id == "adreamer-ariesbox10")
+                if (prof.Id == "ryzen-hx370-ec")
                 {
                     testHw.SuperIoBaseAddr = 0x0A30;
                     testHw.SetFan(1, 0);
@@ -1374,7 +1374,7 @@ namespace MiniFanControl
                     if (testHw.LastAutoRestoreMode != HardwareBackend.AutoRestoreMode.SafeSuperIoThermalFallbackAndEcAuto)
                         profOk = false;
                 }
-                else if (prof.Id == "unknown-safe")
+                else if (prof.IsReadOnly)
                 {
                     bool fanWrote = testHw.SetFan(1, 50);
                     bool modeWrote = testHw.SetMode(1);

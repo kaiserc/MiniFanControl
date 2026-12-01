@@ -64,8 +64,11 @@ namespace MiniFanControl
             new DeviceProfile
             {
                 Id = "adreamer-ariesbox10",
-                DisplayName = "ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS / Radeon 780M)",
-                ChipsetNotes = "Dual Fans (APU + RAM/System) • Radeon 780M via ADL2 • AMD Zen 4 Phoenix"
+                DisplayName = "ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS — Safe Read-Only)",
+                ChipsetNotes = "ITE IT5570E EC @ LPC 0x4E (BIOS 104: ACPI 0x32..0x38 unmapped; Read-Only until I2EC fan registers verified)",
+                HasDualFans = false,
+                IsReadOnly = true,
+                IsVerified = false
             },
             new DeviceProfile
             {
@@ -943,13 +946,19 @@ namespace MiniFanControl
             int stdF2 = (regs[0x37] << 8) | regs[0x38];
             byte stdMode = regs[0x31];
 
-            bool stdLayoutValid = (stdTemp >= 25 && stdTemp <= 105) &&
-                                  (stdMode <= 2) &&
-                                  ((stdF1 >= 300 && stdF1 <= 5000) || stdF1 == 8000 || stdF1 == 0);
+            bool stdTempValid = (stdTemp >= 25 && stdTemp <= 105);
+            bool stdModeValid = (stdMode <= 2);
+            bool stdTachActive = (stdF1 >= 300 && stdF1 <= 5000) || stdF1 == 8000
+                              || (stdF2 >= 300 && stdF2 <= 5000) || stdF2 == 8000;
 
-            if (stdLayoutValid)
+            if (stdTempValid && stdModeValid && stdTachActive)
             {
                 sb.AppendLine("  [OK] Standard GMKtec / ITE IT5570E layout (0x31..0x38, 0x70) is VALID on this PC!");
+            }
+            else if (stdTempValid && stdModeValid && stdF1 == 0 && stdF2 == 0)
+            {
+                sb.AppendLine("  [~] Partial ITE IT5570E layout: CPU temp (0x70) & mode (0x31) look valid, but fan tachometers (0x35..0x38) read 0 RPM.");
+                sb.AppendLine("      Re-run probe or Tier 2 scan under sustained load (70°C+ with fans spinning) to verify fan registers.");
             }
             else
             {
@@ -972,6 +981,8 @@ namespace MiniFanControl
             List<string> rpmCands = new List<string>();
             for (int r = 0x10; r < regs.Length - 1; r++)
             {
+                // Skip isolated single-byte config/flag registers followed by 0x00 (e.g. 0x15=0x02, 0x16=0x00 -> false 512 RPM)
+                if (regs[r] <= 0x03 && regs[r + 1] == 0x00) continue;
                 int be = (regs[r] << 8) | regs[r + 1];
                 if ((be >= 400 && be <= 4500) || be == 8000)
                 {

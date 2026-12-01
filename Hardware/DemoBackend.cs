@@ -34,17 +34,69 @@ namespace MiniFanControl
             int gfxW = Math.Max(3, (int)Math.Round((pwrWatts - socW) * 0.25));
             int cpuW = Math.Max(3, pwrWatts - socW - gfxW);
 
+            int baseLoad = Math.Max(2, Math.Min(98, (_cpuTemp - 38) * 3));
+            int baseClk = 3800 + (_cpuTemp - 40) * 28;
+            const int demoCores = 12;
+            const int demoThreads = 24;
+            int[] coreLoads = new int[demoCores];
+            int[] coreClks = new int[demoCores];
+            int[] coreTemps = new int[demoCores];
+            bool[] coreIsPerf = new bool[demoCores];
+            int[] threadLoads = new int[demoThreads];
+            int[] threadClks = new int[demoThreads];
+            int[] threadCoreMap = new int[demoThreads];
+            bool[] threadIsPerf = new bool[demoThreads];
+            for (int c = 0; c < demoCores; c++)
+            {
+                bool isPerfCore = (c < 4);
+                coreIsPerf[c] = isPerfCore;
+                int cClk = isPerfCore
+                    ? Math.Max(2200, Math.Min(5150, baseClk + 240 + _rng.Next(-120, 140)))
+                    : Math.Max(1800, Math.Min(3300, (int)(baseClk * 0.78) + _rng.Next(-90, 110)));
+                int cTemp = isPerfCore
+                    ? Math.Max(34, Math.Min(92, _cpuTemp - (3 - c) + _rng.Next(-1, 2)))
+                    : Math.Max(32, Math.Min(84, _cpuTemp - 9 + _rng.Next(-2, 2)));
+                int t0 = c * 2;
+                int t1 = t0 + 1;
+                int l0 = Math.Max(1, Math.Min(100, baseLoad + (isPerfCore ? 14 : -8) + _rng.Next(-12, 16)));
+                int l1 = Math.Max(1, Math.Min(100, baseLoad + (isPerfCore ? 6 : -12) + _rng.Next(-12, 14)));
+                threadLoads[t0] = l0;
+                threadLoads[t1] = l1;
+                threadClks[t0] = cClk;
+                threadClks[t1] = cClk;
+                threadCoreMap[t0] = c;
+                threadCoreMap[t1] = c;
+                threadIsPerf[t0] = isPerfCore;
+                threadIsPerf[t1] = isPerfCore;
+                coreLoads[c] = (l0 + l1) / 2;
+                coreClks[c] = cClk;
+                coreTemps[c] = cTemp;
+            }
+
             return new FanStatus
             {
                 CpuTemp = _cpuTemp,
-                CpuLoadPct = Math.Max(2, Math.Min(98, (_cpuTemp - 38) * 3)),
+                CpuLoadPct = baseLoad,
+                CpuCoreCount = demoCores,
+                CpuThreadCount = demoThreads,
+                CpuIsHybrid = true,
+                CpuPerfCoreLabel = "Zen5",
+                CpuEffCoreLabel = "Zen5c",
+                CpuCoreLoads = coreLoads,
+                CpuCoreClocksMhz = coreClks,
+                CpuCoreTemps = coreTemps,
+                CpuCoreIsPerformance = coreIsPerf,
+                CpuThreadLoads = threadLoads,
+                CpuThreadClocksMhz = threadClks,
+                CpuThreadCoreMap = threadCoreMap,
+                CpuThreadIsPerformance = threadIsPerf,
                 GpuTemp = _gpuTemp,
                 ApuPowerWatts = pwrWatts,
                 CpuPowerWatts = cpuW,
                 GfxPowerWatts = gfxW,
                 SocPowerWatts = socW,
                 ApuPowerLimitWatts = _modeCode == 1 ? 65 : (_modeCode == 2 ? 35 : 54),
-                CpuClockMhz = 3800 + (_cpuTemp - 40) * 28,
+                CpuClockMhz = baseClk,
                 GfxClockMhz = 1100 + (_gpuTemp - 35) * 32,
                 GfxActivityPct = Math.Max(2, Math.Min(98, (_gpuTemp - 32) * 2)),
                 GfxVoltageMv = 780 + (_gpuTemp - 32) * 8,

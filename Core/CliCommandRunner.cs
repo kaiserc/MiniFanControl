@@ -156,8 +156,9 @@ namespace MiniFanControl
             Console.WriteLine("  service / service-install / -uninstall Run or manage MiniFanControl as a native Windows Service");
             Console.WriteLine("  driver-status / driver-stop           Inspect PawnIO/HVCI/driver integrity or stop legacy drivers");
             Console.WriteLine("  diff-scan / ec-scan [--demo]          Run EC differential sensor scanner (Tier 2 discovery)");
+            Console.WriteLine("  it5570-scan [--diff] [--delay s] [--demo] Read-only ITE IT5570E 0x4E/0x4F I2EC PWM/tach/SRAM scan");
             Console.WriteLine("  calibrate [passes] [--demo]           Execute multi-pass fan calibration curve analysis");
-            Console.WriteLine("  test                                  Run 128-point automated safety & regression suite");
+            Console.WriteLine("  test                                  Run automated hardware safety & regression suite");
             Console.WriteLine("  hw-matrix                             Run multi-profile hardware validation matrix");
             Console.WriteLine("  export-profiles [--json]              Export supported hardware profiles & Super I/O IDs");
             Console.WriteLine("  validate-profiles                     Validate external JSON hardware profiles in profiles/");
@@ -480,6 +481,8 @@ namespace MiniFanControl
                         return RunWatchOrRgbScan(cmd, hw);
                     if (cmd == "diff-scan" || cmd == "ec-scan")
                         return RunDiffScan(hw, demo, demoMode);
+                    if (cmd == "it5570-scan" || cmd == "i2ec-scan")
+                        return RunIt5570Scan(args, hw, demo, demoMode);
 
                     Console.Error.WriteLine(string.Format("Unknown command '{0}'. Run with --help for CLI usage.", cmd));
                     return 1;
@@ -718,6 +721,60 @@ namespace MiniFanControl
             Console.WriteLine("Analyzing register differential deltas...");
             EcDiffReport report = EcDifferentialScanner.Analyze(idle, load, sysInfo.MatchedProfile);
             Console.WriteLine(EcDifferentialScanner.GenerateTextReport(report));
+            return 0;
+        }
+
+        private static int RunIt5570Scan(string[] args, HardwareBackend hw, DemoBackend demo, bool demoMode)
+        {
+            IHardwareBackend backend = demoMode ? (IHardwareBackend)demo : (IHardwareBackend)hw;
+            bool diffMode = HasFlag(args, "--diff");
+            int delaySec = 0;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if ((args[i].Equals("--delay", StringComparison.OrdinalIgnoreCase) || args[i].Equals("-d", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
+                    {
+                        int.TryParse(args[++i], out delaySec);
+                    }
+                }
+            }
+
+            if (!diffMode)
+            {
+                It5570I2ecSnapshot snap = It5570I2ecScanner.CaptureSnapshot(backend, "Single Pass", demoMode, false);
+                Console.Write(It5570I2ecScanner.FormatSingleReport(snap));
+                return snap.Detected ? 0 : 1;
+            }
+
+            Console.WriteLine("Capturing IT5570E I2EC Idle baseline (read-only)...");
+            It5570I2ecSnapshot idle = It5570I2ecScanner.CaptureSnapshot(backend, "Idle Baseline", demoMode, false);
+            if (!idle.Detected)
+            {
+                Console.Write(It5570I2ecScanner.FormatSingleReport(idle));
+                return 1;
+            }
+            Console.WriteLine(string.Format("Idle captured: CPU {0}°C, GPU {1}°C, ~{2}W (Chip 0x{3:X4} @ 0x{4:X2})",
+                idle.CpuTemp, idle.GpuTemp, idle.ApuPowerWatts, idle.ChipId, idle.ConfigPort));
+
+            if (!demoMode)
+            {
+                if (delaySec > 0)
+                {
+                    int clampedSec = Math.Max(1, Math.Min(300, delaySec));
+                    Console.WriteLine(string.Format("Start a CPU/GPU stress load now! Capturing Load snapshot in {0}s...", clampedSec));
+                    Thread.Sleep(clampedSec * 1000);
+                }
+                else
+                {
+                    Console.WriteLine("Start a CPU/GPU stress load (until CPU >= 75°C and fan spins fast), then press ENTER...");
+                    try { Console.ReadLine(); } catch { }
+                }
+            }
+
+            Console.WriteLine("Capturing IT5570E I2EC Thermal Load snapshot (read-only)...");
+            It5570I2ecSnapshot load = It5570I2ecScanner.CaptureSnapshot(backend, "Thermal Load", demoMode, true);
+            Console.Write(It5570I2ecScanner.FormatDiffReport(idle, load));
             return 0;
         }
     }

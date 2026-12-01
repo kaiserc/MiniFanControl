@@ -48,6 +48,7 @@ namespace MiniFanControl
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
         private volatile bool _hwWorkerPaused;
+        private volatile bool _justResumedFromSuspend;
         private readonly AutoResetEvent _hwWakeEvent = new AutoResetEvent(false);
 
         public event Action<FanStatus> SampleReceived;
@@ -214,6 +215,7 @@ namespace MiniFanControl
                 _emergencyThermalActive = false;
             }
             Interlocked.Exchange(ref _lastWorkerSampleUtcTicks, DateTime.UtcNow.Ticks);
+            _justResumedFromSuspend = true;
             _hwWorkerPaused = false;
             RequestImmediateRefresh();
         }
@@ -764,7 +766,10 @@ namespace MiniFanControl
                     {
                         int targetApu = apuProf.EvaluateApu(effectiveApuTemp);
                         int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
-                        if (lastApuPct < 0 || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= 2) || regPct == 100)
+                        // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
+                        // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
+                        bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= 5;
+                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= 2) || regPct == 100)
                         {
                             bool ok = demo ? _demo.SetFan(1, regPct) : _hw.SetFan(1, regPct);
                             if (ok)
@@ -815,7 +820,9 @@ namespace MiniFanControl
                     {
                         int targetSys = sysProf.EvaluateSys(sysThermalSource);
                         int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
-                        if (lastSysPct < 0 || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= 2) || regPct == 100)
+                        // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
+                        bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= 5;
+                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= 2) || regPct == 100)
                         {
                             bool ok = demo ? _demo.SetFan(2, regPct) : _hw.SetFan(2, regPct);
                             if (ok)
@@ -967,10 +974,16 @@ namespace MiniFanControl
                             pollIntervalMs = _refreshIntervalMs;
                         }
 
-                        // Modern Standby (S0ix) self-healing: if wall-clock jumped across a sleep gap,
-                        // reinitialize Super I/O LDN4 + PawnIO BARs and reset cached fan targets BEFORE
-                        // polling or writing so S0ix chip resets never trigger 10x failsafe read-only.
-                        if (!demo && _hw != null && !_hw.IsSimulatedMode &&
+                        // Modern Standby (S0ix) self-healing: if wall-clock jumped across a sleep gap
+                        // (and ResumeFromSuspend did not already reinitialize hardware), reinitialize
+                        // Super I/O LDN4 + PawnIO BARs and reset cached fan targets BEFORE polling or writing.
+                        bool justResumed = _justResumedFromSuspend;
+                        if (justResumed)
+                        {
+                            _justResumedFromSuspend = false;
+                            lastLoopUtc = nowLoopUtc;
+                        }
+                        if (!justResumed && !demo && _hw != null && !_hw.IsSimulatedMode &&
                             IsModernStandbyTimeJump(lastLoopUtc, nowLoopUtc, pollIntervalMs))
                         {
                             WatchdogSupervisor.LogWatchdogEvent(string.Format(

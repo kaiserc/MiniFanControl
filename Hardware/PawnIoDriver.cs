@@ -17,6 +17,7 @@ namespace MiniFanControl
     /// - LpcIO.bin: ioctl_pio_inb / ioctl_pio_outb
     /// - LpcACPIEC.bin: ioctl_pio_read / ioctl_pio_write (ports 0x62 / 0x66)
     /// - AMDFamily17.bin: ioctl_read_smn
+    /// - SmbusPIIX4.bin: ioctl_smbus_xfer / ioctl_piix4_port_sel (read-only DDR5 SPD5118 0x50..0x57)
     /// All port I/O remains strictly fail-closed behind NativeInpOut.IsPortWhitelisted().
     /// </summary>
     public static class PawnIoDriver
@@ -149,6 +150,7 @@ namespace MiniFanControl
         private static IntPtr _hLpcModule = IntPtr.Zero;
         private static IntPtr _hAcpiEcModule = IntPtr.Zero;
         private static IntPtr _hAmdSmnModule = IntPtr.Zero;
+        private static IntPtr _hSmbusPiix4Module = IntPtr.Zero;
 
         private static PawnIoVersionDelegate _fnVersion;
         private static PawnIoOpenDelegate _fnOpen;
@@ -171,6 +173,11 @@ namespace MiniFanControl
         public static readonly string[] AMDFAMILY17_ALLOWED_SHA256 = new string[]
         {
             "DAE74615761B78BDF064DFB3E136252DDCC6FC727D88F14738D0E5800D427A91"
+        };
+
+        public static readonly string[] SMBUSPIIX4_ALLOWED_SHA256 = new string[]
+        {
+            "91F9B4B1C39E3D399CE48477A89D8F6BD3E58A2241064A4DAEC3A1513DFF56E5"
         };
 
         public static string ComputeBytesSha256(byte[] data)
@@ -200,6 +207,8 @@ namespace MiniFanControl
             else if (moduleKind.Equals("AMDFamily17", StringComparison.OrdinalIgnoreCase) ||
                      moduleKind.Equals("RyzenSMU", StringComparison.OrdinalIgnoreCase))
                 allowList = AMDFAMILY17_ALLOWED_SHA256;
+            else if (moduleKind.Equals("SmbusPIIX4", StringComparison.OrdinalIgnoreCase))
+                allowList = SMBUSPIIX4_ALLOWED_SHA256;
 
             if (allowList == null) return false;
             for (int i = 0; i < allowList.Length; i++)
@@ -221,6 +230,7 @@ namespace MiniFanControl
         public static bool HasLpcModule { get; private set; }
         public static bool HasAcpiEcModule { get; private set; }
         public static bool HasAmdSmnModule { get; private set; }
+        public static bool HasSmbusPiix4Module { get; private set; }
         public static uint DriverVersionRaw { get; private set; }
         public static string LibraryPath { get; private set; }
         public static string LastStatus { get; private set; }
@@ -230,10 +240,11 @@ namespace MiniFanControl
         {
             get
             {
-                List<string> mods = new List<string>(3);
+                List<string> mods = new List<string>(4);
                 if (HasLpcModule) mods.Add("LpcIO");
                 if (HasAcpiEcModule) mods.Add("LpcACPIEC");
                 if (HasAmdSmnModule) mods.Add("AMDFamily17");
+                if (HasSmbusPiix4Module) mods.Add("SmbusPIIX4");
                 return mods.Count > 0 ? string.Join(", ", mods.ToArray()) : "None";
             }
         }
@@ -246,10 +257,11 @@ namespace MiniFanControl
         {
             get
             {
-                List<string> found = new List<string>(3);
+                List<string> found = new List<string>(4);
                 if (!string.IsNullOrEmpty(FindModuleBlobPath("LpcIO"))) found.Add("LpcIO.bin");
                 if (!string.IsNullOrEmpty(FindModuleBlobPath("LpcACPIEC"))) found.Add("LpcACPIEC.bin");
                 if (!string.IsNullOrEmpty(FindModuleBlobPath("AMDFamily17") ?? FindModuleBlobPath("RyzenSMU"))) found.Add("AMDFamily17.bin");
+                if (!string.IsNullOrEmpty(FindModuleBlobPath("SmbusPIIX4"))) found.Add("SmbusPIIX4.bin");
                 return found.Count > 0 ? string.Join(", ", found.ToArray()) : "None";
             }
         }
@@ -264,7 +276,7 @@ namespace MiniFanControl
             get
             {
                 if (SimulatedAvailable) return true;
-                return (IsLibraryLoaded || IsDirectDeviceMode) && (HasLpcModule || HasAcpiEcModule || HasAmdSmnModule);
+                return (IsLibraryLoaded || IsDirectDeviceMode) && (HasLpcModule || HasAcpiEcModule || HasAmdSmnModule || HasSmbusPiix4Module);
             }
         }
 
@@ -465,6 +477,7 @@ namespace MiniFanControl
                     HasLpcModule = true;
                     HasAcpiEcModule = true;
                     HasAmdSmnModule = true;
+                    HasSmbusPiix4Module = true;
                     LastStatus = "PawnIO active (simulated test mode)";
                     return true;
                 }
@@ -601,7 +614,15 @@ namespace MiniFanControl
                     HasAmdSmnModule = (_hAmdSmnModule != IntPtr.Zero);
                 }
 
-                if (!HasLpcModule && !HasAcpiEcModule && !HasAmdSmnModule)
+                // Load signed, SHA256-pinned AMD FCH PIIX4 SMBus module if present (SmbusPIIX4.bin)
+                string smbusBlob = FindModuleBlobPath("SmbusPIIX4");
+                if (!string.IsNullOrEmpty(smbusBlob))
+                {
+                    _hSmbusPiix4Module = TryOpenAndLoadModule(smbusBlob, "SmbusPIIX4", directMode);
+                    HasSmbusPiix4Module = (_hSmbusPiix4Module != IntPtr.Zero);
+                }
+
+                if (!HasLpcModule && !HasAcpiEcModule && !HasAmdSmnModule && !HasSmbusPiix4Module)
                 {
                     string verStr = VersionString;
                     // Release DLL handle & clear delegates so repeated retries never leak HMODULE references
@@ -618,7 +639,7 @@ namespace MiniFanControl
                     IsLibraryLoaded = false;
                     IsDirectDeviceMode = false;
                     IsSignatureVerified = false;
-                    LastStatus = "PawnIO detected (" + verStr + "), but no signed LpcIO.bin / LpcACPIEC.bin / AMDFamily17.bin modules could be loaded";
+                    LastStatus = "PawnIO detected (" + verStr + "), but no signed LpcIO.bin / LpcACPIEC.bin / AMDFamily17.bin / SmbusPIIX4.bin modules could be loaded";
                     return false;
                 }
 
@@ -1070,6 +1091,153 @@ namespace MiniFanControl
             }
         }
 
+        /// <summary>
+        /// Fail-closed allowlist for read-only AMD telemetry MSRs via PawnIO AMDFamily17.bin (ioctl_read_msr).
+        /// Strictly limited to read-only performance frequency counters (MPERF/APERF), P-state status, and RAPL energy.
+        /// </summary>
+        public static bool IsAmdMsrReadAllowed(uint msr)
+        {
+            return msr == 0xC00000E7U // MSR_MPERF_RO
+                || msr == 0xC00000E8U // MSR_APERF_RO
+                || msr == 0xC0010064U // MSR_PSTATE_0
+                || msr == 0xC0010293U // MSR_HARDWARE_PSTATE_STATUS
+                || msr == 0xC0010299U // MSR_PWR_UNIT
+                || msr == 0xC001029AU; // MSR_CORE_ENERGY_STAT
+        }
+
+        /// <summary>
+        /// Reads a read-only AMD telemetry MSR on the current logical processor via PawnIO AMDFamily17.bin.
+        /// Caller should pin thread affinity before calling to sample a specific core/thread.
+        /// </summary>
+        public static bool TryReadAmdMsr(uint msr, out ulong value)
+        {
+            value = 0;
+            if (!IsAmdMsrReadAllowed(msr)) return false;
+
+            _ioLock.EnterReadLock();
+            try
+            {
+                if (SimulatedAvailable && SimulatedExecuteHook != null)
+                {
+                    ulong[] res = SimulatedExecuteHook("ioctl_read_msr", new ulong[] { msr });
+                    if (res != null && res.Length > 0)
+                    {
+                        value = res[0];
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (!HasAmdSmnModule || _hAmdSmnModule == IntPtr.Zero) return false;
+                ulong[] outp = new ulong[1];
+                ulong retSize;
+                if (ExecuteModuleFunction(_hAmdSmnModule, "ioctl_read_msr", new ulong[] { msr }, outp, out retSize) && retSize >= 1)
+                {
+                    value = outp[0];
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                _ioLock.ExitReadLock();
+            }
+        }
+
+        // Standard Linux / PawnIO SmbusPIIX4.bin SMBus transfer constants
+        private const ulong I2C_SMBUS_READ = 1UL;
+        private const ulong I2C_SMBUS_BYTE_DATA = 2UL;
+        private const ulong I2C_SMBUS_WORD_DATA = 3UL;
+
+        /// <summary>
+        /// Fail-closed allowlist for read-only DDR5 SPD5118 SMBus telemetry via PawnIO SmbusPIIX4.bin.
+        /// Permits ONLY 7-bit SPD5118 hub addresses (0x50..0x57) and volatile mode registers (0x00..0x7F).
+        /// </summary>
+        public static bool IsSmbusReadAllowed(byte slaveAddr, byte register)
+        {
+            return slaveAddr >= 0x50 && slaveAddr <= 0x57 && register <= 0x7F;
+        }
+
+        /// <summary>
+        /// Reads a single 8-bit volatile mode register from a DDR5 SPD5118 hub via PawnIO SmbusPIIX4.bin
+        /// (ioctl_smbus_xfer with I2C_SMBUS_READ + I2C_SMBUS_BYTE_DATA). Caller MUST hold Global\Access_SMBUS.HTP.Method.
+        /// </summary>
+        public static bool TryReadSmbusPiix4Byte(byte slaveAddr, byte register, out byte value)
+        {
+            value = 0;
+            if (!IsSmbusReadAllowed(slaveAddr, register)) return false;
+
+            _ioLock.EnterReadLock();
+            try
+            {
+                ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA };
+                if (SimulatedAvailable && SimulatedExecuteHook != null)
+                {
+                    ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
+                    if (res != null && res.Length > 0)
+                    {
+                        value = (byte)(res[0] & 0xFFUL);
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (!HasSmbusPiix4Module || _hSmbusPiix4Module == IntPtr.Zero) return false;
+                ulong[] outp = new ulong[1];
+                ulong retSize;
+                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize) && retSize >= 1)
+                {
+                    value = (byte)(outp[0] & 0xFFUL);
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                _ioLock.ExitReadLock();
+            }
+        }
+
+        /// <summary>
+        /// Reads a 16-bit little-endian word from a DDR5 SPD5118 hub via PawnIO SmbusPIIX4.bin
+        /// (ioctl_smbus_xfer with I2C_SMBUS_READ + I2C_SMBUS_WORD_DATA). Caller MUST hold Global\Access_SMBUS.HTP.Method.
+        /// </summary>
+        public static bool TryReadSmbusPiix4Word(byte slaveAddr, byte register, out ushort value)
+        {
+            value = 0;
+            if (!IsSmbusReadAllowed(slaveAddr, register)) return false;
+
+            _ioLock.EnterReadLock();
+            try
+            {
+                ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_WORD_DATA };
+                if (SimulatedAvailable && SimulatedExecuteHook != null)
+                {
+                    ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
+                    if (res != null && res.Length > 0)
+                    {
+                        value = (ushort)(res[0] & 0xFFFFUL);
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (!HasSmbusPiix4Module || _hSmbusPiix4Module == IntPtr.Zero) return false;
+                ulong[] outp = new ulong[1];
+                ulong retSize;
+                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize) && retSize >= 1)
+                {
+                    value = (ushort)(outp[0] & 0xFFFFUL);
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                _ioLock.ExitReadLock();
+            }
+        }
+
         private static void CloseModuleHandle(ref IntPtr handle)
         {
             if (handle == IntPtr.Zero || handle == INVALID_HANDLE_VALUE)
@@ -1096,6 +1264,7 @@ namespace MiniFanControl
                     CloseModuleHandle(ref _hLpcModule);
                     CloseModuleHandle(ref _hAcpiEcModule);
                     CloseModuleHandle(ref _hAmdSmnModule);
+                    CloseModuleHandle(ref _hSmbusPiix4Module);
 
                     _fnVersion = null;
                     _fnOpen = null;
@@ -1113,6 +1282,7 @@ namespace MiniFanControl
                     HasLpcModule = false;
                     HasAcpiEcModule = false;
                     HasAmdSmnModule = false;
+                    HasSmbusPiix4Module = false;
                     DriverVersionRaw = 0;
                     LibraryPath = null;
                     LastIntegrityError = null;

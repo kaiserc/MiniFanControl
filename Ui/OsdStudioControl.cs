@@ -42,10 +42,10 @@ namespace MiniFanControl
         private Button _presetMinimalBtn, _presetCompactBtn, _presetDfBtn, _presetFullBtn;
         private Button[] _catButtons;
 
-        private CheckBox _matchThemeCb, _showCpuCb, _showGpuCb, _showNvmeCb, _showPowerCb, _showRamCb;
+        private CheckBox _matchThemeCb, _showCpuCb, _showCpuCoresCb, _showCpuThreadsCb, _showGpuCb, _showNvmeCb, _showPowerCb, _showRamCb;
         private CheckBox _showVrmCurrentCb, _showAmbientCb, _showFabricClockCb, _showNpuCb;
         private CheckBox _showFpsCb, _showLowsCb, _showGpuLoadCb, _showApuFanCb, _showSysFanCb;
-        private CheckBox _showModeCb, _showPeaksCb, _showRadeonCb, _showDriverVerCb, _showClocksCb;
+        private CheckBox _showModeCb, _showPowerModeCb, _showPeaksCb, _showRadeonCb, _showDriverVerCb, _showClocksCb;
         private CheckBox _showGameNameCb, _sparklineBgCb, _showLiveTrendCb, _showFpsGraphCb;
         private CheckBox _plotFpsOnTrendCb, _dfGraphStyleCb, _dfCornerInsetCb, _dfGraphFirstCb;
         private CheckBox _showRamTempCb, _showRamDualSticksCb, _showRamSpreadCb, _showRamLoadCb;
@@ -438,6 +438,10 @@ namespace MiniFanControl
                 "Show CPU utilization percentage on the CPU overlay row"), 1);
             _showClocksCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, 8, curY + rowStep, 242, cbH, "Clock Speeds (@ GHz/MHz)", _osd.ShowClocks, v => { _osd.ShowClocks = v; RaiseConfigChanged(); },
                 "Display effective CPU, iGPU, and RAM clock frequencies (@ 4.1G / @ 800MHz). Uncheck to maximize space for sparklines."), 1);
+            _showCpuCoresCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, 258, curY + rowStep, 242, cbH, "CPU Cores (Per-Core Grid)", _osd.ShowCpuCores, v => { _osd.ShowCpuCores = v; RaiseConfigChanged(); },
+                "Show a compact multi-column per-core grid with live load %, active clock, sparklines, and Min/Max/Avg trackers"), 1);
+            _showCpuThreadsCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, 8, curY + rowStep * 2, 242, cbH, "CPU Threads (Per-Thread Grid)", _osd.ShowCpuThreads, v => { _osd.ShowCpuThreads = v; RaiseConfigChanged(); },
+                "Show a compact multi-column per-thread grid with live load %, active clock, sparklines, and Min/Max/Avg trackers"), 1);
 
             int rightY = pairY;
             RegisterCatControl(AddSectionHeader(_metricsScrollPanel, "Power & VRM", ref rightY, 518, 490), 1);
@@ -446,7 +450,9 @@ namespace MiniFanControl
                 "Show active PPT/STAPM power limit (/65W) next to APU Power"), 1);
             _showVrmCurrentCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, 518, rightY + rowStep, 242, cbH, "VRM Current (TDC/EDC)", _osd.ShowVrmCurrent, v => { _osd.ShowVrmCurrent = v; RaiseConfigChanged(); },
                 "Display deep silicon VRM amperage draw (continuous TDC and peak EDC amps for VDD & SOC rails)"), 1);
-            curY += rowStep * 2;
+            _showPowerModeCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, 768, rightY + rowStep, 242, cbH, "Power Mode (Win/BIOS)", _osd.ShowPowerMode, v => { _osd.ShowPowerMode = v; RaiseConfigChanged(); },
+                "Show active Windows / BIOS power mode (Silent / Balanced / Perf). Merges as 'Pwr / Fan' when Fan Mode is also enabled."), 1);
+            curY += rowStep * 3;
 
             // Category 2: iGPU & Radeon + RAM (DDR5)
             RegisterCatControl(AddSectionHeader(_metricsScrollPanel, "iGPU & Radeon", ref curY), 2);
@@ -548,7 +554,8 @@ namespace MiniFanControl
             _plotFpsOnTrendCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[0], curY + rowStep, colW, cbH, "Plot FPS on Live Trend", _osd.PlotFpsOnTrend, v => { _osd.PlotFpsOnTrend = v; RaiseConfigChanged(); }, null), 4);
             _sparklineBgCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[1], curY + rowStep, colW, cbH, "Background Sparklines", _osd.SparklineBg, v => { _osd.SparklineBg = v; RaiseConfigChanged(); },
                 "Render sparklines as full-width glowing background underlays across each metric row"), 4);
-            _showModeCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY + rowStep, colW, cbH, "Thermal Mode", _osd.ShowMode, v => { _osd.ShowMode = v; RaiseConfigChanged(); }, null), 4);
+            _showModeCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY + rowStep, colW, cbH, "Fan / Thermal Mode", _osd.ShowMode, v => { _osd.ShowMode = v; RaiseConfigChanged(); },
+                "Show active fan curve / thermal mode on the overlay (combines as 'Pwr / Fan' when Power Mode is also enabled)"), 4);
             _showGameNameCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[3], curY + rowStep, colW, cbH, "Active Game Title", _osd.ShowGameName, v => { _osd.ShowGameName = v; RaiseConfigChanged(); },
                 "Display the active 3D game process name on the OSD header and horizontal bar"), 4);
 
@@ -764,6 +771,8 @@ namespace MiniFanControl
                     _opacityPctLabel.Text = string.Format("{0}%", _osd.OpacityPct);
 
                 if (_showCpuCb != null) _showCpuCb.Checked = _osd.ShowCpu;
+                if (_showCpuCoresCb != null) _showCpuCoresCb.Checked = _osd.ShowCpuCores;
+                if (_showCpuThreadsCb != null) _showCpuThreadsCb.Checked = _osd.ShowCpuThreads;
                 if (_showGpuCb != null) _showGpuCb.Checked = _osd.ShowGpu;
                 if (_showNvmeCb != null) _showNvmeCb.Checked = _osd.ShowNvme;
                 if (_showPowerCb != null) _showPowerCb.Checked = _osd.ShowPower;
@@ -788,6 +797,7 @@ namespace MiniFanControl
                     _showSysFanCb.Text = hasDualFans ? "Sys Fan RPM" : "Sys Fan RPM (N/A)";
                 }
                 if (_showModeCb != null) _showModeCb.Checked = _osd.ShowMode;
+                if (_showPowerModeCb != null) _showPowerModeCb.Checked = _osd.ShowPowerMode;
                 if (_showPeaksCb != null) _showPeaksCb.Checked = _osd.ShowPeaks;
                 if (_trackerModeCombo != null)
                 {
@@ -981,11 +991,11 @@ namespace MiniFanControl
 
             CheckBox[] cbs = new[]
             {
-                _showCpuCb, _showGpuCb, _showNvmeCb, _showRamCb,
+                _showCpuCb, _showCpuCoresCb, _showCpuThreadsCb, _showGpuCb, _showNvmeCb, _showRamCb,
                 _showVrmCurrentCb, _showAmbientCb, _showFabricClockCb, _showNpuCb,
                 _showApuFanCb, _showSysFanCb, _showPowerCb, _showGpuLoadCb,
                 _showFpsCb, _showLowsCb,
-                _showModeCb, _showPeaksCb, _showRadeonCb, _showRadeonExtTagsCb, _showDriverVerCb,
+                _showModeCb, _showPowerModeCb, _showPeaksCb, _showRadeonCb, _showRadeonExtTagsCb, _showDriverVerCb,
                 _showClocksCb, _showGameNameCb, _sparklineBgCb, _matchThemeCb,
                 _showLiveTrendCb, _showFpsGraphCb, _plotFpsOnTrendCb, _dfGraphStyleCb, _dfCornerInsetCb, _dfGraphFirstCb,
                 _showRamTempCb, _showRamDualSticksCb, _showRamSpreadCb, _showRamLoadCb,

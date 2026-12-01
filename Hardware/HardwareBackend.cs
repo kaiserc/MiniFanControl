@@ -242,32 +242,48 @@ namespace MiniFanControl
             ResetSuperIoChannelLatch();
             ResetSpdBackoffState();
             SetSuperIoPolarityOverride(null);
+            ResetSuperIoPolarityCache();
         }
+
+        private readonly object _reinitLock = new object();
 
         public void ReinitializeHardwareAfterResume()
         {
             if (_isSimulatedMode) return;
-            if (_linAddr != IntPtr.Zero)
+            lock (_reinitLock)
             {
-                try { NativeInpOut.UnmapPhysicalMemory(_physHandle, _linAddr); } catch { }
-                _linAddr = IntPtr.Zero;
-                _physHandle = IntPtr.Zero;
-            }
-            SuperIoBaseAddr = 0;
-            SuperIoChipId = 0;
-            AccessMethod = EcAccessMethod.Unknown;
-            _isInitialized = false;
-            ResetTachometerFilterState();
-            ResetSuperIoChannelLatch();
-            ResetSpdBackoffState();
-            SetSuperIoPolarityOverride(null);
-            try
-            {
-                EnsureOpen();
-            }
-            catch (Exception ex)
-            {
-                WatchdogSupervisor.LogWatchdogEvent("Hardware reinitialization after resume failed: " + ex.Message);
+                if (_linAddr != IntPtr.Zero)
+                {
+                    try { NativeInpOut.UnmapPhysicalMemory(_physHandle, _linAddr); } catch { }
+                    _linAddr = IntPtr.Zero;
+                    _physHandle = IntPtr.Zero;
+                }
+                SuperIoBaseAddr = 0;
+                SuperIoChipId = 0;
+                AccessMethod = EcAccessMethod.Unknown;
+                _isInitialized = false;
+                ResetTachometerFilterState();
+                ResetSuperIoChannelLatch();
+                ResetSpdBackoffState();
+                SetSuperIoPolarityOverride(null);
+                Exception lastEx = null;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    try
+                    {
+                        EnsureOpen();
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastEx = ex;
+                        if (attempt == 0) Thread.Sleep(50);
+                    }
+                }
+                if (lastEx != null)
+                {
+                    WatchdogSupervisor.LogWatchdogEvent("Hardware reinitialization after resume failed: " + lastEx.Message);
+                }
             }
         }
 
@@ -804,11 +820,13 @@ namespace MiniFanControl
             RtssTelemetry rtss = default(RtssTelemetry);
             EtwLatencyTelemetry etw = default(EtwLatencyTelemetry);
             RadeonSettingsTelemetry rad = default(RadeonSettingsTelemetry);
+            CpuCoreTelemetry cpuCores = default(CpuCoreTelemetry);
             string activeGameProc = null;
 
             if (!LeanServiceMode)
             {
                 SystemStorageMemorySensor.Sample(out nvme, out mem);
+                cpuCores = CpuCoreSensor.Sample(cpuClk, allowActiveSilicon);
                 smu = AmdSmuSiliconSensor.Sample(
                     cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
                     cpuClk, memClk, gfxVolt, adlFclk, adlGfxCurr, adlSocCurr,
@@ -911,6 +929,19 @@ namespace MiniFanControl
             {
                 CpuTemp = cpuTemp,
                 CpuLoadPct = LeanServiceMode ? 0 : SystemStorageMemorySensor.GetCpuUsage(),
+                CpuCoreCount = cpuCores.CoreCount,
+                CpuThreadCount = cpuCores.ThreadCount,
+                CpuIsHybrid = cpuCores.IsHybridCpu,
+                CpuPerfCoreLabel = cpuCores.PerfCoreArchLabel,
+                CpuEffCoreLabel = cpuCores.EffCoreArchLabel,
+                CpuCoreLoads = cpuCores.CoreLoads,
+                CpuCoreClocksMhz = cpuCores.CoreClocksMhz,
+                CpuCoreTemps = cpuCores.CoreTemps,
+                CpuCoreIsPerformance = cpuCores.CoreIsPerformance,
+                CpuThreadLoads = cpuCores.ThreadLoads,
+                CpuThreadClocksMhz = cpuCores.ThreadClocksMhz,
+                CpuThreadCoreMap = cpuCores.ThreadCoreMap,
+                CpuThreadIsPerformance = cpuCores.ThreadIsPerformance,
                 GpuTemp = gpuTemp,
                 GpuName = resolvedGpuName,
                 IsDiscreteGpu = isDiscreteGpu,
@@ -959,7 +990,7 @@ namespace MiniFanControl
                 DdrTemp1 = ddrTemp1,
                 DdrTemp2 = ddrTemp2,
                 DdrTemp = ddrComposite,
-                IsDdrEstimated = !(spd1Ok || (ecDdrTemp >= 15 && ecDdrTemp <= 95)),
+                IsDdrEstimated = !(spd1Ok || spd2Ok || (ecDdrTemp >= 15 && ecDdrTemp <= 95)),
                 IsApuPowerEstimated = (pwrSrc != null && pwrSrc.IndexOf("Estimated", StringComparison.OrdinalIgnoreCase) >= 0),
                 DcInputVolts = (ecDcAdc > 0) ? Math.Round(ecDcAdc * 0.1, 1) : 0.0,
                 IsThermalThrottling = (cpuTemp >= 95),

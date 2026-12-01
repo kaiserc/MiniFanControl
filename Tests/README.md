@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (128/128 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (136/136 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 128 automated self-tests (standalone Windows build)
+# Run all 136 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -23,7 +23,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 128-Test Catalog
+## Full 136-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -106,7 +106,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 76. **Hardware Probe JSON Export & Super I/O Chip Identification**: Verifies `dump --json` and `IT5570E` / `IT8613E` / `NCT67xx` IDs.
 77. **Calibrated 14% Floor, BIOS-Mode Auto-Tune & OSD `Graphs Only` / `DF Corner` Config**: Verifies low-floor calibration and OSD config round-trips.
 
-### Security Hardening, PawnIO HVCI, ETW Latency, Service Mode & Themes (`#78–#128`)
+### Security Hardening, PawnIO HVCI, ETW Latency, Service Mode & Themes (`#78–#136`)
 78. **`NativeInpOut` SHA256 Pin Verification & Single-Choke-Point Port Whitelist**: Verifies runtime SHA256 pin enforcement and port blocking.
 79. **Custom `DeviceProfile` Fail-Closed `FromJson`, DMI Fingerprint Binding & Blocklist Precedence**: Verifies machine-bound custom JSON and blocklist priority.
 80. **CLI Fan Duty Anti-Stall Floor Clamping & `--force` Override**: Verifies CLI floor clamping and explicit `--force` override.
@@ -158,3 +158,11 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 126. **Privacy-First GitHub Release Update Checker (`UpdateChecker`)**: Verifies SemVer ordering (`1.10.0 > 1.3.1`, pre-release tags), depth-aware top-level JSON extraction with nested GitHub `author`/`assets` objects, and fail-closed URL sanitization rejecting non-official download domains.
 127. **Reset Auto True BIOS Restoration (Super I/O SmartGuardian Custom Curve, EC Initial Mode & Hands-Off Guard)**: Verifies untouched IT8613E SmartGuardian BIOS fan curves (`Reg 0x15..0x17` Bit 7 = 1) and initial EC BIOS modes (`Silent`/`Perf`/`Balanced`) are snapshotted before the first fan override, restored faithfully on `ApplyAutoAll()`/`SetAuto()`, and left untouched by subsequent poll ticks until the user explicitly selects a profile or manual slider.
 128. **ContextMenuStrip Deferred Disposal Safety (`SafeDisposeContextMenuDeferred`)**: Verifies rebuilding active `Tools & Drivers`, Theme picker, or system-tray `ContextMenuStrip` popups closes the old menu synchronously while its handle is live (popping WinForms' `ModalMenuFilter` stack) and defers `Dispose()` via `BeginInvoke`, preventing `ObjectDisposedException` crashes on subsequent mouse clicks.
+129. **ADREAMER AriesBox 10 Native IT5570E Profile & Tier 2 Scanner Diagnostics Hardening**: Verifies `adreamer-ariesbox10` reflects native ITE IT5570E EC hardware, `AnalyzeEcCandidates` reports `[~] Partial ITE IT5570E layout` when `0x35..0x38` are zero and skips false `0x15..0x16=512 RPM` config bytes, and `EcDifferentialScanner` formats negative deltas cleanly (`Δ-2°C`), warns on low thermal load deltas, and classifies isolated `0x00 <-> 0xFF` ACPI EC timeouts as `BusReadGlitch`.
+130. **Modern Standby (S0ix) Screen-Sleep Fan Protection**: Verifies `ApplySafeSuperIoFallback()` writes polarity-synced 7-bit duty (`0x52`, never `0x00` 100%-blast) on Active-Low IT8613E (`Reg 0x14 = 0x40`), caches polarity across transient `0xFF` reads, registers the official `GUID_CONSOLE_DISPLAY_STATE` and `powrprof.dll` `PowerRegisterSuspendResumeNotification` callback for Windows 11 S0ix suspend/resume, and prevents `WatchdogSupervisor` from false-firing across OS S0ix sleep gaps.
+131. **ADREAMER AriesBox 10 Fail-Closed Read-Only Guard, `0x00FF` Tach Timeout Filter & IT5570E I2EC Scanner**: Verifies `adreamer-ariesbox10` blocks fan/mode writes fail-closed until I2EC offsets are verified, `DecodeTachometerRpm` rejects single-byte `0x00FF` (`255 RPM`) and `0xFFxx` ACPI EC timeout artifacts while preserving valid RPMs, and `It5570I2ecScanner` captures and diffs `0x1800..0x184F` PWM/tach and `0x0400..0x05FF` EC XDATA pages cleanly.
+132. **Modern Standby Dark-Wake Epoch Guard & Super I/O BIOS Duty-Drift Self-Correction**: Verifies stale queued `OnPowerResume` callbacks cannot un-suspend MiniFanControl after `PBT_APMSUSPEND`, and confirms `FanControllerService` immediately detects and heals Super I/O `0x6B`/`0x73` duty overwrites by motherboard BIOS/EC during S0ix dark wakes even when CPU temperature hasn't changed.
+133. **JEDEC SPD5118 Temperature Decoding, PawnIO `SmbusPIIX4` Pinning & Dual-DIMM Delta Accuracy**: Verifies JESD300-5 `MR49`/`MR50` 11-bit signed `0.25 °C/LSB` decoding (`(((msb & 0x1F) << 8) | lsb) >> 2`), bundled `SmbusPIIX4.bin` SHA256 pinning, fail-closed read-only SPD5118 address/register allowlisting (`0x50..0x57`, `0x00..0x7F`), and simulated dual-DIMM (`0x50` + `0x51`) sampling producing exact real `ΔT` spreads.
+134. **Per-Core & Per-Thread CPU Telemetry, PawnIO `APERF/MPERF` Allowlist & Multi-Column OSD Grids**: Verifies native `GetLogicalProcessorInformationEx` + `NtQuerySystemInformation(8)` topology/load sampling, `APERF/MPERF` boost clock math, strict read-only `AMDFamily17` MSR allowlisting, 12C/24T session stats/sparklines, config round-trip, and Vertical/Horizontal multi-column OSD rendering.
+135. **OSD Power Mode Config Persistence & Combined `Pwr / Fan` Row Formatting**: Verifies `OsdShowPowerMode` config persistence, combined `Pwr / Fan` (`Perf / AutoTune`, dual-fan split `Bal / AutoTune·Sil`), solo `Power Mode` (`Performance`), solo `Mode`, hide state, and render signature invalidation.
+136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.

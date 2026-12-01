@@ -1,0 +1,616 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace MiniFanControl
+{
+    public struct CpuCoreTelemetry
+    {
+        public bool IsAvailable;
+        public int CoreCount;
+        public int ThreadCount;
+        public bool IsHybridCpu;          // True when cores span multiple Windows EfficiencyClass tiers (e.g. Zen5+Zen5c, Intel P+E)
+        public string PerfCoreArchLabel;  // e.g. "Zen5", "Zen4", or "P"
+        public string EffCoreArchLabel;   // e.g. "Zen5c", "Zen4c", or "E"
+        public int[] CoreLoads;           // 0..100% per physical core
+        public int[] CoreClocksMhz;       // Live active clock MHz per physical core
+        public int[] CoreTemps;           // Per-physical-core temperature °C (0 when per-core diode unavailable)
+        public bool[] CoreIsPerformance;  // True for Performance cores (Zen5 / P-core), false for Dense/Efficiency (Zen5c / E-core)
+        public int[] ThreadLoads;         // 0..100% per logical thread
+        public int[] ThreadClocksMhz;     // Live active clock MHz per logical thread
+        public int[] ThreadCoreMap;       // Logical thread index -> physical core index
+        public bool[] ThreadIsPerformance;// True for threads on Performance cores, false for threads on Dense/Efficiency cores
+    }
+
+    /// <summary>
+    /// Native low-overhead per-core & per-thread CPU telemetry sensor.
+    /// - Topology: kernel32!GetLogicalProcessorInformationEx(RelationProcessorCore)
+    /// - Utilization: ntdll!NtQuerySystemInformation(SystemProcessorPerformanceInformation = 8)
+    /// - Active Boost Clocks: Tier 0 HVCI-safe PawnIO AMDFamily17.bin APERF/MPERF (0xC00000E8/0xC00000E7)
+    ///   when active-core/thread OSD view is enabled, with powrprof!CallNtPowerInformation fallback.
+    /// Zero WMI, zero PDH/PerformanceCounter dependencies, HVCI-safe.
+    /// </summary>
+    public static class CpuCoreSensor
+    {
+        private const int SystemProcessorPerformanceInformation = 8;
+        private const int ProcessorInformation = 11;
+        private const int RelationProcessorCore = 0;
+
+        private const uint MSR_MPERF_RO = 0xC00000E7U;
+        private const uint MSR_APERF_RO = 0xC00000E8U;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION
+        {
+            public long IdleTime;
+            public long KernelTime;
+            public long UserTime;
+            public long DpcTime;
+            public long InterruptTime;
+            public uint InterruptCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESSOR_POWER_INFORMATION
+        {
+            public uint Number;
+            public uint MaxMhz;
+            public uint CurrentMhz;
+            public uint MhzLimit;
+            public uint MaxIdleState;
+            public uint CurrentIdleState;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GROUP_AFFINITY
+        {
+            public UIntPtr Mask;
+            public ushort Group;
+            public ushort Reserved0;
+            public ushort Reserved1;
+            public ushort Reserved2;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQuerySystemInformation(
+            int systemInformationClass,
+            IntPtr systemInformation,
+            int systemInformationLength,
+            out int returnLength);
+
+        [DllImport("powrprof.dll")]
+        private static extern uint CallNtPowerInformation(
+            int informationLevel,
+            IntPtr inputBuffer,
+            int inputBufferLength,
+            IntPtr outputBuffer,
+            int outputBufferLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetLogicalProcessorInformationEx(
+            int relationshipType,
+            IntPtr buffer,
+            ref uint returnedLength);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentThread();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetThreadGroupAffinity(
+            IntPtr hThread,
+            ref GROUP_AFFINITY groupAffinity,
+            out GROUP_AFFINITY previousGroupAffinity);
+
+        private sealed class CoreTopology
+        {
+            public int CoreCount;
+            public int ThreadCount;
+            public bool IsHybridCpu;
+            public string PerfCoreArchLabel;
+            public string EffCoreArchLabel;
+            public int[][] CoreToThreads;
+            public int[] ThreadToCore;
+            public bool[] CoreIsPerformance;
+            public bool[] ThreadIsPerformance;
+            public ushort[] ThreadGroup;
+            public ulong[] ThreadMask;
+        }
+
+        /// <summary>
+        /// Resolves architecture-appropriate hybrid tier labels (e.g. Zen5 / Zen5c on Ryzen AI 300,
+        /// Zen4 / Zen4c on Ryzen 7040/8040 Phoenix 2, or P / E on Intel hybrid processors).
+        /// </summary>
+        public static void ResolveHybridArchLabels(string processorName, bool isAmd, out string perfLabel, out string effLabel)
+        {
+            if (isAmd)
+            {
+                string name = processorName ?? "";
+                if (name.IndexOf("AI 9", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("AI 7", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("AI 5", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("AI MAX", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("HX 3", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf(" 370", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf(" 365", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf(" 350", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf(" 340", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("9000", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    perfLabel = "Zen5";
+                    effLabel = "Zen5c";
+                    return;
+                }
+                if (name.IndexOf("7540", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("7440", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("8540", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("8440", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("Z1", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    perfLabel = "Zen4";
+                    effLabel = "Zen4c";
+                    return;
+                }
+                perfLabel = "Perf";
+                effLabel = "Dense";
+                return;
+            }
+            perfLabel = "P";
+            effLabel = "E";
+        }
+
+        private static string ReadProcessorNameString()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", false))
+                {
+                    if (key != null) return key.GetValue("ProcessorNameString") as string;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static readonly object _lock = new object();
+        private static CoreTopology _topology;
+        private static long[] _prevIdle;
+        private static long[] _prevKernel;
+        private static long[] _prevUser;
+        private static bool _hasPrevTimes;
+
+        private static ulong[] _prevMperf;
+        private static ulong[] _prevAperf;
+        private static bool[] _hasPrevPerfMsr;
+        private static int[] _lastThreadClocks;
+        private static int[] _lastThreadLoads;
+        private static int[] _lastCoreLoads;
+        private static int[] _lastCoreClocks;
+
+        /// <summary>
+        /// Controls whether per-core/per-thread PawnIO APERF/MPERF MSR clock probing is active.
+        /// Set automatically when ShowCpuCores or ShowCpuThreads is enabled on the overlay so there
+        /// is zero MSR affinity-switching overhead when the per-core/thread grids are hidden.
+        /// </summary>
+        public static volatile bool EnablePerCoreClockProbing = false;
+
+        /// <summary>
+        /// When true, samples APERF/MPERF per logical thread; when false, samples once per physical core
+        /// and shares the measured core frequency across its SMT sibling threads.
+        /// </summary>
+        public static volatile bool ProbePerThreadClocks = false;
+
+        private static CoreTopology EnsureTopology()
+        {
+            if (_topology != null) return _topology;
+
+            int logicalCount = Math.Max(1, Math.Min(64, Environment.ProcessorCount));
+            List<int[]> cores = new List<int[]>(logicalCount);
+            List<byte> coreEffClasses = new List<byte>(logicalCount);
+            ushort[] grp = new ushort[logicalCount];
+            ulong[] masks = new ulong[logicalCount];
+            for (int t = 0; t < logicalCount; t++)
+            {
+                grp[t] = 0;
+                masks[t] = 1UL << (t % 64);
+            }
+
+            try
+            {
+                uint len = 0;
+                GetLogicalProcessorInformationEx(RelationProcessorCore, IntPtr.Zero, ref len);
+                if (len > 0 && len < 1024 * 1024)
+                {
+                    IntPtr buf = Marshal.AllocHGlobal((int)len);
+                    try
+                    {
+                        if (GetLogicalProcessorInformationEx(RelationProcessorCore, buf, ref len))
+                        {
+                            int offset = 0;
+                            while (offset + 48 <= len)
+                            {
+                                int rel = Marshal.ReadInt32(buf, offset);
+                                int size = Marshal.ReadInt32(buf, offset + 4);
+                                if (size <= 0 || offset + size > len) break;
+
+                                if (rel == RelationProcessorCore)
+                                {
+                                    // PROCESSOR_RELATIONSHIP starts at offset + 8:
+                                    // Flags(1) at +8, EfficiencyClass(1) at +9, Reserved[20], GroupCount(2) at +30, GroupMask[] at +32
+                                    byte effClass = Marshal.ReadByte(buf, offset + 9);
+                                    ushort groupCount = (ushort)Marshal.ReadInt16(buf, offset + 30);
+                                    int maskOffset = offset + 32;
+                                    List<int> coreThreads = new List<int>(2);
+                                    for (int g = 0; g < groupCount && maskOffset + 16 <= offset + size; g++)
+                                    {
+                                        ulong mask = unchecked((ulong)Marshal.ReadInt64(buf, maskOffset));
+                                        ushort groupIdx = (ushort)Marshal.ReadInt16(buf, maskOffset + 8);
+                                        for (int bit = 0; bit < 64; bit++)
+                                        {
+                                            if ((mask & (1UL << bit)) != 0)
+                                            {
+                                                int logicalIdx = groupIdx * 64 + bit;
+                                                if (logicalIdx >= 0 && logicalIdx < logicalCount)
+                                                {
+                                                    coreThreads.Add(logicalIdx);
+                                                    grp[logicalIdx] = groupIdx;
+                                                    masks[logicalIdx] = 1UL << bit;
+                                                }
+                                            }
+                                        }
+                                        maskOffset += 16;
+                                    }
+                                    if (coreThreads.Count > 0)
+                                    {
+                                        cores.Add(coreThreads.ToArray());
+                                        coreEffClasses.Add(effClass);
+                                    }
+                                }
+
+                                offset += size;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(buf);
+                    }
+                }
+            }
+            catch { }
+
+            if (cores.Count == 0)
+            {
+                for (int i = 0; i < logicalCount; i++)
+                {
+                    cores.Add(new int[] { i });
+                    coreEffClasses.Add(0);
+                }
+            }
+
+            byte minEff = 255;
+            byte maxEff = 0;
+            for (int c = 0; c < coreEffClasses.Count; c++)
+            {
+                if (coreEffClasses[c] < minEff) minEff = coreEffClasses[c];
+                if (coreEffClasses[c] > maxEff) maxEff = coreEffClasses[c];
+            }
+            bool isHybrid = (coreEffClasses.Count > 1 && maxEff > minEff);
+
+            bool[] coreIsPerf = new bool[cores.Count];
+            for (int c = 0; c < cores.Count; c++)
+            {
+                // Per Microsoft PROCESSOR_RELATIONSHIP docs: higher EfficiencyClass = higher performance (Zen5 / P-core)
+                coreIsPerf[c] = !isHybrid || (coreEffClasses[c] == maxEff);
+            }
+
+            int[] threadToCore = new int[logicalCount];
+            bool[] threadIsPerf = new bool[logicalCount];
+            for (int c = 0; c < cores.Count; c++)
+            {
+                int[] ts = cores[c];
+                for (int k = 0; k < ts.Length; k++)
+                {
+                    if (ts[k] >= 0 && ts[k] < logicalCount)
+                    {
+                        threadToCore[ts[k]] = c;
+                        threadIsPerf[ts[k]] = coreIsPerf[c];
+                    }
+                }
+            }
+
+            string perfArchLbl, effArchLbl;
+            ResolveHybridArchLabels(ReadProcessorNameString(), HardwareBackend.IsAmdCpuPlatform(), out perfArchLbl, out effArchLbl);
+
+            _topology = new CoreTopology
+            {
+                CoreCount = cores.Count,
+                ThreadCount = logicalCount,
+                IsHybridCpu = isHybrid,
+                PerfCoreArchLabel = perfArchLbl,
+                EffCoreArchLabel = effArchLbl,
+                CoreToThreads = cores.ToArray(),
+                ThreadToCore = threadToCore,
+                CoreIsPerformance = coreIsPerf,
+                ThreadIsPerformance = threadIsPerf,
+                ThreadGroup = grp,
+                ThreadMask = masks
+            };
+
+            _prevIdle = new long[logicalCount];
+            _prevKernel = new long[logicalCount];
+            _prevUser = new long[logicalCount];
+            _prevMperf = new ulong[logicalCount];
+            _prevAperf = new ulong[logicalCount];
+            _hasPrevPerfMsr = new bool[logicalCount];
+            _lastThreadClocks = new int[logicalCount];
+            _lastThreadLoads = new int[logicalCount];
+            _lastCoreLoads = new int[cores.Count];
+            _lastCoreClocks = new int[cores.Count];
+            return _topology;
+        }
+
+        public static void ResetState()
+        {
+            lock (_lock)
+            {
+                _hasPrevTimes = false;
+                if (_hasPrevPerfMsr != null) Array.Clear(_hasPrevPerfMsr, 0, _hasPrevPerfMsr.Length);
+                if (_lastThreadClocks != null) Array.Clear(_lastThreadClocks, 0, _lastThreadClocks.Length);
+                if (_lastThreadLoads != null) Array.Clear(_lastThreadLoads, 0, _lastThreadLoads.Length);
+                if (_lastCoreLoads != null) Array.Clear(_lastCoreLoads, 0, _lastCoreLoads.Length);
+                if (_lastCoreClocks != null) Array.Clear(_lastCoreClocks, 0, _lastCoreClocks.Length);
+            }
+        }
+
+        /// <summary>
+        /// Computes active core clock (MHz) from an AMD/x86 APERF/MPERF delta pair and nominal P0 frequency.
+        /// Both MPERF and APERF count only in C0, so P0 * (dAperf / dMperf) yields actual active boost clock.
+        /// </summary>
+        public static int ComputeActiveClockFromAperfMperf(ulong prevAperf, ulong curAperf, ulong prevMperf, ulong curMperf, int nominalP0Mhz)
+        {
+            if (nominalP0Mhz <= 0) return 0;
+            ulong dMperf = unchecked(curMperf - prevMperf);
+            ulong dAperf = unchecked(curAperf - prevAperf);
+            if (dMperf < 1000UL || dAperf == 0UL) return 0;
+            double mhz = nominalP0Mhz * ((double)dAperf / (double)dMperf);
+            if (mhz >= 400.0 && mhz <= 7500.0)
+                return (int)Math.Round(mhz);
+            return 0;
+        }
+
+        private static bool TryReadThreadAperfMperf(CoreTopology topo, int logicalIdx, out ulong aperf, out ulong mperf)
+        {
+            aperf = 0;
+            mperf = 0;
+            if (logicalIdx < 0 || logicalIdx >= topo.ThreadCount) return false;
+
+            IntPtr hThread = GetCurrentThread();
+            GROUP_AFFINITY target = new GROUP_AFFINITY
+            {
+                Mask = new UIntPtr(topo.ThreadMask[logicalIdx]),
+                Group = topo.ThreadGroup[logicalIdx]
+            };
+            GROUP_AFFINITY prev = default(GROUP_AFFINITY);
+            bool pinned = false;
+            try
+            {
+                pinned = SetThreadGroupAffinity(hThread, ref target, out prev);
+                if (!pinned) return false;
+                return PawnIoDriver.TryReadAmdMsr(MSR_MPERF_RO, out mperf)
+                    && PawnIoDriver.TryReadAmdMsr(MSR_APERF_RO, out aperf);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (pinned && prev.Mask != UIntPtr.Zero)
+                {
+                    try
+                    {
+                        GROUP_AFFINITY dummy;
+                        SetThreadGroupAffinity(hThread, ref prev, out dummy);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        public static CpuCoreTelemetry Sample(int packageClockMhz = 0, bool allowMsrClockProbe = false)
+        {
+            lock (_lock)
+            {
+                CoreTopology topo = EnsureTopology();
+                int nThreads = topo.ThreadCount;
+                int nCores = topo.CoreCount;
+
+                // 1. Sample per-logical-processor CPU times via ntdll!NtQuerySystemInformation(8)
+                bool timesOk = false;
+                int structSize = Marshal.SizeOf(typeof(SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION));
+                int totalBytes = structSize * nThreads;
+                IntPtr buf = Marshal.AllocHGlobal(totalBytes);
+                try
+                {
+                    int retLen;
+                    if (NtQuerySystemInformation(SystemProcessorPerformanceInformation, buf, totalBytes, out retLen) == 0 && retLen >= structSize)
+                    {
+                        int count = Math.Min(nThreads, retLen / structSize);
+                        for (int i = 0; i < count; i++)
+                        {
+                            IntPtr itemPtr = new IntPtr(buf.ToInt64() + i * structSize);
+                            var info = (SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION)Marshal.PtrToStructure(itemPtr, typeof(SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION));
+                            if (_hasPrevTimes)
+                            {
+                                long dIdle = info.IdleTime - _prevIdle[i];
+                                long dKernel = info.KernelTime - _prevKernel[i];
+                                long dUser = info.UserTime - _prevUser[i];
+                                long dTotal = dKernel + dUser;
+                                if (dTotal > 0)
+                                {
+                                    long dBusy = dTotal - dIdle;
+                                    if (dBusy < 0) dBusy = 0;
+                                    int pct = (int)Math.Round((dBusy * 100.0) / dTotal);
+                                    _lastThreadLoads[i] = Math.Max(0, Math.Min(100, pct));
+                                }
+                            }
+                            _prevIdle[i] = info.IdleTime;
+                            _prevKernel[i] = info.KernelTime;
+                            _prevUser[i] = info.UserTime;
+                        }
+                        _hasPrevTimes = true;
+                        timesOk = true;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Marshal.FreeHGlobal(buf);
+                }
+
+                // 2. Query nominal P0 & OS-reported frequency via powrprof!CallNtPowerInformation(11)
+                int[] osMaxMhz = new int[nThreads];
+                int[] osCurMhz = new int[nThreads];
+                int ppiSize = Marshal.SizeOf(typeof(PROCESSOR_POWER_INFORMATION));
+                int ppiBytes = ppiSize * nThreads;
+                IntPtr ppiBuf = Marshal.AllocHGlobal(ppiBytes);
+                try
+                {
+                    if (CallNtPowerInformation(ProcessorInformation, IntPtr.Zero, 0, ppiBuf, ppiBytes) == 0)
+                    {
+                        for (int i = 0; i < nThreads; i++)
+                        {
+                            IntPtr p = new IntPtr(ppiBuf.ToInt64() + i * ppiSize);
+                            var ppi = (PROCESSOR_POWER_INFORMATION)Marshal.PtrToStructure(p, typeof(PROCESSOR_POWER_INFORMATION));
+                            osMaxMhz[i] = (int)ppi.MaxMhz;
+                            osCurMhz[i] = (int)ppi.CurrentMhz;
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Marshal.FreeHGlobal(ppiBuf);
+                }
+
+                // 3. Tier-0 HVCI-safe PawnIO AMDFamily17 APERF/MPERF active boost clock per core/thread
+                bool usePawnMsr = allowMsrClockProbe
+                    && EnablePerCoreClockProbing
+                    && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
+                    && PawnIoDriver.HasAmdSmnModule;
+
+                if (usePawnMsr)
+                {
+                    if (ProbePerThreadClocks)
+                    {
+                        for (int t = 0; t < nThreads; t++)
+                        {
+                            ulong aperf, mperf;
+                            if (TryReadThreadAperfMperf(topo, t, out aperf, out mperf))
+                            {
+                                if (_hasPrevPerfMsr[t])
+                                {
+                                    int nom = osMaxMhz[t] > 0 ? osMaxMhz[t] : 2000;
+                                    int mhz = ComputeActiveClockFromAperfMperf(_prevAperf[t], aperf, _prevMperf[t], mperf, nom);
+                                    if (mhz > 0) _lastThreadClocks[t] = mhz;
+                                }
+                                _prevAperf[t] = aperf;
+                                _prevMperf[t] = mperf;
+                                _hasPrevPerfMsr[t] = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int c = 0; c < nCores; c++)
+                        {
+                            int[] threads = topo.CoreToThreads[c];
+                            if (threads == null || threads.Length == 0) continue;
+                            int t0 = threads[0];
+                            ulong aperf, mperf;
+                            if (TryReadThreadAperfMperf(topo, t0, out aperf, out mperf))
+                            {
+                                if (_hasPrevPerfMsr[t0])
+                                {
+                                    int nom = osMaxMhz[t0] > 0 ? osMaxMhz[t0] : 2000;
+                                    int mhz = ComputeActiveClockFromAperfMperf(_prevAperf[t0], aperf, _prevMperf[t0], mperf, nom);
+                                    if (mhz > 0)
+                                    {
+                                        for (int k = 0; k < threads.Length; k++)
+                                            _lastThreadClocks[threads[k]] = mhz;
+                                    }
+                                }
+                                _prevAperf[t0] = aperf;
+                                _prevMperf[t0] = mperf;
+                                _hasPrevPerfMsr[t0] = true;
+                            }
+                        }
+                    }
+                }
+
+                // 4. Aggregate physical core loads & clocks from their SMT sibling threads
+                int[] coreLoads = new int[nCores];
+                int[] coreClocks = new int[nCores];
+                int[] coreTemps = new int[nCores];
+                int[] threadLoads = new int[nThreads];
+                int[] threadClocks = new int[nThreads];
+                int[] threadCoreMap = new int[nThreads];
+
+                for (int t = 0; t < nThreads; t++)
+                {
+                    threadLoads[t] = _lastThreadLoads[t];
+                    threadCoreMap[t] = topo.ThreadToCore[t];
+                    int clk = _lastThreadClocks[t];
+                    if (clk <= 0)
+                    {
+                        // If OS CurrentMhz is dynamically scaling (differs from MaxMhz), use it; else prefer live package clock
+                        if (osCurMhz[t] > 0 && osCurMhz[t] != osMaxMhz[t])
+                            clk = osCurMhz[t];
+                        else if (packageClockMhz > 0)
+                            clk = packageClockMhz;
+                        else
+                            clk = osCurMhz[t];
+                    }
+                    threadClocks[t] = clk;
+                }
+
+                for (int c = 0; c < nCores; c++)
+                {
+                    int[] threads = topo.CoreToThreads[c];
+                    int sumLoad = 0;
+                    int maxClk = 0;
+                    int cnt = (threads != null && threads.Length > 0) ? threads.Length : 0;
+                    for (int k = 0; k < cnt; k++)
+                    {
+                        int t = threads[k];
+                        sumLoad += threadLoads[t];
+                        if (threadClocks[t] > maxClk) maxClk = threadClocks[t];
+                    }
+                    coreLoads[c] = cnt > 0 ? (int)Math.Round((double)sumLoad / cnt) : 0;
+                    coreClocks[c] = maxClk;
+                    _lastCoreLoads[c] = coreLoads[c];
+                    _lastCoreClocks[c] = coreClocks[c];
+                }
+
+                return new CpuCoreTelemetry
+                {
+                    IsAvailable = timesOk || nCores > 0,
+                    CoreCount = nCores,
+                    ThreadCount = nThreads,
+                    IsHybridCpu = topo.IsHybridCpu,
+                    PerfCoreArchLabel = topo.PerfCoreArchLabel,
+                    EffCoreArchLabel = topo.EffCoreArchLabel,
+                    CoreLoads = coreLoads,
+                    CoreClocksMhz = coreClocks,
+                    CoreTemps = coreTemps,
+                    CoreIsPerformance = topo.CoreIsPerformance,
+                    ThreadLoads = threadLoads,
+                    ThreadClocksMhz = threadClocks,
+                    ThreadCoreMap = threadCoreMap,
+                    ThreadIsPerformance = topo.ThreadIsPerformance
+                };
+            }
+        }
+    }
+}

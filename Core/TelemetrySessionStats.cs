@@ -142,6 +142,20 @@ namespace MiniFanControl
         private readonly List<int> _ambientHist = new List<int>(HISTORY_LEN);
         private readonly List<int> _ramTempHist = new List<int>(HISTORY_LEN);
         private readonly List<int> _ramLoadHist = new List<int>(HISTORY_LEN);
+        private List<int>[] _coreLoadHists;
+        private int[] _minCoreLoads;
+        private int[] _maxCoreLoads;
+        private long[] _sumCoreLoads;
+        private int[] _coreLoadCounts;
+        private int[] _minCoreTemps;
+        private int[] _maxCoreTemps;
+        private long[] _sumCoreTemps;
+        private int[] _coreTempCounts;
+        private List<int>[] _threadLoadHists;
+        private int[] _minThreadLoads;
+        private int[] _maxThreadLoads;
+        private long[] _sumThreadLoads;
+        private int[] _threadLoadCounts;
         private readonly Queue<TelemetryRecord> _sessionLog = new Queue<TelemetryRecord>(10000);
         private readonly object _logLock = new object();
 
@@ -183,6 +197,25 @@ namespace MiniFanControl
         public List<int> AmbientHistory { get { return _ambientHist; } }
         public List<int> RamTempHistory { get { return _ramTempHist; } }
         public List<int> RamLoadHistory { get { return _ramLoadHist; } }
+
+        public List<int> GetCoreLoadHistory(int idx)
+        {
+            return (_coreLoadHists != null && idx >= 0 && idx < _coreLoadHists.Length) ? _coreLoadHists[idx] : null;
+        }
+        public int GetMinCoreLoad(int idx) { return (_minCoreLoads != null && idx >= 0 && idx < _minCoreLoads.Length) ? _minCoreLoads[idx] : int.MaxValue; }
+        public int GetMaxCoreLoad(int idx) { return (_maxCoreLoads != null && idx >= 0 && idx < _maxCoreLoads.Length) ? _maxCoreLoads[idx] : 0; }
+        public double GetAvgCoreLoad(int idx) { return (_coreLoadCounts != null && idx >= 0 && idx < _coreLoadCounts.Length && _coreLoadCounts[idx] > 0) ? (double)_sumCoreLoads[idx] / _coreLoadCounts[idx] : 0.0; }
+        public int GetMinCoreTemp(int idx) { return (_minCoreTemps != null && idx >= 0 && idx < _minCoreTemps.Length) ? _minCoreTemps[idx] : int.MaxValue; }
+        public int GetMaxCoreTemp(int idx) { return (_maxCoreTemps != null && idx >= 0 && idx < _maxCoreTemps.Length) ? _maxCoreTemps[idx] : 0; }
+        public double GetAvgCoreTemp(int idx) { return (_coreTempCounts != null && idx >= 0 && idx < _coreTempCounts.Length && _coreTempCounts[idx] > 0) ? (double)_sumCoreTemps[idx] / _coreTempCounts[idx] : 0.0; }
+
+        public List<int> GetThreadLoadHistory(int idx)
+        {
+            return (_threadLoadHists != null && idx >= 0 && idx < _threadLoadHists.Length) ? _threadLoadHists[idx] : null;
+        }
+        public int GetMinThreadLoad(int idx) { return (_minThreadLoads != null && idx >= 0 && idx < _minThreadLoads.Length) ? _minThreadLoads[idx] : int.MaxValue; }
+        public int GetMaxThreadLoad(int idx) { return (_maxThreadLoads != null && idx >= 0 && idx < _maxThreadLoads.Length) ? _maxThreadLoads[idx] : 0; }
+        public double GetAvgThreadLoad(int idx) { return (_threadLoadCounts != null && idx >= 0 && idx < _threadLoadCounts.Length && _threadLoadCounts[idx] > 0) ? (double)_sumThreadLoads[idx] / _threadLoadCounts[idx] : 0.0; }
 
         public string GetFrametimeSparkline() { return FormatSparkline(_frametimeHist, 1); }
         public string GetFpsSparkline() { return FormatSparkline(_fpsHist, 2); }
@@ -315,6 +348,20 @@ namespace MiniFanControl
             _ambientHist.Clear();
             _ramTempHist.Clear();
             _ramLoadHist.Clear();
+            _coreLoadHists = null;
+            _minCoreLoads = null;
+            _maxCoreLoads = null;
+            _sumCoreLoads = null;
+            _coreLoadCounts = null;
+            _minCoreTemps = null;
+            _maxCoreTemps = null;
+            _sumCoreTemps = null;
+            _coreTempCounts = null;
+            _threadLoadHists = null;
+            _minThreadLoads = null;
+            _maxThreadLoads = null;
+            _sumThreadLoads = null;
+            _threadLoadCounts = null;
             lock (_logLock) { _sessionLog.Clear(); }
         }
 
@@ -623,6 +670,74 @@ namespace MiniFanControl
                 _sumRamLoad += st.RamLoadPct;
                 if (st.RamLoadPct < MinRamLoad) MinRamLoad = st.RamLoadPct;
                 if (st.RamLoadPct > MaxRamLoad) MaxRamLoad = st.RamLoadPct;
+            }
+
+            if (st.CpuCoreLoads != null && st.CpuCoreLoads.Length > 0)
+            {
+                int cc = st.CpuCoreLoads.Length;
+                if (_coreLoadHists == null || _coreLoadHists.Length != cc)
+                {
+                    _coreLoadHists = new List<int>[cc];
+                    _minCoreLoads = new int[cc];
+                    _maxCoreLoads = new int[cc];
+                    _sumCoreLoads = new long[cc];
+                    _coreLoadCounts = new int[cc];
+                    _minCoreTemps = new int[cc];
+                    _maxCoreTemps = new int[cc];
+                    _sumCoreTemps = new long[cc];
+                    _coreTempCounts = new int[cc];
+                    for (int i = 0; i < cc; i++)
+                    {
+                        _coreLoadHists[i] = new List<int>(HISTORY_LEN);
+                        _minCoreLoads[i] = int.MaxValue;
+                        _minCoreTemps[i] = int.MaxValue;
+                    }
+                }
+                for (int i = 0; i < cc; i++)
+                {
+                    int ld = Math.Max(0, Math.Min(100, st.CpuCoreLoads[i]));
+                    PushSample(_coreLoadHists[i], ld);
+                    _coreLoadCounts[i]++;
+                    _sumCoreLoads[i] += ld;
+                    if (ld < _minCoreLoads[i]) _minCoreLoads[i] = ld;
+                    if (ld > _maxCoreLoads[i]) _maxCoreLoads[i] = ld;
+
+                    if (st.CpuCoreTemps != null && i < st.CpuCoreTemps.Length && st.CpuCoreTemps[i] > 0)
+                    {
+                        int ct = st.CpuCoreTemps[i];
+                        _coreTempCounts[i]++;
+                        _sumCoreTemps[i] += ct;
+                        if (ct < _minCoreTemps[i]) _minCoreTemps[i] = ct;
+                        if (ct > _maxCoreTemps[i]) _maxCoreTemps[i] = ct;
+                    }
+                }
+            }
+
+            if (st.CpuThreadLoads != null && st.CpuThreadLoads.Length > 0)
+            {
+                int tc = st.CpuThreadLoads.Length;
+                if (_threadLoadHists == null || _threadLoadHists.Length != tc)
+                {
+                    _threadLoadHists = new List<int>[tc];
+                    _minThreadLoads = new int[tc];
+                    _maxThreadLoads = new int[tc];
+                    _sumThreadLoads = new long[tc];
+                    _threadLoadCounts = new int[tc];
+                    for (int i = 0; i < tc; i++)
+                    {
+                        _threadLoadHists[i] = new List<int>(HISTORY_LEN);
+                        _minThreadLoads[i] = int.MaxValue;
+                    }
+                }
+                for (int i = 0; i < tc; i++)
+                {
+                    int ld = Math.Max(0, Math.Min(100, st.CpuThreadLoads[i]));
+                    PushSample(_threadLoadHists[i], ld);
+                    _threadLoadCounts[i]++;
+                    _sumThreadLoads[i] += ld;
+                    if (ld < _minThreadLoads[i]) _minThreadLoads[i] = ld;
+                    if (ld > _maxThreadLoads[i]) _maxThreadLoads[i] = ld;
+                }
             }
         }
 

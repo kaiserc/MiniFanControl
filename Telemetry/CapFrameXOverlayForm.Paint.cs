@@ -153,6 +153,18 @@ namespace MiniFanControl
 
                     int curY = graphsOnly ? (int)Math.Round(6 * sc) : ((CountVisibleMetrics() > 0) ? (int)Math.Round((showSpark ? 58 : 42) * sc) : (int)Math.Round(24 * sc));
 
+                    if (!graphsOnly)
+                    {
+                        if (ShowCpuCores && _status.CpuCoreLoads != null && _status.CpuCoreLoads.Length > 0)
+                        {
+                            curY += DrawCpuUnitGrid(g, false, curY, rowH, true, bLabel, bCpu, bPeak, sepPen, cpuCol, showSpark, sc);
+                        }
+                        if (ShowCpuThreads && _status.CpuThreadLoads != null && _status.CpuThreadLoads.Length > 0)
+                        {
+                            curY += DrawCpuUnitGrid(g, false, curY, rowH, false, bLabel, bCpu, bPeak, sepPen, cpuCol, showSpark, sc);
+                        }
+                    }
+
                     Action drawHorizTrend = () =>
                     {
                         if (showCombined)
@@ -237,6 +249,7 @@ namespace MiniFanControl
                 {
                     bool graphsOnly = (GraphMode == 4);
                     int row = 0;
+                    float vertY = 27f * sc;
                     if (!graphsOnly)
                     {
                     string gameTitle = ShowGameName ? FormatGameName(_status.RtssProcessName) : null;
@@ -246,48 +259,71 @@ namespace MiniFanControl
                     g.DrawString(headerText, _fontHdr, bLabel, 10f * sc, 6f * sc);
                     g.DrawLine(sepPen, (int)Math.Round(10 * sc), (int)Math.Round(24 * sc), Width - (int)Math.Round(10 * sc), (int)Math.Round(24 * sc));
                     if (ShowCpu)
-                        DrawVertRow(g, row++, rowH, "CPU", cpuVal, cpuPeak, bLabel, bCpu, bPeak, showSpark ? (Stats != null ? Stats.CpuHistory : null) : null, cpuCol, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, "CPU", cpuVal, cpuPeak, bLabel, bCpu, bPeak, showSpark ? (Stats != null ? Stats.CpuHistory : null) : null, cpuCol, sc);
+                        vertY += rowH;
+                    }
+                    if (ShowCpuCores && _status.CpuCoreLoads != null && _status.CpuCoreLoads.Length > 0)
+                    {
+                        vertY += DrawCpuUnitGrid(g, true, (int)Math.Round(vertY - 2f * sc), rowH, true, bLabel, bCpu, bPeak, sepPen, cpuCol, showSpark, sc);
+                    }
+                    if (ShowCpuThreads && _status.CpuThreadLoads != null && _status.CpuThreadLoads.Length > 0)
+                    {
+                        vertY += DrawCpuUnitGrid(g, true, (int)Math.Round(vertY - 2f * sc), rowH, false, bLabel, bCpu, bPeak, sepPen, cpuCol, showSpark, sc);
+                    }
                     if (ShowGpu || ShowGpuLoad)
-                        DrawVertRow(g, row++, rowH, _status.GpuShortLabel, gpuVal, gpuPeak, bLabel, bGpu, bPeak, showSpark ? (Stats != null ? (vertShowGpuTemp ? Stats.GpuHistory : Stats.GpuLoadHistory) : null) : null, gpuCol, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, _status.GpuShortLabel, gpuVal, gpuPeak, bLabel, bGpu, bPeak, showSpark ? (Stats != null ? (vertShowGpuTemp ? Stats.GpuHistory : Stats.GpuLoadHistory) : null) : null, gpuCol, sc);
+                        vertY += rowH;
+                    }
                     if (ShowRam && _status.RamTotalGb > 0)
                     {
                         string ramVal = FormatRamOverlayValue();
-                        DrawVertRow(g, row++, rowH, "RAM", ramVal, ramPeak, bLabel, bRam, bPeak, showSpark ? (Stats != null ? (Stats.RamTempHistory.Count > 0 ? Stats.RamTempHistory : Stats.RamPowerHistory) : null) : null, xmas ? XmasBlack : Color.FromArgb(0x81, 0x8C, 0xF8), sc);
+                        DrawVertRowAtY(g, vertY, row++, rowH, "RAM", ramVal, ramPeak, bLabel, bRam, bPeak, showSpark ? (Stats != null ? (Stats.RamTempHistory.Count > 0 ? Stats.RamTempHistory : Stats.RamPowerHistory) : null) : null, xmas ? XmasBlack : Color.FromArgb(0x81, 0x8C, 0xF8), sc);
+                        vertY += rowH;
                     }
                     if (ShowFabricClock && _status.FabricClockMhz > 0)
                     {
                         Color fclkCol = xmas ? XmasCharcoal : Color.FromArgb(0x10, 0xB9, 0x81);
                         using (Brush bFclk = new SolidBrush(fclkCol))
                         {
-                            DrawVertRow(g, row++, rowH, "FCLK", FormatFclkOverlayValue(), FormatFclkOverlayPeak(), bLabel, bFclk, bPeak, showSpark ? (Stats != null ? Stats.FabricClockHistory : null) : null, fclkCol, sc);
+                            DrawVertRowAtY(g, vertY, row++, rowH, "FCLK", FormatFclkOverlayValue(), FormatFclkOverlayPeak(), bLabel, bFclk, bPeak, showSpark ? (Stats != null ? Stats.FabricClockHistory : null) : null, fclkCol, sc);
                         }
+                        vertY += rowH;
                     }
                     if (ShowNvme && _status.NvmeTemp > 0)
                     {
-                        DrawVertRow(g, row++, rowH, "NVMe", FormatNvmeOverlayValue(true), nvmePeak, bLabel, bNvme, bPeak, showSpark ? (Stats != null ? Stats.NvmeHistory : null) : null, xmas ? XmasCharcoal : CfxTeal, sc);
+                        DrawVertRowAtY(g, vertY, row++, rowH, "NVMe", FormatNvmeOverlayValue(true), nvmePeak, bLabel, bNvme, bPeak, showSpark ? (Stats != null ? Stats.NvmeHistory : null) : null, xmas ? XmasCharcoal : CfxTeal, sc);
+                        vertY += rowH;
                     }
                     if (ShowPower)
-                        DrawVertRow(g, row++, rowH, "Power", pwrVal, pwrPeak, bLabel, bPwr, bPeak, showSpark ? (Stats != null ? Stats.PowerHistory : null) : null, pwrCol, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, "Power", pwrVal, pwrPeak, bLabel, bPwr, bPeak, showSpark ? (Stats != null ? Stats.PowerHistory : null) : null, pwrCol, sc);
+                        vertY += rowH;
+                    }
                     if (ShowVrmCurrent && (_status.VddTdcCurrentAmps > 0 || _status.VrmTemp > 0))
                     {
                         Color vrmCol = xmas ? XmasRedDeep : Color.FromArgb(0xF5, 0x9E, 0x0B);
                         using (Brush bVrm = new SolidBrush(vrmCol))
                         {
-                            DrawVertRow(g, row++, rowH, "VRM", FormatVrmOverlayValue(true), FormatVrmOverlayPeak(), bLabel, bVrm, bPeak, showSpark ? (Stats != null ? Stats.VrmHistory : null) : null, vrmCol, sc);
+                            DrawVertRowAtY(g, vertY, row++, rowH, "VRM", FormatVrmOverlayValue(true), FormatVrmOverlayPeak(), bLabel, bVrm, bPeak, showSpark ? (Stats != null ? Stats.VrmHistory : null) : null, vrmCol, sc);
                         }
+                        vertY += rowH;
                     }
                     if (ShowAmbient && _status.AmbientTemp > 0)
                     {
                         string ambPeak = FormatSingleTracker(Stats != null ? Stats.MinAmbientTemp : int.MaxValue, Stats != null ? Stats.MaxAmbientTemp : 0, Stats != null ? Stats.AvgAmbientTemp : 0.0, "°");
-                        DrawVertRow(g, row++, rowH, "Chassis", string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(_status.AmbientTemp, UseFahrenheit), TelemetrySessionStats.TempUnit(UseFahrenheit)), ambPeak, bLabel, bWhite, bPeak, showSpark ? (Stats != null ? Stats.AmbientHistory : null) : null, xmas ? Color.FromArgb(0x52, 0x52, 0x5B) : Color.FromArgb(0xE2, 0xE8, 0xF0), sc);
+                        DrawVertRowAtY(g, vertY, row++, rowH, "Chassis", string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(_status.AmbientTemp, UseFahrenheit), TelemetrySessionStats.TempUnit(UseFahrenheit)), ambPeak, bLabel, bWhite, bPeak, showSpark ? (Stats != null ? Stats.AmbientHistory : null) : null, xmas ? Color.FromArgb(0x52, 0x52, 0x5B) : Color.FromArgb(0xE2, 0xE8, 0xF0), sc);
+                        vertY += rowH;
                     }
                     if (ShowNpu && _status.NpuActivityPct >= 0)
                     {
                         Color npuCol = xmas ? XmasBlack : Color.FromArgb(0x38, 0xBD, 0xF8);
                         using (Brush bNpu = new SolidBrush(npuCol))
                         {
-                            DrawVertRow(g, row++, rowH, "NPU", FormatNpuOverlayValue(true), FormatNpuOverlayPeak(), bLabel, bNpu, bPeak, showSpark ? (Stats != null ? Stats.NpuHistory : null) : null, npuCol, sc);
+                            DrawVertRowAtY(g, vertY, row++, rowH, "NPU", FormatNpuOverlayValue(true), FormatNpuOverlayPeak(), bLabel, bNpu, bPeak, showSpark ? (Stats != null ? Stats.NpuHistory : null) : null, npuCol, sc);
                         }
+                        vertY += rowH;
                     }
                     if (ShowFps)
                     {
@@ -315,8 +351,9 @@ namespace MiniFanControl
                         Color fpsCol = xmas ? XmasBlack : Color.FromArgb(0x38, 0xBD, 0xF8);
                         using (Brush bFps = new SolidBrush(fpsCol))
                         {
-                            DrawVertRow(g, row++, rowH, lbl, val, peak, bLabel, bFps, bPeak, showSpark ? (Stats != null ? Stats.FpsHistory : null) : null, fpsCol, sc);
+                            DrawVertRowAtY(g, vertY, row++, rowH, lbl, val, peak, bLabel, bFps, bPeak, showSpark ? (Stats != null ? Stats.FpsHistory : null) : null, fpsCol, sc);
                         }
+                        vertY += rowH;
                     }
                     if (ShowLows)
                     {
@@ -343,17 +380,32 @@ namespace MiniFanControl
                         Color lowCol = xmas ? XmasRedDeep : Color.FromArgb(0xFB, 0x71, 0x85);
                         using (Brush bLow = new SolidBrush(lowCol))
                         {
-                            DrawVertRow(g, row++, rowH, lbl, val, peak, bLabel, bLow, bPeak, showSpark ? (Stats != null ? Stats.P01LowHistory : null) : null, lowCol, sc);
+                            DrawVertRowAtY(g, vertY, row++, rowH, lbl, val, peak, bLabel, bLow, bPeak, showSpark ? (Stats != null ? Stats.P01LowHistory : null) : null, lowCol, sc);
                         }
+                        vertY += rowH;
                     }
                     if (ShouldShowApuFanRow())
-                        DrawVertRow(g, row++, rowH, "APU Fan", f1Val + " RPM", null, bLabel, bApu, bPeak, showSpark ? (Stats != null ? Stats.Fan1RpmHistory : null) : null, apuCol, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, "APU Fan", f1Val + " RPM", null, bLabel, bApu, bPeak, showSpark ? (Stats != null ? Stats.Fan1RpmHistory : null) : null, apuCol, sc);
+                        vertY += rowH;
+                    }
                     if (ShouldShowSysFanRow())
-                        DrawVertRow(g, row++, rowH, "Sys Fan", f2Val + " RPM", null, bLabel, bSys, bPeak, showSpark ? (Stats != null ? Stats.Fan2RpmHistory : null) : null, sysCol, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, "Sys Fan", f2Val + " RPM", null, bLabel, bSys, bPeak, showSpark ? (Stats != null ? Stats.Fan2RpmHistory : null) : null, sysCol, sc);
+                        vertY += rowH;
+                    }
                     if (ShouldShowModeRow())
-                        DrawVertRow(g, row++, rowH, "Mode", _modeSummary, null, bLabel, bWhite, bPeak, null, CfxWhite, sc);
+                    {
+                        string modeLbl, modeVal;
+                        FormatModeOverlayRow(true, out modeLbl, out modeVal);
+                        DrawVertRowAtY(g, vertY, row++, rowH, modeLbl, modeVal, null, bLabel, bWhite, bPeak, null, CfxWhite, sc);
+                        vertY += rowH;
+                    }
                     if (ShowDriverVersion && !string.IsNullOrEmpty(_status.RadeonSoftwareVer))
-                        DrawVertRow(g, row++, rowH, "Driver", _status.RadeonSoftwareVer, null, bLabel, bWhite, bPeak, null, CfxWhite, sc);
+                    {
+                        DrawVertRowAtY(g, vertY, row++, rowH, "Driver", _status.RadeonSoftwareVer, null, bLabel, bWhite, bPeak, null, CfxWhite, sc);
+                        vertY += rowH;
+                    }
                     if (ShowRadeonSettings)
                     {
                         List<string> radTags = (_status.RadeonFeaturesAvailable && _status.GetActiveRadeonTags(ShowRadeonExtendedTags) != null)
@@ -365,14 +417,16 @@ namespace MiniFanControl
                         }
                         if (radTags.Count > 0)
                         {
-                            DrawRadeonTagsRow(g, row++, rowH, radTags, sc);
+                            DrawRadeonTagsRowAtY(g, (int)Math.Round(vertY - 3f * sc), rowH, radTags, sc);
+                            row++;
+                            vertY += rowH;
                         }
                     }
                     }
 
                     int curY = graphsOnly
                         ? (int)Math.Round(6 * sc)
-                        : ((int)Math.Round(24 * sc) + (row > 0 ? row * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(4 * sc)));
+                        : (int)Math.Round(vertY + (row > 0 || HasVisibleCpuSubGrid() ? (1f * sc) : (1f * sc)));
 
                     Action drawTrend = () =>
                     {
@@ -580,7 +634,11 @@ namespace MiniFanControl
 
         private void DrawVertRow(Graphics g, int rowIndex, int rowH, string lbl, string val, string peak, Brush bLbl, Brush bVal, Brush bPeak, List<int> sparkSamples, Color sparkCol, float sc)
         {
-            float y = (27f * sc) + rowIndex * rowH;
+            DrawVertRowAtY(g, (27f * sc) + rowIndex * rowH, rowIndex, rowH, lbl, val, peak, bLbl, bVal, bPeak, sparkSamples, sparkCol, sc);
+        }
+
+        private void DrawVertRowAtY(Graphics g, float y, int rowIndex, int rowH, string lbl, string val, string peak, Brush bLbl, Brush bVal, Brush bPeak, List<int> sparkSamples, Color sparkCol, float sc)
+        {
 
             // Ultra-subtle alternating row tint to make scanning short rows (Power, Chassis, NPU) effortless
             if ((rowIndex & 1) == 1)
@@ -736,9 +794,13 @@ namespace MiniFanControl
 
         private void DrawRadeonTagsRow(Graphics g, int rowIdx, int rowH, List<string> tags, float sc)
         {
+            DrawRadeonTagsRowAtY(g, (int)Math.Round(24 * sc) + rowIdx * rowH, rowH, tags, sc);
+        }
+
+        private void DrawRadeonTagsRowAtY(Graphics g, int y, int rowH, List<string> tags, float sc)
+        {
             if (tags == null || tags.Count == 0) return;
 
-            int y = (int)Math.Round(24 * sc) + rowIdx * rowH;
             int curX = (int)Math.Round(10 * sc);
             int pillH = (int)Math.Round(16 * sc);
             int padH = (int)Math.Round(7 * sc);
@@ -768,6 +830,224 @@ namespace MiniFanControl
 
                 curX += pillW + (int)Math.Round(5 * sc);
             }
+        }
+
+        /// <summary>
+        /// Renders a compact multi-column per-core or per-thread grid with the exact visual language
+        /// of the main CPU row: accent label, inline/background sparkline, temp/load/clock value,
+        /// and Peak/Low/Min-Max/Avg tracker. Returns the total vertical pixels consumed.
+        /// </summary>
+        private int DrawCpuUnitGrid(
+            Graphics g, bool vertical, int startY, int baseRowH, bool isCores,
+            Brush bLbl, Brush bVal, Brush bPeak, Pen sepPen, Color cpuCol, bool showSpark, float sc)
+        {
+            int[] loads = isCores ? _status.CpuCoreLoads : _status.CpuThreadLoads;
+            int[] clocks = isCores ? _status.CpuCoreClocksMhz : _status.CpuThreadClocksMhz;
+            int[] temps = isCores ? _status.CpuCoreTemps : null;
+            bool[] isPerfArr = isCores ? _status.CpuCoreIsPerformance : _status.CpuThreadIsPerformance;
+            if (loads == null || loads.Length == 0) return 0;
+
+            int count = loads.Length;
+            int cols, rows;
+            GetCpuGridLayout(vertical, count, out cols, out rows);
+            if (cols <= 0 || rows <= 0) return 0;
+
+            bool isHybrid = _status.CpuIsHybrid && isPerfArr != null && isPerfArr.Length == count;
+            int perfCount = 0;
+            int effCount = 0;
+            if (isHybrid)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (isPerfArr[i]) perfCount++;
+                    else effCount++;
+                }
+                if (perfCount == 0 || effCount == 0) isHybrid = false;
+            }
+            string perfArch = !string.IsNullOrEmpty(_status.CpuPerfCoreLabel) ? _status.CpuPerfCoreLabel : "P";
+            string effArch = !string.IsNullOrEmpty(_status.CpuEffCoreLabel) ? _status.CpuEffCoreLabel : "E";
+
+            int gridRowH = Math.Max(14, (int)Math.Round(baseRowH * 0.84f));
+            int hdrH = (int)Math.Round(13 * sc);
+            int padLeft = (int)Math.Round(8 * sc);
+            int padRight = (int)Math.Round(8 * sc);
+            int availW = Math.Max(40, Width - padLeft - padRight);
+            float colW = (float)availW / cols;
+
+            bool xmas = IsXmasTheme;
+            bool radeon = !xmas && IsRadeonTheme;
+            bool afterburner = !xmas && IsAfterburnerTheme;
+            Color perfPipCol = xmas ? XmasRed : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxAmber));
+            Color effLblCol = xmas ? XmasCharcoal : (afterburner ? AbCyan : (radeon ? CfxCyan : CfxTeal));
+            Color effValCol = xmas ? Color.FromArgb(0x52, 0x52, 0x5B) : (afterburner ? Color.FromArgb(0x80, 0xF0, 0xFF) : (radeon ? Color.FromArgb(0x7D, 0xD3, 0xFC) : Color.FromArgb(0x5E, 0xEA, 0xD4)));
+
+            // Subtle top divider + compact section label with color-coded hybrid legend
+            if (sepPen != null)
+            {
+                g.DrawLine(sepPen, padLeft, startY, Width - padRight, startY);
+            }
+            string hdrText = isCores
+                ? string.Format("CPU CORES ({0})", count)
+                : string.Format("CPU THREADS ({0})", count);
+            float hdrX = padLeft + 2f * sc;
+            float hdrY = startY + 1f * sc;
+            g.DrawString(hdrText, _fontChart, bLbl, hdrX, hdrY);
+
+            int gridTop = startY + hdrH;
+            Font cellLblFont = _fontGridLabel ?? _fontLabel;
+            Font cellValFont = _fontGridVal ?? _fontVal;
+            Color stripeCol = xmas ? Color.FromArgb(8, 0, 0, 0) : Color.FromArgb(12, 255, 255, 255);
+            Color divCol = xmas ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(42, 255, 255, 255);
+            Color tierDivCol = Color.FromArgb(xmas ? 90 : 100, effLblCol);
+
+            using (SolidBrush stripeBr = new SolidBrush(stripeCol))
+            using (SolidBrush perfPipBr = new SolidBrush(perfPipCol))
+            using (SolidBrush effLblBr = new SolidBrush(effLblCol))
+            using (SolidBrush effValBr = new SolidBrush(effValCol))
+            using (Pen divPen = new Pen(divCol, 1f))
+            using (Pen tierDivPen = new Pen(tierDivCol, 1f))
+            {
+                if (isHybrid)
+                {
+                    float legX = hdrX + g.MeasureString(hdrText, _fontChart).Width + 4f * sc;
+                    string perfLeg = string.Format("▪ {0}×{1}", perfCount, perfArch);
+                    string effLeg = string.Format("▪ {0}×{1}", effCount, effArch);
+                    g.DrawString(perfLeg, _fontChart, perfPipBr, legX, hdrY);
+                    legX += g.MeasureString(perfLeg, _fontChart).Width + 5f * sc;
+                    if (legX < Width - padRight - 24f * sc)
+                    {
+                        g.DrawString(effLeg, _fontChart, effLblBr, legX, hdrY);
+                    }
+                }
+
+                for (int r = 0; r < rows; r++)
+                {
+                    int cellY = gridTop + r * gridRowH;
+                    if ((r & 1) == 1)
+                    {
+                        g.FillRectangle(stripeBr, padLeft, cellY, availW, gridRowH);
+                    }
+
+                    // Draw a subtle horizontal tier divider where Performance rows transition into Dense/Efficiency rows
+                    if (isHybrid && r > 0)
+                    {
+                        int prevRowLastIdx = Math.Min(count - 1, r * cols - 1);
+                        int curRowFirstIdx = r * cols;
+                        if (curRowFirstIdx < count && isPerfArr[prevRowLastIdx] && !isPerfArr[curRowFirstIdx])
+                        {
+                            g.DrawLine(tierDivPen, padLeft, cellY, Width - padRight, cellY);
+                        }
+                    }
+
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int idx = r * cols + c;
+                        if (idx >= count) break;
+
+                        float cellX = padLeft + c * colW;
+                        if (c > 0)
+                        {
+                            g.DrawLine(divPen, cellX, cellY + 1, cellX, cellY + gridRowH - 1);
+                        }
+
+                        bool cellPerf = !isHybrid || isPerfArr[idx];
+                        Brush cellLblBrush = cellPerf ? bLbl : effLblBr;
+                        Brush cellValBrush = cellPerf ? bVal : effValBr;
+                        Color cellSparkCol = cellPerf ? cpuCol : effLblCol;
+
+                        if (isHybrid)
+                        {
+                            int pipW = Math.Max(2, (int)Math.Round(2 * sc));
+                            g.FillRectangle(cellPerf ? perfPipBr : effLblBr, (int)Math.Round(cellX + 1f * sc), cellY + 2, pipW, Math.Max(3, gridRowH - 4));
+                        }
+
+                        string lbl = FormatCpuUnitLabel(isCores, idx, isHybrid, cellPerf, effArch);
+                        int tempC = (temps != null && idx < temps.Length) ? temps[idx] : 0;
+                        int loadPct = loads[idx];
+                        int clkMhz = (clocks != null && idx < clocks.Length) ? clocks[idx] : 0;
+                        string val = FormatCpuUnitValue(tempC, loadPct, clkMhz);
+                        string peak = isCores ? FormatCoreOverlayPeak(idx) : FormatThreadOverlayPeak(idx);
+
+                        List<int> spark = null;
+                        if (showSpark && Stats != null)
+                        {
+                            spark = isCores ? Stats.GetCoreLoadHistory(idx) : Stats.GetThreadLoadHistory(idx);
+                        }
+
+                        float innerLeft = cellX + (isHybrid ? (5f * sc) : (3f * sc));
+                        float innerRight = cellX + colW - (3f * sc);
+                        float lblW = g.MeasureString(lbl, cellLblFont).Width;
+                        float peakW = (!string.IsNullOrEmpty(peak) && ShowPeaks) ? (g.MeasureString(peak, _fontPeak).Width + 2f * sc) : 0f;
+
+                        // Sparkline underlay or inline bar
+                        if (spark != null && spark.Count >= 2)
+                        {
+                            int spLeft = (int)Math.Round(innerLeft + lblW + 2f * sc);
+                            int spW = (int)Math.Round(innerRight - spLeft);
+                            if (spW >= (int)Math.Round(12 * sc))
+                            {
+                                Rectangle spRect = new Rectangle(spLeft, cellY + 1, spW, Math.Max(4, gridRowH - 2));
+                                if (SparklinesAsBackground)
+                                    DrawBackgroundSparkline(g, spRect, spark, cellSparkCol, sc);
+                                else
+                                {
+                                    float valEstW = g.MeasureString(val, cellValFont).Width;
+                                    int inlineW = Math.Max(0, (int)Math.Round(innerRight - peakW - valEstW - spLeft - 3f * sc));
+                                    if (inlineW >= (int)Math.Round(12 * sc))
+                                        DrawInlineSparkline(g, new Rectangle(spLeft, cellY + 2, inlineW, Math.Max(4, gridRowH - 4)), spark, cellSparkCol, sc);
+                                }
+                            }
+                        }
+
+                        float textY = cellY + Math.Max(0f, (gridRowH - cellLblFont.GetHeight(g)) * 0.5f);
+                        g.DrawString(lbl, cellLblFont, cellLblBrush, innerLeft, textY);
+
+                        float peakX = innerRight - peakW + (1f * sc);
+                        if (peakW > 0f && !string.IsNullOrEmpty(peak))
+                        {
+                            float pkY = cellY + Math.Max(0f, (gridRowH - _fontPeak.GetHeight(g)) * 0.5f);
+                            g.DrawString(peak, _fontPeak, bPeak, peakX, pkY);
+                        }
+
+                        float valZoneLeft = innerLeft + lblW + (2f * sc);
+                        float valZoneRight = (peakW > 0f) ? (peakX - (2f * sc)) : innerRight;
+                        float availValW = Math.Max(8f, valZoneRight - valZoneLeft);
+
+                        Font drawFont = cellValFont;
+                        bool disposeFont = false;
+                        float valW = g.MeasureString(val, drawFont).Width;
+                        if (valW > availValW && availValW > 12f)
+                        {
+                            float ratio = Math.Max(0.70f, availValW / valW);
+                            drawFont = new Font(cellValFont.FontFamily, Math.Max(5.5f, cellValFont.Size * ratio), cellValFont.Style);
+                            disposeFont = true;
+                            valW = g.MeasureString(val, drawFont).Width;
+                        }
+                        try
+                        {
+                            float valY = cellY + Math.Max(0f, (gridRowH - drawFont.GetHeight(g)) * 0.5f);
+                            float drawX = Math.Max(valZoneLeft, valZoneRight - valW);
+                            if (valW > availValW)
+                            {
+                                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter })
+                                {
+                                    g.DrawString(val, drawFont, cellValBrush, new RectangleF(valZoneLeft, valY, availValW, gridRowH), sf);
+                                }
+                            }
+                            else
+                            {
+                                g.DrawString(val, drawFont, cellValBrush, drawX, valY);
+                            }
+                        }
+                        finally
+                        {
+                            if (disposeFont && drawFont != null) drawFont.Dispose();
+                        }
+                    }
+                }
+            }
+
+            return hdrH + rows * gridRowH + (int)Math.Round(4 * sc);
         }
 
         private void DrawHorizontalRadeonTagsCell(Graphics g, float cellX, float colW, bool drawSep, List<string> tags, Brush bLabel, Pen sepPen, float sc)

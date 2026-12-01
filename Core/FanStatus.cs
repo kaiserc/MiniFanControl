@@ -19,6 +19,19 @@ namespace MiniFanControl
         public int ApuPowerLimitWatts;
         public int CpuClockMhz;
         public int CpuLoadPct;
+        public int CpuCoreCount;
+        public int CpuThreadCount;
+        public bool CpuIsHybrid;              // True on hybrid CPUs (e.g. Zen5+Zen5c, Intel P+E)
+        public string CpuPerfCoreLabel;       // e.g. "Zen5", "Zen4", or "P"
+        public string CpuEffCoreLabel;        // e.g. "Zen5c", "Zen4c", or "E"
+        public int[] CpuCoreLoads;            // Per-physical-core utilization (0..100%)
+        public int[] CpuCoreClocksMhz;        // Per-physical-core active clock (MHz)
+        public int[] CpuCoreTemps;            // Per-physical-core temperature (°C, 0 if unavailable)
+        public bool[] CpuCoreIsPerformance;   // True for Performance core (Zen5 / P), false for Dense/Efficiency (Zen5c / E)
+        public int[] CpuThreadLoads;          // Per-logical-thread utilization (0..100%)
+        public int[] CpuThreadClocksMhz;      // Per-logical-thread active clock (MHz)
+        public int[] CpuThreadCoreMap;        // Logical thread index -> physical core index
+        public bool[] CpuThreadIsPerformance; // True for Performance core thread, false for Dense/Efficiency core thread
         public int GfxClockMhz;
         public int GfxActivityPct;
         public int GfxVoltageMv;

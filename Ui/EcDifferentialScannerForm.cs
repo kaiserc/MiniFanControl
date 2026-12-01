@@ -434,10 +434,20 @@ namespace MiniFanControl
             // Populate Color-Coded Differential Matrix
             RenderDiffMatrix();
 
-            _statusLabel.Text = string.Format("✓ Analysis complete: Discovered {0} thermal zones, {1} fan channels, and {2} voltage ADC candidates.",
-                _activeReport.ThermalCandidates.Count,
-                _activeReport.FanPwmCandidates.Count + _activeReport.TachometerCandidates.Count,
-                _activeReport.VoltageCandidates.Count);
+            if (_activeReport.HasInsufficientThermalDelta)
+            {
+                _statusLabel.Text = string.Format(
+                    "⚠ Low thermal delta (Δ{0}{1}°C): Load was not hotter than Idle. Run a stress load (CPU >= 70°C) and re-capture Thermal Load.",
+                    _activeReport.ThermalDeltaC >= 0 ? "+" : "",
+                    _activeReport.ThermalDeltaC);
+            }
+            else
+            {
+                _statusLabel.Text = string.Format("✓ Analysis complete: Discovered {0} thermal zones, {1} fan channels, and {2} voltage ADC candidates.",
+                    _activeReport.ThermalCandidates.Count,
+                    _activeReport.FanPwmCandidates.Count + _activeReport.TachometerCandidates.Count,
+                    _activeReport.VoltageCandidates.Count);
+            }
 
             _btnCopyReport.Enabled = true;
             _btnSaveReport.Enabled = true;
@@ -520,12 +530,21 @@ namespace MiniFanControl
                 string dmiBios = _sysInfo != null ? _sysInfo.BiosVersion : "Unknown";
                 string dmiCpu = _sysInfo != null ? _sysInfo.CpuName : "Unknown CPU";
 
+                HardwareBackend hwConcrete = _hw as HardwareBackend;
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("### Hardware & System Information");
                 sb.AppendLine(string.Format("- **System / Product Name**: {0}", dmiProduct));
                 sb.AppendLine(string.Format("- **BaseBoard Product**: {0}", dmiBoard));
                 sb.AppendLine(string.Format("- **BIOS Version**: {0}", dmiBios));
                 sb.AppendLine(string.Format("- **Processor (APU)**: {0}", dmiCpu));
+                if (_profile != null)
+                {
+                    sb.AppendLine(string.Format("- **Active Profile**: `{0}` ({1})", _profile.Id, _profile.DisplayName));
+                }
+                if (hwConcrete != null)
+                {
+                    sb.AppendLine(string.Format("- **EC Access Method**: {0}", hwConcrete.AccessMethodName));
+                }
                 sb.AppendLine();
                 sb.AppendLine("### Discovered EC Motherboard Differential Telemetry");
                 sb.AppendLine("```");

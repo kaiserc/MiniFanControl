@@ -37,6 +37,7 @@ namespace MiniFanControl
         TachometerRpm,
         VoltageAdcSag,
         StatusFlagChange,
+        BusReadGlitch,
         GeneralVariable
     }
 
@@ -61,6 +62,9 @@ namespace MiniFanControl
         public List<EcRegisterDiff> TachometerCandidates = new List<EcRegisterDiff>();
         public List<EcRegisterDiff> VoltageCandidates = new List<EcRegisterDiff>();
         public List<EcRegisterDiff> FlagCandidates = new List<EcRegisterDiff>();
+        public List<EcRegisterDiff> BusGlitchCandidates = new List<EcRegisterDiff>();
+        public bool HasInsufficientThermalDelta = false;
+        public int ThermalDeltaC = 0;
         public DateTime GeneratedAt = DateTime.Now;
         public string SummaryNotes;
     }
@@ -125,6 +129,11 @@ namespace MiniFanControl
             return snap;
         }
 
+        private static string FormatSignedDelta(int delta)
+        {
+            return (delta >= 0 ? "+" : "") + delta.ToString(CultureInfo.InvariantCulture);
+        }
+
         /// <summary>
         /// Executes differential analysis between Idle Baseline and Thermal Load snapshots.
         /// Identifies VRM power delivery thermistors, ambient sensors, fan PWM duty, and voltage rails.
@@ -143,6 +152,13 @@ namespace MiniFanControl
             byte knownF1Lo = profile != null ? profile.RegFan1Lo : (byte)0x36;
             byte knownF2Hi = profile != null ? profile.RegFan2Hi : (byte)0x37;
             byte knownF2Lo = profile != null ? profile.RegFan2Lo : (byte)0x38;
+
+            bool hasTempReading = report.IdleSnapshot.CpuTemp > 0 || report.LoadSnapshot.CpuTemp > 0
+                || report.IdleSnapshot.Registers[knownCpu] > 0 || report.LoadSnapshot.Registers[knownCpu] > 0;
+            int cpuDelta = report.LoadSnapshot.CpuTemp - report.IdleSnapshot.CpuTemp;
+            int ecCpuDelta = (int)report.LoadSnapshot.Registers[knownCpu] - (int)report.IdleSnapshot.Registers[knownCpu];
+            report.ThermalDeltaC = Math.Max(cpuDelta, ecCpuDelta);
+            report.HasInsufficientThermalDelta = hasTempReading && report.ThermalDeltaC < 5;
 
             for (int r = 0; r < 256; r++)
             {
@@ -164,14 +180,14 @@ namespace MiniFanControl
                 {
                     diff.Category = EcRegisterCategory.ThermalCandidate;
                     diff.SuggestedRole = "CPU Die / Core Thermistor (Active EC Reading)";
-                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ+{2}°C)", vIdle, vLoad, delta);
+                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ{2}°C)", vIdle, vLoad, FormatSignedDelta(delta));
                     report.ThermalCandidates.Add(diff);
                 }
                 else if (reg == knownGpu)
                 {
                     diff.Category = EcRegisterCategory.ThermalCandidate;
                     diff.SuggestedRole = "iGPU / APU SoC Thermistor";
-                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ+{2}°C)", vIdle, vLoad, delta);
+                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ{2}°C)", vIdle, vLoad, FormatSignedDelta(delta));
                     report.ThermalCandidates.Add(diff);
                 }
                 else if (reg == knownF1Ctrl)
@@ -201,6 +217,14 @@ namespace MiniFanControl
                     diff.SuggestedRole = "Static Config / Unchanged";
                     diff.Details = string.Format("Steady: 0x{0:X2} ({0})", vIdle);
                 }
+                // Isolated 0x00 <-> 0xFF transition: typical transient ACPI EC read timeout / bus contention sentinel
+                else if ((vIdle == 0x00 && vLoad == 0xFF) || (vIdle == 0xFF && vLoad == 0x00))
+                {
+                    diff.Category = EcRegisterCategory.BusReadGlitch;
+                    diff.SuggestedRole = string.Format("Likely ACPI EC Read Timeout Glitch (Reg 0x{0:X2})", reg);
+                    diff.Details = string.Format("0x{0:X2} -> 0x{1:X2} (0xFF sentinel — transient bus contention)", vIdle, vLoad);
+                    report.BusGlitchCandidates.Add(diff);
+                }
                 // Thermal candidate detection: values in 25°C..105°C with positive temperature rise (Δ >= +4°C)
                 else if (vIdle >= 25 && vIdle <= 85 && vLoad >= 30 && vLoad <= 105 && delta >= 4)
                 {
@@ -217,7 +241,7 @@ namespace MiniFanControl
                     {
                         diff.SuggestedRole = string.Format("Candidate Thermistor / Thermal Zone (Reg 0x{0:X2})", reg);
                     }
-                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ+{2}°C)", vIdle, vLoad, delta);
+                    diff.Details = string.Format("Idle: {0}°C -> Load: {1}°C (Δ{2}°C)", vIdle, vLoad, FormatSignedDelta(delta));
                     report.ThermalCandidates.Add(diff);
                 }
                 // Fan PWM duty candidate: 0%..100% duty tracking with moderate to large delta
@@ -225,7 +249,7 @@ namespace MiniFanControl
                 {
                     diff.Category = EcRegisterCategory.FanPwmDuty;
                     diff.SuggestedRole = string.Format("Candidate Fan PWM Duty Register (Reg 0x{0:X2})", reg);
-                    diff.Details = string.Format("Idle: {0}% -> Load: {1}% (Δ+{2}%)", vIdle, vLoad, delta);
+                    diff.Details = string.Format("Idle: {0}% -> Load: {1}% (Δ{2}%)", vIdle, vLoad, FormatSignedDelta(delta));
                     report.FanPwmCandidates.Add(diff);
                 }
                 // Voltage ADC rail candidate: High base value (120..250) with slight negative load drop (-1..-5)
@@ -248,7 +272,7 @@ namespace MiniFanControl
                 {
                     diff.Category = EcRegisterCategory.GeneralVariable;
                     diff.SuggestedRole = string.Format("Dynamic Variable (Reg 0x{0:X2})", reg);
-                    diff.Details = string.Format("0x{0:X2} -> 0x{1:X2} (Δ{2})", vIdle, vLoad, delta > 0 ? "+" + delta : delta.ToString());
+                    diff.Details = string.Format("0x{0:X2} -> 0x{1:X2} (Δ{2})", vIdle, vLoad, FormatSignedDelta(delta));
                 }
 
                 report.RegisterDiffs.Add(diff);
@@ -303,6 +327,14 @@ namespace MiniFanControl
                 report.IdleSnapshot.CpuTemp, report.IdleSnapshot.GpuTemp, report.IdleSnapshot.Fan1Rpm, report.IdleSnapshot.Fan2Rpm, report.IdleSnapshot.ApuPowerWatts));
             sb.AppendLine(string.Format("Thermal Load        : CPU {0}°C • GPU {1}°C • APU Fan {2} RPM • Sys Fan {3} RPM • Power ~{4}W",
                 report.LoadSnapshot.CpuTemp, report.LoadSnapshot.GpuTemp, report.LoadSnapshot.Fan1Rpm, report.LoadSnapshot.Fan2Rpm, report.LoadSnapshot.ApuPowerWatts));
+            if (report.HasInsufficientThermalDelta)
+            {
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine(string.Format("[!] LOW THERMAL DELTA WARNING (Peak Δ{0}°C):", FormatSignedDelta(report.ThermalDeltaC)));
+                sb.AppendLine("    The Load snapshot was not meaningfully hotter than Idle (< +5°C).");
+                sb.AppendLine("    Run a sustained CPU/GPU load (e.g. Cinebench / Prime95 / FurMark until CPU >= 70°C");
+                sb.AppendLine("    and fans spin audibly), then re-capture Thermal Load to discover fan & VRM registers.");
+            }
             sb.AppendLine("----------------------------------------------------------------------");
 
             sb.AppendLine("DISCOVERED TIER 2 THERMAL ZONES (VRM, MOTHERBOARD & CHASSIS):");
@@ -362,6 +394,15 @@ namespace MiniFanControl
                 foreach (var c in report.FlagCandidates)
                 {
                     sb.AppendFormat("  • [Reg 0x{0:X2}] {1,-38} : {2}\r\n", c.Register, c.SuggestedRole, c.Details);
+                }
+            }
+            if (report.BusGlitchCandidates.Count > 0)
+            {
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("LIKELY ACPI EC READ-TIMEOUT GLITCHES (0x00 <-> 0xFF SENTINEL):");
+                foreach (var g in report.BusGlitchCandidates)
+                {
+                    sb.AppendFormat("  • [Reg 0x{0:X2}] {1,-38} : {2}\r\n", g.Register, g.SuggestedRole, g.Details);
                 }
             }
             sb.AppendLine("----------------------------------------------------------------------");

@@ -4,6 +4,25 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [Unreleased]
+
+### 🔥 HVCI-Safe DDR5 SPD5118 Telemetry, Per-Core/Thread Hybrid OSD Grids & Power Mode Row
+- **Direct HVCI-Safe DDR5 SPD5118 Dual-DIMM Thermal Sensing (`PawnIO/modules/SmbusPIIX4.bin`, `Hardware/PawnIoDriver.cs`, `Hardware/Ddr5SpdSensor.cs`, `Hardware/HardwareBackend.cs`)**:
+  - Bundled the official signed, SHA256-pinned `SmbusPIIX4.bin` module (`namazso/PawnIO.Modules` v0.2.12) with fail-closed read-only SMBus helpers restricted strictly to JEDEC SPD5118 hub addresses (`0x50..0x57`) and volatile mode registers (`0x00..0x7F`).
+  - Fixed a 4× bit-shift bug in `DecodeSpd5118Temperature` to match JEDEC JESD300-5 (`MR49`/`MR50` bits `[12:2]`, 11-bit signed `0.25 °C/LSB` with reserved-bit validation), added `MR0=0x51`/`MR1=0x18` auto-discovery across all `0x50..0x57` slots (fixing adjacent `0x50 + 0x51` and `0x50 + 0x54` pairings), and added `Global\Access_SMBUS.HTP.Method` contention retry/holdover for flicker-free HWiNFO64 coexistence and exact live `ΔT` parity (Test #133).
+- **Compact Multi-Column CPU Cores & CPU Threads OSD Grids with Hybrid Zen5 / Zen5c Badges (`Hardware/CpuCoreSensor.cs`, `Hardware/PawnIoDriver.cs`, `Core/FanStatus.cs`, `Core/TelemetrySessionStats.cs`, `Telemetry/CapFrameXOverlayForm*.cs`, `Ui/OsdStudioControl.cs`)**:
+  - Added native `GetLogicalProcessorInformationEx` + `NtQuerySystemInformation(8)` per-core and per-thread utilization telemetry with zero WMI/PDH dependencies, plus optional HVCI-safe PawnIO `AMDFamily17.bin` read-only `APERF/MPERF` (`0xC00000E8`/`0xC00000E7`) active boost clocks (probed only when core/thread grids are active).
+  - Rendered compact multi-column **CPU Cores** and **CPU Threads** grids in both Vertical and Horizontal OSD layouts with full `CPU`-row parity (per-unit sparklines, load %, live clocks, and Peak/Low/Min-Max/Avg trackers) and independent OSD Studio / right-click menu toggles (`OsdShowCpuCores`, `OsdShowCpuThreads`) (Test #134).
+  - Automatically detects Windows `EfficiencyClass` hybrid topologies (e.g., `4×Zen5 / 8×Zen5c` cores and `8×Zen5 / 16×Zen5c` threads on Ryzen AI 9 HX 370, plus Zen4/Zen4c and Intel P/E) to render color-coded header legends, `p`/`c`/`e` cell suffixes, 2px edge pips, and tier dividers across all 4 OSD themes (Test #136).
+- **OSD Power Mode & Combined `Pwr / Fan` Row (`Core/OsdOverlayConfig.cs`, `Telemetry/CapFrameXOverlayForm*.cs`, `Ui/OsdStudioControl.cs`, `Ui/MainForm*.cs`)**:
+  - Added an independent **Power Mode (Win/BIOS)** OSD toggle (`OsdShowPowerMode`, default on) that merges seamlessly with Fan Mode as `Pwr / Fan` → `{PowerMode} / {FanMode}` (e.g., `Bal / AutoTune`) without adding an extra row, or renders solo as `Power Mode` when Fan Mode is disabled (Test #135).
+
+### 🛡️ Modern Standby (S0ix) Hardening & ADREAMER AriesBox 10 IT5570E Support
+- **Modern Standby (S0ix) Screen-Sleep Protection, Dark-Wake Epoch Guard & BIOS Duty-Drift Self-Correction (`Ui/MainForm.cs`, `Core/FanControllerService.cs`, `Hardware/HardwareBackend.SuperIo.cs`, `Safety/WatchdogSupervisor.cs`)**:
+  - Added `GUID_CONSOLE_DISPLAY_STATE` + `PowerRegisterSuspendResumeNotification` S0ix lifecycle hooks, polarity-synced `ApplySafeSuperIoFallback()` with sticky polarity across transient `0xFF` reads, dark-wake epoch guarding against stale queued `OnPowerResume` callbacks, `WatchdogSupervisor` S0ix sleep-gap protection, and automatic Super I/O duty-drift self-correction if motherboard BIOS/EC overwrites `0x6B`/`0x73` during dark wakes (Tests #130, #132).
+- **ADREAMER AriesBox 10 Fail-Closed Guard & IT5570E I2EC Scanner (`Core/DeviceProfile.cs`, `Hardware/It5570I2ecScanner.cs`, `Core/CliCommandRunner.cs`, `Hardware/EcDifferentialScanner.cs`, `Ui/EcDifferentialScannerForm.cs`, `Hardware/HardwareBackend.PortsAndEc.cs`)**:
+  - Hardened `adreamer-ariesbox10` as fail-closed read-only until I2EC fan registers are verified, filtered single-byte `0x00FF` / `0xFFxx` ACPI EC tachometer timeout glitches, improved Tier 2 EC differential scanner diagnostics, and added read-only `minifan-helper.exe it5570-scan` (`0x4E/0x4F` I2EC PWM/tach/XDATA scanner) (Tests #129, #131).
+
 ## [1.4.0] - 2026-11-28
 
 ### 🎨 Modern Win11 UI Polish, OSD Studio Workflow & In-Game OSD Refinements

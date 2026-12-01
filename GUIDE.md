@@ -89,7 +89,7 @@ MiniFanControl features an enterprise-grade multi-driver abstraction in `Hardwar
 
 #### Recommended Engine (Windows 11 HVCI-Safe): PawnIO (`https://pawnio.eu`)
 1. Download and install the free, EV-signed **PawnIO** driver from [https://pawnio.eu](https://pawnio.eu) (or reuse an existing PawnIO installation from CapFrameX, FanControl, or HWiNFO).
-2. MiniFanControl **already bundles** the official signed PawnIO modules (`PawnIO\modules\LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`) — no manual `.bin` downloads needed.
+2. MiniFanControl **already bundles** the official signed PawnIO modules (`PawnIO\modules\LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`) — no manual `.bin` downloads needed.
 3. Click **Re-check Driver** in the guided setup dialog (or **Tools & Drivers ▾ → Kernel Driver & HVCI Security Status...**) to activate PawnIO immediately without restarting, while keeping Windows 11 Memory Integrity (HVCI) enabled.
 
 #### Fallback Engine: Bundled InpOut64 (`inpoutx64.dll`)
@@ -513,9 +513,8 @@ MiniFanControl features built-in multi-architecture hardware detection across se
 
 2. **ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS)**:
    - Architecture: AMD Zen 4 (8 cores / 16 threads) + RDNA 3 Radeon 780M.
-   - Controller: Dual-mode auto-detect (ITE IT8613E / IT87xx Super I/O or ITE IT5570E EC at port `0x62`/`0x66` or MMIO `0xFE0B0400`).
-   - Dual Fans: APU top blower + system / NVMe bottom blower.
-   - Telemetry: AMD SMN `0x00059800` (Zen 4 Tctl) + AMD ADL2 Radeon 780M telemetry.
+   - Controller: ITE IT5570E EC (detected at LPC `0x4E`; BIOS `104` does not map fan control on ACPI EC `0x32`–`0x38`, so MiniFanControl enforces Safe Read-Only monitoring until I2EC registers are verified via `minifan-helper.exe it5570-scan --diff`).
+   - Telemetry: EC `0x70` CPU temp + AMD SMN `0x00059800` (Zen 4 Tctl) + AMD ADL2 Radeon 780M telemetry.
 
 3. **GMKtec NucBox K12 (Ryzen 7 H 255 / 8845HS / Radeon 780M)**:
    - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC at `0xFE0B0400` / ACPI Port `0x62`/`0x66`.
@@ -606,6 +605,8 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `OsdGraphHeight` | Integer | `105` | Base graph height (`75`, `105`, `140`, `180`) |
 | `OsdOpacityPct` | Integer | `90` | Overlay background opacity (`20%`–`100%`) |
 | `OsdShowPeaks` / `OsdPeakTrackerMode` | Integer | `1` / `0` | `0` = Peaks (`▲`), `1` = Lows (`▼`), `2` = Min/Max (`▼▲`), `3` = Session Avg (`~`) |
+| `OsdShowCpuCores` / `OsdShowCpuThreads` | Integer | `0` / `0` | Compact multi-column per-core / per-thread grids with live load %, `APERF/MPERF` clocks, sparklines, trackers & hybrid Zen5/Zen5c (or Intel P/E) badges |
+| `OsdShowPowerMode` | Integer | `1` | Display active Windows / BIOS power mode (`Sil` / `Bal` / `Perf`), merged as `Pwr / Fan` when `OsdShowMode=1` |
 | `OsdShowRadeonExtTags` | Integer | `1` | Include `SAM`, `EnhSync`, and `FRTC` pills alongside `FreeSync` / `FSR` / `AFMF` / `Anti-Lag` |
 | `OsdShowFpsGraph` / `OsdDfCornerInset` | Integer | `1` / `1` | Digital Foundry FPS & corner Frame-Time jitter inset |
 | `UseFahrenheit` | Integer | `0` | `1` = Display temperatures in `°F`, `0` = `°C` |
