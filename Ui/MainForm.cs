@@ -584,8 +584,10 @@ namespace MiniFanControl
                     }
                     if (_emergencyThermalActive)
                     {
-                        _statusBarLabel.ForeColor = Color.FromArgb(0xFB, 0x71, 0x85);
-                        _statusBarLabel.Text = string.Format("🔥 EMERGENCY THERMAL OVERRIDE (CPU {0}°C) — Fans forced to 100%", _lastStatus.CpuTemp);
+                        _statusBarLabel.ForeColor = CurrentPalette.Warning;
+                        _statusBarLabel.Text = string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
+                            TelemetrySessionStats.ToDisplayTemp(_lastStatus.CpuTemp, _useFahrenheit),
+                            TelemetrySessionStats.TempUnit(_useFahrenheit));
                     }
                 };
                 _refreshTimer.Start();
@@ -1764,8 +1766,8 @@ namespace MiniFanControl
             }
             else if (_emergencyThermalActive)
             {
-                _pct1Label.Text = "100% (Emergency)";
-                _pct1Label.ForeColor = warnRose;
+                _pct1Label.Text = "100% (Throttling)";
+                _pct1Label.ForeColor = pal.Warning;
             }
             else if (biosAutoActive)
             {
@@ -1796,8 +1798,8 @@ namespace MiniFanControl
             }
             else if (_emergencyThermalActive)
             {
-                _pct2Label.Text = "100% (Emergency)";
-                _pct2Label.ForeColor = warnRose;
+                _pct2Label.Text = "100% (Throttling)";
+                _pct2Label.ForeColor = pal.Warning;
             }
             else if (biosAutoActive)
             {
@@ -1824,8 +1826,9 @@ namespace MiniFanControl
 
             if (_emergencyThermalActive)
             {
-                _statusBarLabel.ForeColor = Color.FromArgb(0xFB, 0x71, 0x85);
-                _statusBarLabel.Text = string.Format("🔥 EMERGENCY THERMAL OVERRIDE (CPU {0}°C) — Fans at 100%", apuTemp);
+                _statusBarLabel.ForeColor = pal.Warning;
+                _statusBarLabel.Text = string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
+                    TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit);
             }
             else if (ReadOnlyFailsafeLatched)
             {

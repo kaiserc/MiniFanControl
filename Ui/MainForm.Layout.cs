@@ -348,11 +348,11 @@ namespace MiniFanControl
                     : string.Format("Load {0}%", st.CpuLoadPct);
                 string cpuRailPart = st.CpuPowerWatts > 0 ? string.Format(" • CPU ~{0}W", st.CpuPowerWatts) : "";
                 string cpuDetail2 = st.IsThermalThrottling
-                    ? "⚠ THERMAL THROTTLING ACTIVE"
+                    ? "⚠ Thermal Throttling Active"
                     : (st.NpuActivityPct > 0 || st.NpuClockMhz > 0
                         ? string.Format("Tctl/Tdie • NPU {0}% ({1} MHz)", st.NpuActivityPct, st.NpuClockMhz)
                         : "Ryzen Package • Tctl/Tdie");
-                Color cpuAlertCol = st.IsThermalThrottling ? warnRose : Color.Empty;
+                Color cpuAlertCol = st.IsThermalThrottling ? pal.Warning : Color.Empty;
                 _cpuTile.UpdateMetric("CPU", cpuValTxt, cpuHeroFg, cpuPeakTxt, cpuSubTxt, cpuLoadRange + cpuRailPart, cpuDetail2,
                     cpuAlertCol, cpuAlertCol, string.Format("CPU Temperature: {0}", cpuValTxt));
             }
@@ -551,7 +551,7 @@ namespace MiniFanControl
                 string fan1Detail1 = readOnlyMonitor
                     ? "APU / CPU Cooler • Motherboard Controlled"
                     : (_emergencyThermalActive
-                        ? "APU / CPU Cooler • Emergency Override"
+                        ? "APU / CPU Cooler • Thermal Throttling"
                         : (biosAutoActive
                             ? "APU / CPU Cooler • BIOS Auto (Hands-Off)"
                             : (_apuManualOverride
@@ -574,7 +574,7 @@ namespace MiniFanControl
                     : (readOnlyMonitor
                         ? "System Fan • Motherboard Controlled"
                         : (_emergencyThermalActive
-                            ? "RAM / NVMe Cooler • Emergency Override"
+                            ? "RAM / NVMe Cooler • Thermal Throttling"
                             : (biosAutoActive
                                 ? "RAM / NVMe Cooler • BIOS Auto (Hands-Off)"
                                 : (_sysManualOverride
@@ -752,13 +752,13 @@ namespace MiniFanControl
             bool isIt5570eEc = (_hw == null || _hw.SuperIoBaseAddr == 0);
             string cpuTip = isIt5570eEc
                 ? "APU / CPU Package Temperature (EC Register 0x70 • Tctl/Tdie)\r\n" +
-                  "• Emergency Thermal Override: Forces both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
+                  "• Thermal Throttling Protection: Boosts both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
                   "• BIOS Power Modes (EC 0x31/0x32): Silent, Balanced (~47–53W), and Performance (~59W+) are the native BIOS TDP presets.\r\n" +
                   "• EC Slew-Rate Limiting: IT5570E firmware ramps fan speed smoothly (~4–5%/s, ~15–20s to max) in both BIOS Auto and Custom Curves.\r\n" +
                   "• Tip: Use the BIOS Power bar at the top (Silent / Balanced / Perf) to change TDP independently of any Custom Fan Curve.\r\n" +
                   "Left-click to highlight CPU Trend on the big graph • Right-click to reset peaks."
                 : "APU / CPU Package Temperature (Tctl/Tdie)\r\n" +
-                  "• Emergency Thermal Override: Forces both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
+                  "• Thermal Throttling Protection: Boosts both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
                   "Left-click to highlight CPU Trend on the big graph • Right-click to reset peaks.";
 
             // Row 1 (Core Silicon & Memory/Storage): CPU | iGPU | RAM | NVMe
