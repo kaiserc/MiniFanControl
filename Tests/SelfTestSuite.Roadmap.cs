@@ -1060,7 +1060,9 @@ namespace MiniFanControl
                     // Simulate motherboard BIOS/EC silently overwriting 0x6B (76%) & 0x73 (61%) during S0ix dark wake
                     driftHw.WriteSuperIoHwReg(0x6B, 0x3C); // 76% inverted
                     driftHw.WriteSuperIoHwReg(0x73, 0x64); // 61% inverted
-                    svc.SetInitialStatus(driftHw.GetStatus()); // Refresh live snapshot showing 76% / 61%
+                    FanStatus driftedSt = driftHw.GetStatus();
+                    bool simIsolated = (driftedSt.NvmeTemp == 0 && driftedSt.NpuActivityPct == 0);
+                    svc.SetInitialStatus(driftedSt); // Refresh live snapshot showing 76% / 61%
 
                     // Same 50C temp (so curve delta == 0): drift self-correction MUST still rewrite hardware!
                     bool driftHealed = svc.EvaluateAndApplyFanProfiles(50);
@@ -1068,9 +1070,9 @@ namespace MiniFanControl
                     bool dutyRestored = Math.Abs(afterHeal.Fan1Pct - expectedApu) <= 1
                         && Math.Abs(afterHeal.Fan2Pct - expectedSys) <= 1;
 
-                    driftAndEpochOk = staleResumeBlocked && initWrote && driftHealed && dutyRestored;
-                    driftAndEpochDetail = string.Format("StaleResumeBlocked={0}, Init={1}, DriftHealed={2}, Restored={3}({4}%/{5}% vs {6}%/{7}%)",
-                        staleResumeBlocked, initWrote, driftHealed, dutyRestored,
+                    driftAndEpochOk = staleResumeBlocked && initWrote && simIsolated && driftHealed && dutyRestored;
+                    driftAndEpochDetail = string.Format("StaleResumeBlocked={0}, Init={1}, SimIso={2}, DriftHealed={3}, Restored={4}({5}%/{6}% vs {7}%/{8}%)",
+                        staleResumeBlocked, initWrote, simIsolated, driftHealed, dutyRestored,
                         afterHeal.Fan1Pct, afterHeal.Fan2Pct, expectedApu, expectedSys);
                 }
             }
@@ -1397,6 +1399,73 @@ namespace MiniFanControl
             Check(hybridOsdOk,
                 "Hybrid Core/Thread Architecture Detection (Zen5/Zen5c & Intel P/E) & OSD Badge Rendering",
                 hybridOsdDetail);
+
+            // K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (0xA0..0xAB) & Probe Report Header Ordering
+            bool k12Bios207Ok = false;
+            string k12Bios207Detail = "";
+            try
+            {
+                DeviceProfile k12v207 = SystemHardwareInfo.MatchProfile("K12", "NucBox K12", "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics", "GMKtec");
+                bool dmiMatchOk = (k12v207 != null && k12v207.Id == "gmktec-k12" && !k12v207.IsReadOnly);
+
+                byte[] ec202 = new byte[256];
+                ec202[0x00] = 0x02; ec202[0x01] = 0x02; // EC v2.02
+                ec202[0x05] = 0xBB;
+                ec202[0x31] = 0x00; // Balanced
+                ec202[0x35] = 0x04; ec202[0x36] = 0x5E; // Fan 1 = 1118 RPM
+                ec202[0x37] = 0x06; ec202[0x38] = 0x9B; // Fan 2 = 1691 RPM
+                ec202[0x70] = 0x2A; // CPU Temp = 42C
+                // BIOS Smart Fan Table @ 0xA0..0xAB: Auto, Off=40C, Start=50C, Full=100C, StartPWM=30%, Slope=1
+                ec202[0xA0] = 0x00; ec202[0xA1] = 0x28; ec202[0xA2] = 0x32; ec202[0xA3] = 0x64; ec202[0xA4] = 0x1E; ec202[0xA5] = 0x01;
+                ec202[0xA6] = 0x00; ec202[0xA7] = 0x28; ec202[0xA8] = 0x32; ec202[0xA9] = 0x64; ec202[0xAA] = 0x1E; ec202[0xAB] = 0x01;
+
+                byte[] ec107 = new byte[256];
+                byte[] ecFloat = new byte[256];
+                for (int i = 0; i < ecFloat.Length; i++) ecFloat[i] = 0xFF;
+
+                bool sfDetectOk = SystemHardwareInfo.HasEcSmartFanEntry(ec202, 0xA0)
+                    && SystemHardwareInfo.HasEcSmartFanEntry(ec202, 0xA6)
+                    && !SystemHardwareInfo.HasEcSmartFanEntry(ec107, 0xA0)
+                    && !SystemHardwareInfo.HasEcSmartFanEntry(ecFloat, 0xA0);
+
+                string cand202 = SystemHardwareInfo.AnalyzeEcCandidates(ec202);
+                bool candFilterOk = cand202.Contains("[OK] Standard GMKtec")
+                    && cand202.Contains("BIOS Smart Fan Table (EC v2.02+)")
+                    && cand202.Contains("0x70=42°C")
+                    && !cand202.Contains("0xA1=40°C")
+                    && !cand202.Contains("0xA7=40°C");
+
+                HardwareBackend simK12 = new HardwareBackend(k12v207);
+                simK12.EnableSimulationMode();
+                simK12.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                for (int r = 0; r < ec202.Length; r++)
+                {
+                    if (ec202[r] != 0) simK12.WriteReg((byte)r, ec202[r]);
+                }
+
+                SystemHardwareInfo k12Info = new SystemHardwareInfo
+                {
+                    Manufacturer = "GMKtec",
+                    ProductName = "K12",
+                    BaseBoard = "NucBox K12",
+                    BiosVersion = "K12 2.07",
+                    CpuName = "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics",
+                    MatchedProfile = k12v207
+                };
+                string report207 = k12Info.BuildProbeReport(simK12, null, false);
+                bool reportOk = report207.Contains("EC Communication : ACPI EC Port I/O (0x62 / 0x66)")
+                    && report207.Contains("[0x00..01] EC Firmware : v2.02")
+                    && report207.Contains("[0xA0..A5] BIOS Fan 1 Smart Curve: Mode=0 (Auto) | Off=40°C | Start=50°C | Full=100°C | StartPWM=30% | Slope=1")
+                    && report207.Contains("[0xA6..AB] BIOS Fan 2 Smart Curve: Mode=0 (Auto) | Off=40°C | Start=50°C | Full=100°C | StartPWM=30% | Slope=1");
+
+                k12Bios207Ok = dmiMatchOk && sfDetectOk && candFilterOk && reportOk;
+                k12Bios207Detail = string.Format("Dmi={0}, SmartFanDetect={1}, CandFilter={2}, Report={3}",
+                    dmiMatchOk, sfDetectOk, candFilterOk, reportOk);
+            }
+            catch (Exception ex) { k12Bios207Detail = ex.Message; }
+            Check(k12Bios207Ok,
+                "K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (0xA0..0xAB) & Probe Report Header Ordering",
+                k12Bios207Detail);
         }
     }
 }

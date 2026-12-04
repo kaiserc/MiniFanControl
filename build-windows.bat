@@ -88,7 +88,7 @@ set TEST_ERR=%ERRORLEVEL%
 type "%TEMP%\tests.log"
 if %TEST_ERR% neq 0 (
     echo [ERROR] Automated self-tests failed!
-    for /f "delims=" %%L in ('type "%TEMP%\tests.log" ^| findstr /C:"[FAIL]" /C:"failed" /C:"Result:" /C:"Exception" /C:"Error"') do (
+    for /f "delims=" %%L in ('type "%TEMP%\tests.log" ^| findstr /V /C:"[PASS]" ^| findstr /C:"[FAIL]" /C:"Result:" /C:"Unhandled" /C:"Exception:" /C:"[ERROR]"') do (
         echo ::error file=Tests/SelfTestSuite.cs::%%L
     )
     if not defined CI if not defined ANTIGRAVITY if not defined NONINTERACTIVE if "%~1"=="--pause" pause

@@ -8,7 +8,7 @@ This specification establishes the physical hardware verification methodology, r
 
 | Profile ID | Target Mini PC Models | Silicon / APU | Architecture & Controller | EC Registers | Super I/O Base & Polarity | Thermal Auto Failsafe | Validation Status |
 |---|---|---|---|---|---|---|---|
-| **`gmktec-k12`** | GMKtec NucBox K12 | AMD Ryzen 7 H 255 / 8845HS | Native ITE IT5570E EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware** |
+| **`gmktec-k12`** | GMKtec NucBox K12 | AMD Ryzen 7 H 255 / 8845HS | Native ITE IT5570E EC (`0xFE0B0400` / ACPI `0x62/0x66`) | `0x31`–`0x38`, `0x70`, `0xA0`–`0xAB` (EC v2.02+) | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware (BIOS 1.07 & 2.07)** |
 | **`gmktec-k8-k11`** | GMKtec NucBox K8 Plus / K11 | AMD Ryzen 7 8845HS / 8945HS | Native ITE IT5570E EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware** |
 | **`ryzen-hx370-ec`** | GMKtec EVO-X1, TOPC TS-12C | AMD Ryzen AI 9 HX 370 | Dual: ITE IT8613E Super I/O + IT5570E EC | `0x31`–`0x38`, `0x70` | Super I/O @ `0x0A30` (Inverted PWM `255 - (pct * 255) / 100`) | Safe Super I/O Fallback + EC Auto | **Verified on Hardware** |
 | **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | ITE IT5570E EC (`LPC 0x4E`; ACPI `0x32`–`0x38` unmapped on BIOS 104) | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (I2EC Pending)** |
@@ -52,6 +52,11 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
   - `Global\Access_PCI` (AMD SMN/SMU aperture 0xCF8/0xCFC synchronization)
   - `Global\Access_SMBUS.HTP.Method` (AMD FCH SMBus / DDR5 JEDEC SPD5118 hub synchronization)
 - **Bench Test**: MiniFanControl runs continuously for 2 hours under high sampling rate (10 Hz / 100ms) with HWiNFO64 sensor polling active simultaneously. Zero mutex deadlocks, zero bus collision read corruptions, and 100% clean lock releases are required.
+
+### 5. GMKtec NucBox K12 BIOS 2.07 / EC v2.02 Hardware Notes
+- **DMI / SMBIOS Revision**: BIOS 2.07 (`K12 2.07`, AGESA `PhoenixPI-FP8-FP7 1.2.0.0e`) updated SMBIOS strings from `ProductName = NucBox_K12` / `BaseBoard = GMKtec` (BIOS 1.07) to `ProductName = K12` / `BaseBoard = NucBox K12`. Both layouts automatically match the `gmktec-k12` profile.
+- **EC Firmware & Core Registers**: EC firmware (`0x00..0x01`) updated from `v1.07` (`01 07`) to `v2.02` (`02 02`). Core control and telemetry offsets (`0x31`–`0x38`, `0x70`) remain unchanged and verified via HVCI-compatible PawnIO ACPI EC (`0x62/0x66`).
+- **BIOS Smart Fan Curve Table (`0xA0`–`0xAB`, Read-Only Telemetry)**: EC v2.02 mirrors two 6-byte BIOS Smart Fan parameter blocks into EC RAM — `0xA0..0xA5` (Fan 1 / APU) and `0xA6..0xAB` (Fan 2 / System) — formatted as `[Mode, OffTemp°C, StartTemp°C, FullTemp°C, StartPWM%, Slope]` (factory default: `00 28 32 64 1E 01` → Auto, 40°C / 50°C / 100°C, 30% start PWM, slope 1). MiniFanControl annotates this table in `dump` reports and excludes it from false-positive thermistor candidate scans.
 
 ---
 

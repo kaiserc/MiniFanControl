@@ -811,8 +811,95 @@ namespace MiniFanControl
             return sb.ToString();
         }
 
+        public static bool HasEcSmartFanEntry(byte[] regs, int offset)
+        {
+            if (regs == null || offset < 0 || offset + 6 > regs.Length)
+                return false;
+            byte mode = regs[offset];
+            byte offTemp = regs[offset + 1];
+            byte startTemp = regs[offset + 2];
+            byte fullTemp = regs[offset + 3];
+            byte startPwm = regs[offset + 4];
+            byte slope = regs[offset + 5];
+            return mode <= 2
+                && offTemp >= 20 && offTemp <= 80
+                && startTemp >= offTemp && startTemp <= 90
+                && fullTemp > startTemp && fullTemp <= 115
+                && startPwm >= 1 && startPwm <= 100
+                && slope >= 1 && slope <= 20;
+        }
+
+        public static string FormatEcSmartFanEntry(byte[] regs, int offset)
+        {
+            if (!HasEcSmartFanEntry(regs, offset))
+                return "";
+            byte mode = regs[offset];
+            string modeLabel = mode == 0 ? "Auto" : (mode == 1 ? "Manual" : "Full");
+            return string.Format("Mode={0} ({1}) | Off={2}°C | Start={3}°C | Full={4}°C | StartPWM={5}% | Slope={6}",
+                mode, modeLabel, regs[offset + 1], regs[offset + 2], regs[offset + 3], regs[offset + 4], regs[offset + 5]);
+        }
+
         public string BuildProbeReport(HardwareBackend hw, DemoBackend demo, bool demoMode)
         {
+            StringBuilder diagSb = new StringBuilder();
+            if (!demoMode && (hw == null || !hw.IsSimulatedMode))
+            {
+                diagSb.AppendLine("----------------------------------------------------------------------");
+                diagSb.AppendLine("LOW-LEVEL LPC & ACPI PORT I/O DIAGNOSTICS:");
+                try
+                {
+                    byte sc66 = HardwareBackend.ReadPortByte(0x66);
+                    byte dt62 = HardwareBackend.ReadPortByte(0x62);
+                    byte sc6E = HardwareBackend.ReadPortByte(0x6E);
+                    byte dt6C = HardwareBackend.ReadPortByte(0x6C);
+                    diagSb.AppendFormat("  ACPI EC Primary   (0x62/0x66) : Status=0x{0:X2}, Data=0x{1:X2}\r\n", sc66, dt62);
+                    diagSb.AppendFormat("  ACPI EC Secondary (0x6C/0x6E) : Status=0x{0:X2}, Data=0x{1:X2}\r\n", sc6E, dt6C);
+
+                    ushort s2eChip, s2eBase;
+                    bool allowWrites = (MatchedProfile != null && !MatchedProfile.IsReadOnly && MatchedProfile.Id == "ryzen-hx370-ec");
+                    bool s2eOk = HardwareBackend.ProbeSuperIo(0x2E, out s2eChip, out s2eBase, allowWrites);
+                    string s2eName = DescribeSuperIoChip(s2eChip);
+                    string s2eStatus = s2eOk ? "FOUND" : (s2eChip != 0 ? "CHIP DETECTED (NO LDN4)" : "Not Detected");
+                    diagSb.AppendFormat("  Super I/O Port 0x2E Probe     : {0} (Chip ID: 0x{1:X4}{2}, Base: 0x{3:X4})\r\n",
+                        s2eStatus, s2eChip, string.IsNullOrEmpty(s2eName) ? "" : " [" + s2eName + "]", s2eBase);
+
+                    ushort s4eChip, s4eBase;
+                    bool s4eOk = HardwareBackend.ProbeSuperIo(0x4E, out s4eChip, out s4eBase, allowWrites);
+                    if (s2eOk && !s4eOk && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO && PawnIoDriver.HasLpcModule)
+                    {
+                        ushort rChip, rBase;
+                        HardwareBackend.ProbeSuperIo(0x2E, out rChip, out rBase, allowWrites);
+                    }
+                    string s4eName = DescribeSuperIoChip(s4eChip);
+                    string s4eStatus = s4eOk ? "FOUND" : (s4eChip != 0 ? "CHIP DETECTED (NO LDN4)" : "Not Detected");
+                    diagSb.AppendFormat("  Super I/O Port 0x4E Probe     : {0} (Chip ID: 0x{1:X4}{2}, Base: 0x{3:X4})\r\n",
+                        s4eStatus, s4eChip, string.IsNullOrEmpty(s4eName) ? "" : " [" + s4eName + "]", s4eBase);
+                }
+                catch (Exception pEx)
+                {
+                    diagSb.AppendLine("  Port Probe Exception: " + pEx.Message);
+                }
+            }
+
+            // Query hardware BEFORE writing the header so AccessMethodName and EcBusMutex diagnostics reflect live initialization
+            FanStatus st = default(FanStatus);
+            bool hasStatus = false;
+            byte[] regs = null;
+            string hwError = null;
+            try
+            {
+                st = demoMode ? demo.GetStatus() : hw.GetStatus();
+                hasStatus = true;
+                if (!demoMode)
+                {
+                    regs = hw.ReadAllRegisters();
+                }
+            }
+            catch (Exception ex)
+            {
+                hwError = ex.Message;
+            }
+
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("======================================================================");
             sb.AppendLine("  MINIFANCONTROL • RYZEN MINI-PC HARDWARE & EC PROBE REPORT");
@@ -830,47 +917,12 @@ namespace MiniFanControl
             sb.AppendLine("EC Mutex Sync    : " + EcBusMutex.MutexNamespaceDiagnostic);
             if (!demoMode)
             {
-                sb.AppendLine("----------------------------------------------------------------------");
-                sb.AppendLine("LOW-LEVEL LPC & ACPI PORT I/O DIAGNOSTICS:");
-                try
-                {
-                    byte sc66 = HardwareBackend.ReadPortByte(0x66);
-                    byte dt62 = HardwareBackend.ReadPortByte(0x62);
-                    byte sc6E = HardwareBackend.ReadPortByte(0x6E);
-                    byte dt6C = HardwareBackend.ReadPortByte(0x6C);
-                    sb.AppendFormat("  ACPI EC Primary   (0x62/0x66) : Status=0x{0:X2}, Data=0x{1:X2}\r\n", sc66, dt62);
-                    sb.AppendFormat("  ACPI EC Secondary (0x6C/0x6E) : Status=0x{0:X2}, Data=0x{1:X2}\r\n", sc6E, dt6C);
-
-                    ushort s2eChip, s2eBase;
-                    bool allowWrites = (MatchedProfile != null && !MatchedProfile.IsReadOnly && MatchedProfile.Id == "ryzen-hx370-ec");
-                    bool s2eOk = HardwareBackend.ProbeSuperIo(0x2E, out s2eChip, out s2eBase, allowWrites);
-                    string s2eName = DescribeSuperIoChip(s2eChip);
-                    string s2eStatus = s2eOk ? "FOUND" : (s2eChip != 0 ? "CHIP DETECTED (NO LDN4)" : "Not Detected");
-                    sb.AppendFormat("  Super I/O Port 0x2E Probe     : {0} (Chip ID: 0x{1:X4}{2}, Base: 0x{3:X4})\r\n",
-                        s2eStatus, s2eChip, string.IsNullOrEmpty(s2eName) ? "" : " [" + s2eName + "]", s2eBase);
-
-                    ushort s4eChip, s4eBase;
-                    bool s4eOk = HardwareBackend.ProbeSuperIo(0x4E, out s4eChip, out s4eBase, allowWrites);
-                    if (s2eOk && !s4eOk && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO && PawnIoDriver.HasLpcModule)
-                    {
-                        ushort rChip, rBase;
-                        HardwareBackend.ProbeSuperIo(0x2E, out rChip, out rBase, allowWrites);
-                    }
-                    string s4eName = DescribeSuperIoChip(s4eChip);
-                    string s4eStatus = s4eOk ? "FOUND" : (s4eChip != 0 ? "CHIP DETECTED (NO LDN4)" : "Not Detected");
-                    sb.AppendFormat("  Super I/O Port 0x4E Probe     : {0} (Chip ID: 0x{1:X4}{2}, Base: 0x{3:X4})\r\n",
-                        s4eStatus, s4eChip, string.IsNullOrEmpty(s4eName) ? "" : " [" + s4eName + "]", s4eBase);
-                }
-                catch (Exception pEx)
-                {
-                    sb.AppendLine("  Port Probe Exception: " + pEx.Message);
-                }
+                sb.Append(diagSb.ToString());
             }
             sb.AppendLine("----------------------------------------------------------------------");
 
-            try
+            if (hasStatus)
             {
-                FanStatus st = demoMode ? demo.GetStatus() : hw.GetStatus();
                 sb.AppendLine("LIVE SENSOR & FAN READINGS:");
                 sb.AppendLine(string.Format("  CPU Temperature (0x70) : {0} °C", st.CpuTemp));
                 sb.AppendLine(string.Format("  iGPU Temperature (ADL) : {0} °C", st.GpuTemp));
@@ -885,48 +937,59 @@ namespace MiniFanControl
                 sb.AppendLine(string.Format("  Sys Fan (Fan 2, 0x37)  : {0} RPM | Ctrl(0x34)={1}% ({2})",
                     st.Fan2Rpm, st.Fan2Pct, st.Fan2Manual != 0 ? "Manual" : "Auto"));
                 sb.AppendLine("----------------------------------------------------------------------");
-
-                if (!demoMode)
-                {
-                    byte[] regs = hw.ReadAllRegisters();
-                    sb.AppendLine(string.Format("EC REGISTER HEX DUMP (0x00 - 0xFE via {0}):", hw != null ? hw.AccessMethodName : "EC"));
-                    sb.AppendLine("      00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F");
-                    sb.AppendLine("      -----------------------------------------------");
-                    for (int row = 0; row < 16; row++)
-                    {
-                        sb.AppendFormat("0x{0:X1}0: ", row);
-                        for (int col = 0; col < 16; col++)
-                        {
-                            int idx = row * 16 + col;
-                            if (idx < regs.Length)
-                                sb.AppendFormat("{0:X2} ", regs[idx]);
-                            else
-                                sb.Append("-- ");
-                        }
-                        sb.AppendLine();
-                    }
-                    sb.AppendLine("----------------------------------------------------------------------");
-                    sb.AppendLine("KEY REGISTER ANNOTATIONS (Active Profile Layout):");
-                    sb.AppendFormat("  [0x{0:X2}] Mode Status : 0x{1:X2} (0=Balanced, 1=Performance, 2=Silent)\r\n", MatchedProfile.RegModeStatus, regs[MatchedProfile.RegModeStatus]);
-                    sb.AppendFormat("  [0x{0:X2}] Mode Cmd    : 0x{1:X2} (0x80=Balanced, 0x81=Performance, 0x82=Silent)\r\n", MatchedProfile.RegModeCmd, regs[MatchedProfile.RegModeCmd]);
-                    sb.AppendFormat("  [0x{0:X2}] Fan 1 Ctrl  : 0x{1:X2} (0x00=Auto, 0x80|pct=Manual)\r\n", MatchedProfile.RegFan1Ctrl, regs[MatchedProfile.RegFan1Ctrl]);
-                    sb.AppendFormat("  [0x{0:X2}] Fan 2 Ctrl  : 0x{1:X2} (0x00=Auto, 0x80|pct=Manual)\r\n", MatchedProfile.RegFan2Ctrl, regs[MatchedProfile.RegFan2Ctrl]);
-                    sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan1 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan1Hi, MatchedProfile.RegFan1Lo, regs[MatchedProfile.RegFan1Hi], regs[MatchedProfile.RegFan1Lo], (regs[MatchedProfile.RegFan1Hi] << 8) | regs[MatchedProfile.RegFan1Lo]);
-                    sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan2 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan2Hi, MatchedProfile.RegFan2Lo, regs[MatchedProfile.RegFan2Hi], regs[MatchedProfile.RegFan2Lo], (regs[MatchedProfile.RegFan2Hi] << 8) | regs[MatchedProfile.RegFan2Lo]);
-                    sb.AppendFormat("  [0x{0:X2}] CPU Temp    : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegCpuTemp, regs[MatchedProfile.RegCpuTemp]);
-                    sb.AppendFormat("  [0x{0:X2}] dGPU Temp   : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegGpuTemp, regs[MatchedProfile.RegGpuTemp]);
-                    sb.AppendLine("----------------------------------------------------------------------");
-                    sb.Append(AnalyzeEcCandidates(regs));
-                }
-                else
-                {
-                    sb.AppendLine("NOTE: Application is currently in Simulation/Demo Mode.");
-                    sb.AppendLine("Uncheck Demo Mode to capture live physical EC registers.");
-                }
             }
-            catch (Exception ex)
+
+            if (hwError != null)
             {
-                sb.AppendLine("ERROR READING EC HARDWARE: " + ex.Message);
+                sb.AppendLine("ERROR READING EC HARDWARE: " + hwError);
+            }
+            else if (!demoMode && regs != null)
+            {
+                sb.AppendLine(string.Format("EC REGISTER HEX DUMP (0x00 - 0xFE via {0}):", hw != null ? hw.AccessMethodName : "EC"));
+                sb.AppendLine("      00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F");
+                sb.AppendLine("      -----------------------------------------------");
+                for (int row = 0; row < 16; row++)
+                {
+                    sb.AppendFormat("0x{0:X1}0: ", row);
+                    for (int col = 0; col < 16; col++)
+                    {
+                        int idx = row * 16 + col;
+                        if (idx < regs.Length)
+                            sb.AppendFormat("{0:X2} ", regs[idx]);
+                        else
+                            sb.Append("-- ");
+                    }
+                    sb.AppendLine();
+                }
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("KEY REGISTER ANNOTATIONS (Active Profile Layout):");
+                if (regs.Length >= 2 && regs[0x00] > 0 && regs[0x00] < 0xFF && regs[0x01] < 0xFF)
+                {
+                    sb.AppendFormat("  [0x00..01] EC Firmware : v{0}.{1:D2} (raw 0x{2:X2} 0x{3:X2})\r\n", regs[0x00], regs[0x01], regs[0x00], regs[0x01]);
+                }
+                sb.AppendFormat("  [0x{0:X2}] Mode Status : 0x{1:X2} (0=Balanced, 1=Performance, 2=Silent)\r\n", MatchedProfile.RegModeStatus, regs[MatchedProfile.RegModeStatus]);
+                sb.AppendFormat("  [0x{0:X2}] Mode Cmd    : 0x{1:X2} (0x80=Balanced, 0x81=Performance, 0x82=Silent)\r\n", MatchedProfile.RegModeCmd, regs[MatchedProfile.RegModeCmd]);
+                sb.AppendFormat("  [0x{0:X2}] Fan 1 Ctrl  : 0x{1:X2} (0x00=Auto, 0x80|pct=Manual)\r\n", MatchedProfile.RegFan1Ctrl, regs[MatchedProfile.RegFan1Ctrl]);
+                sb.AppendFormat("  [0x{0:X2}] Fan 2 Ctrl  : 0x{1:X2} (0x00=Auto, 0x80|pct=Manual)\r\n", MatchedProfile.RegFan2Ctrl, regs[MatchedProfile.RegFan2Ctrl]);
+                sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan1 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan1Hi, MatchedProfile.RegFan1Lo, regs[MatchedProfile.RegFan1Hi], regs[MatchedProfile.RegFan1Lo], (regs[MatchedProfile.RegFan1Hi] << 8) | regs[MatchedProfile.RegFan1Lo]);
+                sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan2 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan2Hi, MatchedProfile.RegFan2Lo, regs[MatchedProfile.RegFan2Hi], regs[MatchedProfile.RegFan2Lo], (regs[MatchedProfile.RegFan2Hi] << 8) | regs[MatchedProfile.RegFan2Lo]);
+                sb.AppendFormat("  [0x{0:X2}] CPU Temp    : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegCpuTemp, regs[MatchedProfile.RegCpuTemp]);
+                sb.AppendFormat("  [0x{0:X2}] dGPU Temp   : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegGpuTemp, regs[MatchedProfile.RegGpuTemp]);
+                if (HasEcSmartFanEntry(regs, 0xA0))
+                {
+                    sb.AppendFormat("  [0xA0..A5] BIOS Fan 1 Smart Curve: {0}\r\n", FormatEcSmartFanEntry(regs, 0xA0));
+                }
+                if (HasEcSmartFanEntry(regs, 0xA6))
+                {
+                    sb.AppendFormat("  [0xA6..AB] BIOS Fan 2 Smart Curve: {0}\r\n", FormatEcSmartFanEntry(regs, 0xA6));
+                }
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.Append(AnalyzeEcCandidates(regs));
+            }
+            else if (demoMode)
+            {
+                sb.AppendLine("NOTE: Application is currently in Simulation/Demo Mode.");
+                sb.AppendLine("Uncheck Demo Mode to capture live physical EC registers.");
             }
 
             sb.AppendLine("======================================================================");
@@ -966,10 +1029,22 @@ namespace MiniFanControl
                 sb.AppendLine("      Check the candidate registers below and add overrides to minifancontrol.cfg:");
             }
 
+            bool hasSmartFan1 = HasEcSmartFanEntry(regs, 0xA0);
+            bool hasSmartFan2 = HasEcSmartFanEntry(regs, 0xA6);
+            if (hasSmartFan1 || hasSmartFan2)
+            {
+                List<string> sfSummary = new List<string>();
+                if (hasSmartFan1) sfSummary.Add("Fan1 @ 0xA0..A5 (" + FormatEcSmartFanEntry(regs, 0xA0) + ")");
+                if (hasSmartFan2) sfSummary.Add("Fan2 @ 0xA6..AB (" + FormatEcSmartFanEntry(regs, 0xA6) + ")");
+                sb.AppendLine("  • BIOS Smart Fan Table (EC v2.02+)    : " + string.Join("; ", sfSummary.ToArray()));
+            }
+
             List<string> tempCands = new List<string>();
             for (int r = 0x10; r < regs.Length; r++)
             {
                 if (r >= 0x35 && r <= 0x38) continue;
+                if (hasSmartFan1 && r >= 0xA0 && r <= 0xA5) continue;
+                if (hasSmartFan2 && r >= 0xA6 && r <= 0xAB) continue;
                 byte v = regs[r];
                 if (v >= 28 && v <= 92)
                 {

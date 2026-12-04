@@ -691,10 +691,10 @@ namespace MiniFanControl
             NvmlTelemetry nvml = default(NvmlTelemetry);
 
             bool allowActiveSilicon = CanRunActiveSiliconProbes(Profile, _isSimulatedMode);
-            int preSmnTctl = (LeanServiceMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
+            int preSmnTctl = (!_isSimulatedMode && LeanServiceMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
                 ? ReadAmdCpuTempTctl()
                 : 0;
-            bool skipHeavyGpuDlls = LeanServiceMode && (preSmnTctl >= 15 && preSmnTctl <= 115 || (ecCpuTemp >= 15 && ecCpuTemp <= 115));
+            bool skipHeavyGpuDlls = _isSimulatedMode || (LeanServiceMode && (preSmnTctl >= 15 && preSmnTctl <= 115 || (ecCpuTemp >= 15 && ecCpuTemp <= 115)));
 
             if (!skipHeavyGpuDlls)
             {
@@ -737,7 +737,7 @@ namespace MiniFanControl
             {
                 int smnTctl = (preSmnTctl >= 15 && preSmnTctl <= 115)
                     ? preSmnTctl
-                    : ((IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None) ? ReadAmdCpuTempTctl() : 0);
+                    : ((!_isSimulatedMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None) ? ReadAmdCpuTempTctl() : 0);
                 if (smnTctl >= 15 && smnTctl <= 115)
                 {
                     cpuTemp = smnTctl;
@@ -823,27 +823,30 @@ namespace MiniFanControl
             CpuCoreTelemetry cpuCores = default(CpuCoreTelemetry);
             string activeGameProc = null;
 
-            if (!LeanServiceMode)
+            if (!_isSimulatedMode)
             {
-                SystemStorageMemorySensor.Sample(out nvme, out mem);
-                cpuCores = CpuCoreSensor.Sample(cpuClk, allowActiveSilicon);
-                smu = AmdSmuSiliconSensor.Sample(
-                    cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
-                    cpuClk, memClk, gfxVolt, adlFclk, adlGfxCurr, adlSocCurr,
-                    false, allowActiveSilicon);
-                rtss = FpsMonitor.GetTelemetry();
-                etw = EtwLatencyMonitor.GetTelemetry(AllowEtwAutoStart && !_isSimulatedMode);
-                activeGameProc = !string.IsNullOrEmpty(rtss.ProcessName) ? rtss.ProcessName : etw.ProcessName;
-                rad = RadeonSettingsSensor.Sample(activeGameProc);
-            }
-            else if (Profile == null || Profile.HasDualFans)
-            {
-                // Keep lightweight NVMe temp sampling on dual-fan boards so Sys Fan reacts to NVMe >= 65C
-                SystemStorageMemorySensor.Sample(out nvme, out mem);
+                if (!LeanServiceMode)
+                {
+                    SystemStorageMemorySensor.Sample(out nvme, out mem);
+                    cpuCores = CpuCoreSensor.Sample(cpuClk, allowActiveSilicon);
+                    smu = AmdSmuSiliconSensor.Sample(
+                        cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
+                        cpuClk, memClk, gfxVolt, adlFclk, adlGfxCurr, adlSocCurr,
+                        false, allowActiveSilicon);
+                    rtss = FpsMonitor.GetTelemetry();
+                    etw = EtwLatencyMonitor.GetTelemetry(AllowEtwAutoStart);
+                    activeGameProc = !string.IsNullOrEmpty(rtss.ProcessName) ? rtss.ProcessName : etw.ProcessName;
+                    rad = RadeonSettingsSensor.Sample(activeGameProc);
+                }
+                else if (Profile == null || Profile.HasDualFans)
+                {
+                    // Keep lightweight NVMe temp sampling on dual-fan boards so Sys Fan reacts to NVMe >= 65C
+                    SystemStorageMemorySensor.Sample(out nvme, out mem);
+                }
             }
 
-            // DDR5 Dual Stacked SO-DIMM Thermal Resolution (skipped in LeanServiceMode)
-            int ddrCount = LeanServiceMode ? 0 : GetDdrStickCount(mem.TotalGb, allowActiveSilicon);
+            // DDR5 Dual Stacked SO-DIMM Thermal Resolution (skipped in LeanServiceMode / simulation mode)
+            int ddrCount = (LeanServiceMode || _isSimulatedMode) ? 0 : GetDdrStickCount(mem.TotalGb, allowActiveSilicon);
             int ddrTemp1 = 0;
             int ddrTemp2 = 0;
             int ddrComposite = 0;
@@ -928,7 +931,7 @@ namespace MiniFanControl
             FanStatus st = new FanStatus
             {
                 CpuTemp = cpuTemp,
-                CpuLoadPct = LeanServiceMode ? 0 : SystemStorageMemorySensor.GetCpuUsage(),
+                CpuLoadPct = (LeanServiceMode || _isSimulatedMode) ? 0 : SystemStorageMemorySensor.GetCpuUsage(),
                 CpuCoreCount = cpuCores.CoreCount,
                 CpuThreadCount = cpuCores.ThreadCount,
                 CpuIsHybrid = cpuCores.IsHybridCpu,
