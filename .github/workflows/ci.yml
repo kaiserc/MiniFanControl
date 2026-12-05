@@ -45,6 +45,8 @@ jobs:
   standalone-build-and-test:
     name: Standalone .NET 4.8 CSC Build & Automated Self-Tests
     runs-on: windows-latest
+    outputs:
+      unsigned-binaries-artifact-id: ${{ steps.upload-unsigned-binaries.outputs.artifact-id }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +62,15 @@ jobs:
         run: |
           minifan-helper.exe validate-lang
           minifan-helper.exe validate-profiles
+
+      - name: Upload Unsigned Core Binaries (for SignPath)
+        id: upload-unsigned-binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MiniFanControl-Unsigned-Binaries
+          path: |
+            MiniFanControl.exe
+            minifan-helper.exe
 
       - name: Install Inno Setup (for Installer Compilation)
         shell: cmd
@@ -94,11 +105,118 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download Release Artifacts
+      - name: Detect SignPath Configuration
+        id: signpath-config
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN) -and -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORGANIZATION_ID)) {
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "[SignPath] Credentials detected; Authenticode code signing is enabled for this release."
+          } else {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "[SignPath] SIGNPATH_API_TOKEN / SIGNPATH_ORGANIZATION_ID not configured; publishing unsigned artifacts."
+          }
+
+      - name: Download Unsigned Release Artifacts (Fallback When SignPath Is Not Configured)
+        if: steps.signpath-config.outputs.enabled != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: MiniFanControl-Release-Artifacts
           path: dist
+
+      - name: Sign Core Binaries via SignPath
+        if: steps.signpath-config.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'MiniFanControl' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BINARIES_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ needs.standalone-build-and-test.outputs.unsigned-binaries-artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-binaries
+
+      - name: Stage Signed Core Binaries
+        if: steps.signpath-config.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zips = Get-ChildItem -Path "signed-binaries" -Filter "*.zip" -File -Recurse
+          foreach ($z in $zips) {
+            Expand-Archive -Path $z.FullName -DestinationPath "signed-binaries\unpacked" -Force
+          }
+          foreach ($exeName in @("MiniFanControl.exe", "minifan-helper.exe")) {
+            $found = Get-ChildItem -Path "signed-binaries" -Filter $exeName -File -Recurse | Select-Object -First 1
+            if (-not $found) { throw "Signed $exeName not found in signed-binaries output." }
+            Copy-Item -Path $found.FullName -Destination $exeName -Force
+            $sig = Get-AuthenticodeSignature -FilePath $exeName
+            if ($sig.Status -ne "Valid") {
+              throw "Authenticode signature verification failed for $exeName (Status: $($sig.Status), Message: $($sig.StatusMessage))."
+            }
+            Write-Host "[OK] Verified valid Authenticode signature on $exeName ($($sig.SignerCertificate.Subject))"
+          }
+
+      - name: Install Inno Setup (for Signed Release Packaging)
+        if: steps.signpath-config.outputs.enabled == 'true'
+        shell: cmd
+        run: |
+          choco install innosetup --no-progress
+
+      - name: Package Portable ZIP & Installer Using Signed Core Binaries
+        if: steps.signpath-config.outputs.enabled == 'true'
+        shell: cmd
+        run: |
+          set CI=true
+          call package-release.bat --skip-build
+
+      - name: Upload Unsigned Installer (Containing Signed Core Binaries) for SignPath
+        if: steps.signpath-config.outputs.enabled == 'true'
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MiniFanControl-Unsigned-Installer
+          path: dist/*-Setup-*.exe
+
+      - name: Sign Windows Installer via SignPath
+        if: steps.signpath-config.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'MiniFanControl' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Finalize Signed Installer & Regenerate SHA256SUMS.txt
+        if: steps.signpath-config.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zips = Get-ChildItem -Path "signed-installer" -Filter "*.zip" -File -Recurse
+          foreach ($z in $zips) {
+            Expand-Archive -Path $z.FullName -DestinationPath "signed-installer\unpacked" -Force
+          }
+          $signedSetup = Get-ChildItem -Path "signed-installer" -Filter "MiniFanControl-Setup-*.exe" -File -Recurse | Select-Object -First 1
+          if (-not $signedSetup) { throw "Signed installer EXE not found in signed-installer output." }
+          $targetSetup = Join-Path "dist" $signedSetup.Name
+          Copy-Item -Path $signedSetup.FullName -Destination $targetSetup -Force
+          $sig = Get-AuthenticodeSignature -FilePath $targetSetup
+          if ($sig.Status -ne "Valid") {
+            throw "Authenticode signature verification failed for $targetSetup (Status: $($sig.Status), Message: $($sig.StatusMessage))."
+          }
+          Write-Host "[OK] Verified valid Authenticode signature on $targetSetup ($($sig.SignerCertificate.Subject))"
+          Get-ChildItem -Path "dist" -File |
+            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
+            ForEach-Object { (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower() + "  " + $_.Name } |
+            Set-Content -Path "dist\SHA256SUMS.txt" -Encoding Ascii
+          Get-Content "dist\SHA256SUMS.txt"
 
       - name: Generate Verifiable Build Provenance Attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

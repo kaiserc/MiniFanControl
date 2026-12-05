@@ -2,7 +2,7 @@
 ; Native EC Fan Control & Thermal Monitor for AMD Ryzen Mini PCs
 
 #define MyAppName "MiniFanControl"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
 #define MyAppPublisher "Christian Kaiser"
 #define MyAppExeName "MiniFanControl.exe"
 #define MyAppHelperExe "minifan-helper.exe"
@@ -13,6 +13,15 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/kaiserc/MiniFanControl
+AppSupportURL=https://github.com/kaiserc/MiniFanControl/issues
+AppUpdatesURL=https://github.com/kaiserc/MiniFanControl/releases
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoDescription={#MyAppName} Setup
+VersionInfoCopyright=Copyright (c) Christian Kaiser
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
@@ -30,6 +39,13 @@ PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 UninstallDisplayIcon={app}\{#MyAppExeName}
+#ifdef SIGN_TOOL
+SignTool={#SIGN_TOOL}
+SignedUninstaller=yes
+#ifdef SIGNED_UNINSTALLER_DIR
+SignedUninstallerDir={#SIGNED_UNINSTALLER_DIR}
+#endif
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

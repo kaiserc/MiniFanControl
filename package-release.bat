@@ -12,12 +12,27 @@ if "%VERSION%"=="" set "VERSION=1.3.1"
 echo Target Release Version: v%VERSION%
 echo.
 
-echo [1/5] Building binaries and running automated self-tests...
-call "%~dp0build-windows.bat"
-if errorlevel 1 (
-    echo [ERROR] Build or test verification failed. Aborting release package.
-    if "%CI%"=="" pause
-    exit /b 1
+set "SKIP_BUILD=0"
+if /i "%~1"=="--skip-build" set "SKIP_BUILD=1"
+
+if "%SKIP_BUILD%"=="1" (
+    echo [1/5] Skipping rebuild [--skip-build] - using pre-built/signed binaries...
+    if not exist "%~dp0MiniFanControl.exe" (
+        echo [ERROR] MiniFanControl.exe not found. Aborting release package.
+        exit /b 1
+    )
+    if not exist "%~dp0minifan-helper.exe" (
+        echo [ERROR] minifan-helper.exe not found. Aborting release package.
+        exit /b 1
+    )
+) else (
+    echo [1/5] Building binaries and running automated self-tests...
+    call "%~dp0build-windows.bat"
+    if errorlevel 1 (
+        echo [ERROR] Build or test verification failed. Aborting release package.
+        if "%CI%"=="" pause
+        exit /b 1
+    )
 )
 
 set "DIST_DIR=%~dp0dist"
@@ -71,7 +86,7 @@ if "%ISCC%"=="" (
 ) else (
     echo [INFO] Found Inno Setup: "%ISCC%"
     echo [INFO] Compiling Windows installer...
-    "%ISCC%" /Q "%~dp0installer.iss"
+    "%ISCC%" /Q %ISCC_EXTRA_ARGS% "%~dp0installer.iss"
     if errorlevel 1 (
         echo [WARNING] Inno Setup compilation failed.
     ) else (

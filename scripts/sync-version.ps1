@@ -2,7 +2,7 @@
 .SYNOPSIS
     Single-source version synchronizer for MiniFanControl.
     Reads the canonical version from VERSION and updates app.manifest,
-    installer.iss, MiniFanControl.csproj, and Ui/MainForm.cs (APP_VERSION).
+    installer.iss, MiniFanControl.csproj, Properties/AssemblyInfo.cs, and Ui/MainForm.cs (APP_VERSION).
 .PARAMETER Check
     Verify all files match VERSION without modifying anything (exits non-zero on drift).
 #>
@@ -50,6 +50,24 @@ $targets = @(
         Pattern     = '<FileVersion>\d+\.\d+\.\d+\.0</FileVersion>'
         Replacement = ('<FileVersion>{0}.0</FileVersion>' -f $ver)
         Label       = "MiniFanControl.csproj (FileVersion)"
+    },
+    @{
+        Path        = Join-Path $root "Properties\AssemblyInfo.cs"
+        Pattern     = '(\[assembly:\s*AssemblyVersion\(")\d+\.\d+\.\d+\.0("\)\])'
+        Replacement = ('${{1}}{0}.0${{2}}' -f $ver)
+        Label       = "Properties/AssemblyInfo.cs (AssemblyVersion)"
+    },
+    @{
+        Path        = Join-Path $root "Properties\AssemblyInfo.cs"
+        Pattern     = '(\[assembly:\s*AssemblyFileVersion\(")\d+\.\d+\.\d+\.0("\)\])'
+        Replacement = ('${{1}}{0}.0${{2}}' -f $ver)
+        Label       = "Properties/AssemblyInfo.cs (AssemblyFileVersion)"
+    },
+    @{
+        Path        = Join-Path $root "Properties\AssemblyInfo.cs"
+        Pattern     = '(\[assembly:\s*AssemblyInformationalVersion\(")\d+\.\d+\.\d+("\)\])'
+        Replacement = ('${{1}}{0}${{2}}' -f $ver)
+        Label       = "Properties/AssemblyInfo.cs (AssemblyInformationalVersion)"
     },
     @{
         Path        = Join-Path $root "Ui\MainForm.cs"

@@ -1,3 +1,22 @@
+# Release Notes: MiniFanControl v1.5.0 (HVCI DDR5 SPD5118 Telemetry, Hybrid CPU Cores/Threads OSD, S0ix Hardening, K12 BIOS 2.07 & 137/137 Suite)
+
+**MiniFanControl v1.5.0** brings **HVCI-safe dual-DIMM DDR5 SPD5118 thermal telemetry & live `ΔT` spreads**, compact multi-column **CPU Cores & CPU Threads OSD grids with automatic hybrid Zen5/Zen5c & Intel P/E badges**, a merged **`Pwr / Fan` Power Mode OSD row**, deep **Windows 11 Modern Standby (S0ix) fan protection & duty-drift self-correction**, **GMKtec NucBox K12 BIOS 2.07 / EC v2.02** support, **ADREAMER AriesBox 10 IT5570E** scanner hardening, **SignPath Foundation CI code-signing readiness** with full PE `VersionInfo` metadata, and **137/137 passing automated safety tests**.
+
+## 🔥 Deep Silicon Telemetry & Hybrid In-Game OSD Grids
+- **Direct HVCI-Safe DDR5 SPD5118 Dual-DIMM Thermal Sensing (`SmbusPIIX4.bin`)**: Bundles the official signed, SHA256-pinned `SmbusPIIX4.bin` module with fail-closed read-only SMBus access restricted strictly to JEDEC SPD5118 hub addresses (`0x50..0x57`) and volatile mode registers (`0x00..0x7F`). Fixes JEDEC JESD300-5 11-bit signed `0.25 °C/LSB` decoding, auto-discovers all active DIMM slots (`0x50+0x51`, `0x50+0x54`, etc.), and synchronizes via `Global\Access_SMBUS.HTP.Method` for flicker-free HWiNFO64 coexistence and exact live `ΔT` spreads (Test #133).
+- **Compact Multi-Column CPU Cores & CPU Threads OSD Grids with Hybrid Badges**: Native `GetLogicalProcessorInformationEx` + `NtQuerySystemInformation(8)` per-core/per-thread load telemetry (zero WMI/PDH overhead) paired with optional HVCI-safe PawnIO `AMDFamily17.bin` read-only `APERF/MPERF` active boost clocks. Automatically detects Windows `EfficiencyClass` hybrid topologies (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, Intel `P`/`E`) to render color-coded header legends, `p`/`c`/`e` suffixes, edge pips, sparklines, and Min/Max/Avg stats across both Vertical and Horizontal OSD layouts (Tests #134, #136).
+- **OSD Power Mode & Combined `Pwr / Fan` Row**: New independent **Power Mode (Win/BIOS)** OSD toggle (`OsdShowPowerMode`, default on) that merges cleanly with Fan Mode as `Pwr / Fan` (e.g., `Bal / AutoTune`) without adding vertical clutter (Test #135).
+
+## 🛡️ Modern Standby (S0ix) Hardening, Hardware Profiles & UI Polish
+- **Modern Standby (S0ix) Screen-Sleep & Dark-Wake Protection**: Registers `GUID_CONSOLE_DISPLAY_STATE` and `PowerRegisterSuspendResumeNotification` lifecycle hooks, enforces polarity-synced `ApplySafeSuperIoFallback()` across transient `0xFF` reads, guards against stale queued `OnPowerResume` callbacks, prevents `WatchdogSupervisor` sleep-gap false trips, and auto-corrects Super I/O `0x6B`/`0x73` duty drift if motherboard BIOS/EC overwrites fan duty during dark wakes (Tests #130, #132).
+- **GMKtec NucBox K12 BIOS 2.07 / EC v2.02 & ADREAMER AriesBox 10 IT5570E Hardening**: Adds verified K12 BIOS 2.07 / EC v2.02 DMI matching & Smart Fan Table (`0xA0..0xAB`) support, hardens `adreamer-ariesbox10` fail-closed read-only safety with `0x00FF`/`0xFFxx` ACPI EC tachometer timeout filtering, and adds the read-only `minifan-helper.exe it5570-scan` I2EC scanner (Tests #129, #131, #137).
+- **Clearer Thermal Throttling UI Copy**: Replaces alarmist "Emergency" thermal labels in the UI with accurate **Thermal Throttling** wording.
+
+## 🔐 Supply-Chain Hygiene & SignPath Code-Signing Readiness
+- **Full PE `VersionInfo` Metadata & SignPath Foundation CI Pipeline**: Adds `Properties/AssemblyInfo.cs` and Inno Setup `VersionInfo*` metadata across `MiniFanControl.exe`, `minifan-helper.exe`, and `MiniFanControl-Setup-v1.5.0.exe`, wires SignPath Foundation Authenticode signing + `Get-AuthenticodeSignature` verification into `.github/workflows/ci.yml`, publishes our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy), and isolates simulated `GetStatus` from host sensors across **137/137 passing tests**.
+
+---
+
 # Release Notes: MiniFanControl v1.4.0 (Win11 UI Modernization, True BIOS `Reset Auto`, OSD Studio Sync, Modular Architecture & 128/128 Suite)
 
 **MiniFanControl v1.4.0** delivers a major Windows 11 UI & OSD Studio overhaul, faithful **True BIOS Fan Curve Restoration** on `Reset Auto`, an opt-in **Privacy-First GitHub Update Checker**, a cleaner **6-module architecture**, a critical WinForms menu crash fix, and an expanded **128/128 automated safety & regression test suite**.

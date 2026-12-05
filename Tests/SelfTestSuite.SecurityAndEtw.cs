@@ -59,7 +59,27 @@ namespace MiniFanControl
                             UseShellExecute = false
                         };
 
-                        using (Process helperProc = Process.Start(psi))
+                        Process helperProc = null;
+                        try
+                        {
+                            helperProc = Process.Start(psi);
+                        }
+                        catch (System.ComponentModel.Win32Exception wex)
+                        {
+                            string managedDllFallback = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MiniFanControl.dll");
+                            if (wex.NativeErrorCode == 740 && File.Exists(managedDllFallback))
+                            {
+                                psi.FileName = "dotnet";
+                                psi.Arguments = string.Format("\"{0}\" watchdog --pid {1} --timeout 1500 --demo", managedDllFallback, testParentPid);
+                                helperProc = Process.Start(psi);
+                            }
+                            else
+                            {
+                                throw;
+                            }
+                        }
+
+                        using (helperProc)
                         {
                             if (helperProc != null)
                             {

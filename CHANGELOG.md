@@ -6,6 +6,8 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
 ### 🔥 HVCI-Safe DDR5 SPD5118 Telemetry, Per-Core/Thread Hybrid OSD Grids & Power Mode Row
 - **Direct HVCI-Safe DDR5 SPD5118 Dual-DIMM Thermal Sensing (`PawnIO/modules/SmbusPIIX4.bin`, `Hardware/PawnIoDriver.cs`, `Hardware/Ddr5SpdSensor.cs`, `Hardware/HardwareBackend.cs`)**:
   - Bundled the official signed, SHA256-pinned `SmbusPIIX4.bin` module (`namazso/PawnIO.Modules` v0.2.12) with fail-closed read-only SMBus helpers restricted strictly to JEDEC SPD5118 hub addresses (`0x50..0x57`) and volatile mode registers (`0x00..0x7F`).
@@ -17,11 +19,20 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 - **OSD Power Mode & Combined `Pwr / Fan` Row (`Core/OsdOverlayConfig.cs`, `Telemetry/CapFrameXOverlayForm*.cs`, `Ui/OsdStudioControl.cs`, `Ui/MainForm*.cs`)**:
   - Added an independent **Power Mode (Win/BIOS)** OSD toggle (`OsdShowPowerMode`, default on) that merges seamlessly with Fan Mode as `Pwr / Fan` → `{PowerMode} / {FanMode}` (e.g., `Bal / AutoTune`) without adding an extra row, or renders solo as `Power Mode` when Fan Mode is disabled (Test #135).
 
-### 🛡️ Modern Standby (S0ix) Hardening & ADREAMER AriesBox 10 IT5570E Support
+### 🛡️ Modern Standby (S0ix) Hardening, K12 BIOS 2.07 & ADREAMER AriesBox 10 IT5570E Support
 - **Modern Standby (S0ix) Screen-Sleep Protection, Dark-Wake Epoch Guard & BIOS Duty-Drift Self-Correction (`Ui/MainForm.cs`, `Core/FanControllerService.cs`, `Hardware/HardwareBackend.SuperIo.cs`, `Safety/WatchdogSupervisor.cs`)**:
   - Added `GUID_CONSOLE_DISPLAY_STATE` + `PowerRegisterSuspendResumeNotification` S0ix lifecycle hooks, polarity-synced `ApplySafeSuperIoFallback()` with sticky polarity across transient `0xFF` reads, dark-wake epoch guarding against stale queued `OnPowerResume` callbacks, `WatchdogSupervisor` S0ix sleep-gap protection, and automatic Super I/O duty-drift self-correction if motherboard BIOS/EC overwrites `0x6B`/`0x73` during dark wakes (Tests #130, #132).
+- **GMKtec NucBox K12 BIOS 2.07 / EC v2.02 & Simulated Sensor Isolation (`Core/DeviceProfile.cs`, `Hardware/HardwareBackend.cs`, `HARDWARE_VALIDATION.md`)**:
+  - Added verified K12 BIOS 2.07 / EC v2.02 DMI match and Smart Fan Table (`0xA0..0xAB`) support, isolated simulated `GetStatus()` from live host sensors for deterministic CI tests, and ordered probe report headers cleanly (Test #137).
 - **ADREAMER AriesBox 10 Fail-Closed Guard & IT5570E I2EC Scanner (`Core/DeviceProfile.cs`, `Hardware/It5570I2ecScanner.cs`, `Core/CliCommandRunner.cs`, `Hardware/EcDifferentialScanner.cs`, `Ui/EcDifferentialScannerForm.cs`, `Hardware/HardwareBackend.PortsAndEc.cs`)**:
   - Hardened `adreamer-ariesbox10` as fail-closed read-only until I2EC fan registers are verified, filtered single-byte `0x00FF` / `0xFFxx` ACPI EC tachometer timeout glitches, improved Tier 2 EC differential scanner diagnostics, and added read-only `minifan-helper.exe it5570-scan` (`0x4E/0x4F` I2EC PWM/tach/XDATA scanner) (Tests #129, #131).
+- **UI Thermal Copy Refinement (`Ui/MainForm.cs`, `Ui/MainForm.Layout.cs`)**:
+  - Replaced alarmist "Emergency" thermal labels with clearer **Thermal Throttling** wording.
+
+### 🔐 SignPath Code-Signing Readiness & PE Metadata
+- **Full PE `VersionInfo` Metadata & SignPath CI Pipeline (`Properties/AssemblyInfo.cs`, `MiniFanControl.csproj`, `installer.iss`, `package-release.bat`, `scripts/sync-version.ps1`, `.github/workflows/ci.yml`, `SECURITY.md`)**:
+  - Embedded complete PE `VersionInfo` metadata (`ProductName`, `CompanyName`, `FileDescription`, `LegalCopyright`, `FileVersion`) into `MiniFanControl.exe`, `minifan-helper.exe`, and `MiniFanControl-Setup-v1.5.0.exe`.
+  - Wired automated SignPath Foundation Authenticode signing + signature verification into `.github/workflows/ci.yml`, added `--skip-build` to `package-release.bat`, added optional `SignTool`/`SignedUninstaller` support to `installer.iss`, and published the Code Signing & Privacy Policy in `SECURITY.md`.
 
 ## [1.4.0] - 2026-11-28
 

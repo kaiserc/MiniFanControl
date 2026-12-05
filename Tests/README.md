@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (136/136 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (137/137 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -166,3 +166,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 134. **Per-Core & Per-Thread CPU Telemetry, PawnIO `APERF/MPERF` Allowlist & Multi-Column OSD Grids**: Verifies native `GetLogicalProcessorInformationEx` + `NtQuerySystemInformation(8)` topology/load sampling, `APERF/MPERF` boost clock math, strict read-only `AMDFamily17` MSR allowlisting, 12C/24T session stats/sparklines, config round-trip, and Vertical/Horizontal multi-column OSD rendering.
 135. **OSD Power Mode Config Persistence & Combined `Pwr / Fan` Row Formatting**: Verifies `OsdShowPowerMode` config persistence, combined `Pwr / Fan` (`Perf / AutoTune`, dual-fan split `Bal / AutoTune·Sil`), solo `Power Mode` (`Performance`), solo `Mode`, hide state, and render signature invalidation.
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
+137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
