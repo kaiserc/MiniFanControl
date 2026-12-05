@@ -8,7 +8,7 @@ Welcome to the comprehensive user guide and hardware tuning reference for **Mini
 
 1. [Introduction & Architectural Overview](#1-introduction--architectural-overview)
 2. [Installation & First-Time Setup](#2-installation--first-time-setup)
-   - [Driver Setup (`inpoutx64.dll`)](#driver-setup-inpoutx64dll)
+   - [Driver Setup (PawnIO HVCI-Safe & Optional Fallbacks)](#driver-engines-pawnio-recommended-optional-fallbacks--safe-read-only)
    - [Windows 11 Core Isolation / Memory Integrity](#windows-11-core-isolation--memory-integrity)
    - [Portable & Zero-Dependency Design](#portable--zero-dependency-design)
 3. [Interface Walkthrough](#3-interface-walkthrough)
@@ -64,8 +64,8 @@ AMD Ryzen Mini PCs—such as the **GMKtec NucBox K12**, **K8 Plus**, **K11**, **
 |  - APU Silicon Power (W)      |                            |
 |  - Clock, Voltage, Activity   |                            v
 +-------------------------------+                  +--------------------+
-                                                   |   inpoutx64.sys    |
-                                                   |   (Kernel Driver)  |
+                                                   |    PawnIO.sys      |
+                                                   | (EV-Signed / HVCI) |
                                                    +--------------------+
                                                              |
                                                              v
@@ -83,7 +83,7 @@ AMD Ryzen Mini PCs—such as the **GMKtec NucBox K12**, **K8 Plus**, **K11**, **
 
 ## 2. Installation & First-Time Setup
 
-### Driver Engines: InpOut64 (Bundled) & Safe Read-Only Fallback
+### Driver Engines: PawnIO (Recommended), Optional Fallbacks & Safe Read-Only
 
 MiniFanControl features an enterprise-grade multi-driver abstraction in `Hardware/NativeInpOut.cs`, prioritizing secure, verified hardware access:
 
@@ -92,12 +92,11 @@ MiniFanControl features an enterprise-grade multi-driver abstraction in `Hardwar
 2. MiniFanControl **already bundles** the official signed PawnIO modules (`PawnIO\modules\LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`) — no manual `.bin` downloads needed.
 3. Click **Re-check Driver** in the guided setup dialog (or **Tools & Drivers ▾ → Kernel Driver & HVCI Security Status...**) to activate PawnIO immediately without restarting, while keeping Windows 11 Memory Integrity (HVCI) enabled.
 
-#### Fallback Engine: Bundled InpOut64 (`inpoutx64.dll`)
+#### Optional Legacy Fallback: Manual `inpoutx64.dll` Drop-In (Non-HVCI Only)
 
-1. If PawnIO is not installed, MiniFanControl automatically falls back to Phillip Gibbons' verified InpOut64 driver (Highresolution Enterprises v1.5.0.0), SHA256 pinned: `5F27ED4D5CD58A1EE23DEEB802E09E73F3A1D884CE2135F6E827F67B171269E7`.
-2. Ensure `inpoutx64.dll` resides in the same directory as `MiniFanControl.exe`.
-3. **First-time launch for fan curve writing**: Right-click `MiniFanControl.exe` and select **Run as Administrator** (or install via the scheduled task option).
-   - This allows `inpoutx64.dll` to initialize its kernel driver handle (`inpoutx64.sys`) on systems where Windows does not block legacy drivers.
+1. `inpoutx64.dll` is **not bundled** in official releases (keeping downloads 100% Defender-clean). If you are on a non-HVCI system without PawnIO, you may manually place Phillip Gibbons' verified InpOut64 DLL (Highresolution Enterprises v1.5.0.0, SHA256 pinned: `5F27ED4D5CD58A1EE23DEEB802E09E73F3A1D884CE2135F6E827F67B171269E7`) in the same directory as `MiniFanControl.exe`.
+2. **First-time launch for fan curve writing**: Right-click `MiniFanControl.exe` and select **Run as Administrator** (or install via the scheduled task / Background Service option).
+   - This allows the driver handle to initialize on systems where Windows does not block legacy drivers.
 
 #### Safe Read-Only Telemetry Mode (No Driver / HVCI Blocked Default)
 If Windows 11 Memory Integrity (HVCI) blocks `inpoutx64` and PawnIO is not installed yet (or if MiniFanControl is run non-elevated):

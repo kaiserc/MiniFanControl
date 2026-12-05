@@ -83,7 +83,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ## 🧪 Automated Testing Requirements
 
-Before opening a pull request, verify that all **128 automated regression and safety tests** pass cleanly:
+Before opening a pull request, verify that all **137 automated regression and safety tests** pass cleanly:
 
 ```powershell
 .\minifan-helper.exe test
@@ -95,7 +95,7 @@ If you add new hardware features or curve math, please add corresponding unit te
 Update only the root `VERSION` file and run the sync script before tagging:
 
 ```powershell
-.\scripts\sync-version.ps1        # Sync VERSION -> app.manifest, installer.iss, csproj, MainForm.cs
+.\scripts\sync-version.ps1        # Sync VERSION -> app.manifest, installer.iss, csproj, AssemblyInfo.cs, MainForm.cs
 .\scripts\sync-version.ps1 -Check # Verify zero version drift
 ```
 

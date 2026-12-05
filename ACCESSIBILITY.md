@@ -8,14 +8,14 @@
 
 - **Operating System:** Windows 10 and Windows 11 (x64)
 - **UI Framework:** Windows Forms (.NET Framework 4.8 and .NET 10.0-windows)
-- **Visual Themes:** Built-in **Dark**, **Light**, and **AMD Radeon** high-contrast themes
+- **Visual Themes:** 6 built-in themes (**System Auto**, **Dark**, **Light**, **AMD Radeon**, **MSI Afterburner**, and **Xmas Edition**) to support readability across lighting conditions and contrast preferences
 
 ---
 
 ## Accessibility Features
 
 - **Contrast & Theming:** Multiple high-contrast UI themes (`ThemePreference.cs`) to support readability in different lighting conditions and color preferences.
-- **Accessible Controls & Labels:** Standard Windows Forms controls with descriptive labels, tooltips, and localization support (`Localization.cs`).
+- **Accessible Controls & Labels:** Standard Windows Forms controls and custom controls (`ModernSlider`, `FanCurveCanvas`, `LiveTelemetryCanvas`) with descriptive labels, tooltips, keyboard `TabStop` / UIA role metadata, and localization support (`Localization.cs`).
 - **CLI & Headless Support:** Core diagnostics, self-tests, profile exports, and fan/hardware queries can be run from the command line via `minifan-helper.exe` without requiring the graphical interface.
 
 ---
