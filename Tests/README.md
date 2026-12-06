@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (137/137 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (154/154 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 136 automated self-tests (standalone Windows build)
+# Run all 154 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -16,6 +16,9 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 # Run the 6-profile hardware validation matrix
 .\minifan-helper.exe hw-matrix
 
+# Run the demo-mode GDI/USER handle, thread & managed heap soak gate
+.\minifan-helper.exe soak --seconds 10
+
 # Validate community language files and external hardware profiles
 .\minifan-helper.exe validate-lang
 .\minifan-helper.exe validate-profiles
@@ -23,7 +26,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 136-Test Catalog
+## Full 154-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -167,3 +170,22 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 135. **OSD Power Mode Config Persistence & Combined `Pwr / Fan` Row Formatting**: Verifies `OsdShowPowerMode` config persistence, combined `Pwr / Fan` (`Perf / AutoTune`, dual-fan split `Bal / AutoTune·Sil`), solo `Power Mode` (`Performance`), solo `Mode`, hide state, and render signature invalidation.
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
+
+### Safety Hardening, Parser Fuzzing, Soak Gate & Per-Game OSD (`#138–#154`)
+138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
+139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
+140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
+141. **Immutable `Profile.IsReadOnly` & Per-Call `HardwareWriteAuthority` Enforcement**: Verifies runtime failsafe latching blocks normal writes without mutating `Profile.IsReadOnly`, permits `SafetyFailsafe` tripwire/auto writes on verified hardware, and blocks all authorities on `unknown-safe`.
+142. **Shutdown Write-Inhibit Blocks In-Flight Worker Writes While Permitting Final BIOS Auto Restore**: Verifies `BeginShutdownWriteInhibit()` blocks normal `SetFan`/curve writes immediately while `RestoreSafeAutoOnExit` (`ShutdownRestore`) verifies BIOS Auto cleanly.
+143. **Runtime Fan Stall Detection & Disconnected-Tachometer Distinction**: Verifies active fans dropping to `0 RPM` for 5 consecutive samples above calibrated floor escalate to `100%` + safety alert while headers that never reported non-zero RPM never false-alarm.
+144. **Centralized `SafetyPolicy` Constants & `DeviceProfile` Capability Flags**: Verifies `SafetyPolicy` alignment with backend/controller constants and `UsesSuperIoControl`, `IsInherentlyReadOnly`, and `AllowsActiveWriteControl` across all built-in profiles.
+145. **Pure `AppSettings.Load` (Zero Side Effects), `.bak` Corruption Fallback & `CustomProfileJson`**: Verifies pure loading does not mutate global singletons, NUL-corrupt primary `.cfg` transparently recovers from `.cfg.bak`, and `ConfigSchemaVersion=2` + `CustomProfileJson=` round-trip cleanly.
+146. **`SimpleJson` Size Cap, Duplicate-Key Rejection & Parser Fuzz Resilience**: Verifies 64 KB size cap, exact & case-insensitive duplicate-key rejection, hostile escape/control-char/`NaN`/`Infinity` rejection, and `ParsePointList` fuzz clamping.
+147. **Calibrated `FormatRpmText` Stall Floor & Locale-Independent `FanCurveProfile.ShortTag`**: Verifies stall labels follow calibrated `ApuMinSpinPct` (not hardcoded `<= 27`) and profile tags remain stable across localized profile names.
+148. **Acoustic Slew-Rate Limiting (Smooth Ramp, Stall-Floor Jump & Emergency Tripwire Exemption)**: Verifies smooth ramp-up/ramp-down clamping, clean dead-zone skip from Zero-RPM, and instant `100%` bypass on `≥90 °C` tripwire.
+149. **Sys Fan Measured DDR5 SPD5118 Thermal Coupling & Settings Persistence**: Verifies `SysIncludeDdrTemp` couples real measured DDR5 temps (skipping estimated DDR) and persists all Batch 3 settings cleanly.
+150. **Minimized Safety Tray Notification Gating & Per-Category Anti-Spam Cooldown**: Verifies `ShouldEmitTraySafetyAlert` gates on visibility/enable/test flags and enforces per-category cooldowns.
+151. **Headless AI/LLM Process Detection (`ollama.exe`, `lmstudio.exe` & User Rule Priority)**: Verifies `FindMatchingHeadlessProcess` matches headless local-LLM servers and prioritizes explicit user `WorkloadRule` overrides.
+152. **Demo-Mode Resource Soak Gate**: Runs 60 iterations of `SoakTestRunner.RunDemoSoak` exercising telemetry, curves, Digital Foundry graphs, OSD updates, and tray icon rendering, asserting flat GDI/USER handles, threads, and managed heap.
+153. **Per-Game OSD Presets (`WorkloadRule` 4-Field Serialization, Auto-Switch & Baseline Restore)**: Verifies 4-field `process|apu|sys|osdPreset` round-trip, 3-field backward compatibility, automatic OSD preset switch on game launch, and faithful baseline OSD restoration on exit.
+154. **Shipped Community Translation Packs (`lang/*.json` Validation & External Load)**: Verifies all 6 shipped packs (`de`, `fr`, `es`, `zh`, `ja`, `ko`) pass `Loc.ValidateLanguageFiles` with 0 errors and load cleanly via `Loc.LoadCustomJson`.

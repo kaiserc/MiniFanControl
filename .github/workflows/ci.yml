@@ -35,13 +35,41 @@ jobs:
         run: |
           dotnet build MiniFanControl.csproj -c Release -f net48
 
-      - name: Build net10.0-windows Target & Run Dedicated Test Assembly
-        shell: cmd
+      - name: Build net10.0-windows Target & Run Dedicated Test Assembly with Coverage
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           dotnet build MiniFanControl.csproj -c Release -f net10.0-windows
           dotnet build Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
-          Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe
-          Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe hw-matrix
+          dotnet tool install --global dotnet-coverage --version 17.*
+          dotnet-coverage collect --output coverage.cobertura.xml --output-format cobertura -- "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe" hw-matrix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path "coverage.cobertura.xml") {
+            [xml]$cov = Get-Content "coverage.cobertura.xml"
+            $linePct = [math]::Round([double]$cov.coverage.'line-rate' * 100, 2)
+            $branchPct = [math]::Round([double]$cov.coverage.'branch-rate' * 100, 2)
+            $linesCovered = $cov.coverage.'lines-covered'
+            $linesValid = $cov.coverage.'lines-valid'
+            Write-Host "[COVERAGE] .NET 10 Line Coverage: $linePct% ($linesCovered / $linesValid) | Branch Coverage: $branchPct%"
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @"
+### .NET 10 Test & Coverage Summary
+| Metric | Value |
+| :--- | :---: |
+| **Line Coverage** | **$linePct%** ($linesCovered / $linesValid lines) |
+| **Branch Coverage** | **$branchPct%** |
+"@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+
+      - name: Upload .NET 10 Coverage Report
+        if: always() && hashFiles('coverage.cobertura.xml') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MiniFanControl-Net10-Coverage
+          path: coverage.cobertura.xml
 
   standalone-build-and-test:
     name: Standalone .NET 4.8 CSC Build & Automated Self-Tests

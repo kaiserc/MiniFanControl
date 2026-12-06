@@ -2169,6 +2169,102 @@ namespace MiniFanControl
             Check(soakGateOk,
                 "Demo-Mode Resource Soak Gate (Zero GDI/USER Handle, Thread & Managed Heap Leaks)",
                 soakGateDetail);
+
+            // 153. Per-Game OSD Presets (WorkloadRule 4-Field Serialization, Auto-Switch & Baseline Restore)
+            bool perGameOsdOk = false;
+            string perGameOsdDetail = "";
+            try
+            {
+                WorkloadRule r4 = new WorkloadRule("Cyberpunk2077.exe", "Performance", "Performance", "Digital Foundry");
+                string ser4 = r4.Serialize();
+                WorkloadRule p4 = WorkloadRule.Parse(ser4);
+                bool ser4Ok = p4 != null && p4.ProcessPattern == "Cyberpunk2077.exe"
+                    && p4.ApuProfileName == "Performance" && p4.OsdPresetName == "Digital Foundry";
+
+                WorkloadRule r3 = new WorkloadRule("ollama.exe", "AI Workload", "AI Workload");
+                string ser3 = r3.Serialize();
+                bool ser3BackwardCompat = !ser3.EndsWith("|") && ser3.Split('|').Length == 3;
+
+                long fakeClock = 1000;
+                WorkloadProfileSwitcher ws = new WorkloadProfileSwitcher(delegate { return fakeClock; }, 5000);
+                ws.Enabled = true;
+                ws.Rules.Add(r4);
+
+                WorkloadSwitchAction actEnter = ws.Evaluate("Cyberpunk2077.exe", 0, "Balanced", "Balanced", false);
+                bool enterOk = (actEnter == WorkloadSwitchAction.ApplyWorkloadProfile) && (ws.TargetOsdPresetName == "Digital Foundry");
+
+                bool formOsdSwitchOk = false;
+                using (MainForm mf = new MainForm(true, false, true))
+                {
+                    mf.ApplyWorkloadOsdTransition(WorkloadSwitchAction.None, null); // no-op
+                    // Start from Minimal FPS baseline (Horizontal, no FPS graph)
+                    OsdOverlayConfig baselineCheck = new OsdOverlayConfig();
+                    baselineCheck.ApplyPresetMinimalFps();
+                    bool baselineSwitchApplied = mf.ApplyWorkloadOsdTransition(WorkloadSwitchAction.ApplyWorkloadProfile, "Minimal FPS");
+                    // Now switch to Digital Foundry via workload rule and restore baseline on exit
+                    bool dfApplied = mf.ApplyWorkloadOsdTransition(WorkloadSwitchAction.ApplyWorkloadProfile, ws.TargetOsdPresetName);
+                    fakeClock += 6000;
+                    ws.Evaluate(null, 0, "Performance", "Performance", false); // starts cooldown
+                    fakeClock += 6000;
+                    WorkloadSwitchAction actExit = ws.Evaluate(null, 0, "Performance", "Performance", false);
+                    bool restored = (actExit == WorkloadSwitchAction.RestoreBaselineProfile)
+                        && mf.ApplyWorkloadOsdTransition(actExit, ws.TargetOsdPresetName);
+                    formOsdSwitchOk = baselineSwitchApplied && dfApplied && restored;
+                }
+
+                perGameOsdOk = ser4Ok && ser3BackwardCompat && enterOk && formOsdSwitchOk;
+                perGameOsdDetail = string.Format("Ser4={0}, Ser3Compat={1}, EnterOsd={2}, FormSwitchRestore={3}",
+                    ser4Ok, ser3BackwardCompat, enterOk, formOsdSwitchOk);
+            }
+            catch (Exception ex) { perGameOsdDetail = ex.Message; }
+            Check(perGameOsdOk,
+                "Per-Game OSD Presets (WorkloadRule 4-Field Serialization, Auto-Switch & Baseline Restore)",
+                perGameOsdDetail);
+
+            // 154. Shipped Community Translation Packs (lang/*.json Schema Validation & Loading)
+            bool langPacksOk = false;
+            string langPacksDetail = "";
+            try
+            {
+                string langDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "lang");
+                if (!Directory.Exists(langDir))
+                {
+                    string parent = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\..\\lang"));
+                    if (Directory.Exists(parent)) langDir = parent;
+                }
+
+                List<string> langErrors;
+                bool validated = Loc.ValidateLanguageFiles(langDir, out langErrors);
+                string[] expectedPacks = new string[] { "de.json", "fr.json", "es.json", "zh.json", "ja.json", "ko.json" };
+                int foundCount = 0;
+                for (int i = 0; i < expectedPacks.Length; i++)
+                {
+                    if (File.Exists(Path.Combine(langDir, expectedPacks[i]))) foundCount++;
+                }
+
+                bool koLoaded = false;
+                string koPath = Path.Combine(langDir, "ko.json");
+                if (File.Exists(koPath))
+                {
+                    try
+                    {
+                        Loc.LoadCustomJson(File.ReadAllText(koPath, System.Text.Encoding.UTF8));
+                        koLoaded = (Loc.T("Mode_Balanced") == "균형");
+                    }
+                    finally
+                    {
+                        Loc.ClearCustomStrings();
+                    }
+                }
+
+                langPacksOk = validated && (foundCount == expectedPacks.Length) && koLoaded;
+                langPacksDetail = string.Format("Valid={0} (Errs={1}), Packs={2}/{3}, KoLoad={4}",
+                    validated, langErrors != null ? langErrors.Count : -1, foundCount, expectedPacks.Length, koLoaded);
+            }
+            catch (Exception ex) { langPacksDetail = ex.Message; }
+            Check(langPacksOk,
+                "Shipped Community Translation Packs (lang/*.json Validation & External Load)",
+                langPacksDetail);
         }
     }
 }

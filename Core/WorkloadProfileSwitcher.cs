@@ -10,12 +10,14 @@ namespace MiniFanControl
         public string ProcessPattern;
         public string ApuProfileName;
         public string SysProfileName;
+        public string OsdPresetName; // Optional per-game OSD preset ("Minimal FPS", "Compact Gaming", "Digital Foundry", "Full Audit")
 
-        public WorkloadRule(string processPattern, string apuProfileName, string sysProfileName = null)
+        public WorkloadRule(string processPattern, string apuProfileName, string sysProfileName = null, string osdPresetName = null)
         {
             ProcessPattern = (processPattern ?? "").Trim();
             ApuProfileName = string.IsNullOrWhiteSpace(apuProfileName) ? "Performance" : apuProfileName.Trim();
             SysProfileName = string.IsNullOrWhiteSpace(sysProfileName) ? ApuProfileName : sysProfileName.Trim();
+            OsdPresetName = string.IsNullOrWhiteSpace(osdPresetName) ? "" : osdPresetName.Trim();
         }
 
         public bool Matches(string processName)
@@ -44,7 +46,12 @@ namespace MiniFanControl
 
         public string Serialize()
         {
-            return ProcessPattern.Replace("|", "") + "|" + ApuProfileName.Replace("|", "/") + "|" + SysProfileName.Replace("|", "/");
+            string baseRule = ProcessPattern.Replace("|", "") + "|" + ApuProfileName.Replace("|", "/") + "|" + SysProfileName.Replace("|", "/");
+            if (!string.IsNullOrWhiteSpace(OsdPresetName))
+            {
+                return baseRule + "|" + OsdPresetName.Replace("|", "/").Trim();
+            }
+            return baseRule;
         }
 
         public static WorkloadRule Parse(string payload)
@@ -55,8 +62,9 @@ namespace MiniFanControl
             string pat = parts[0].Trim();
             string apu = parts[1].Trim();
             string sys = (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2])) ? parts[2].Trim() : apu;
+            string osd = (parts.Length >= 4 && !string.IsNullOrWhiteSpace(parts[3])) ? parts[3].Trim() : "";
             if (string.IsNullOrEmpty(pat) || string.IsNullOrEmpty(apu)) return null;
-            return new WorkloadRule(pat, apu, sys);
+            return new WorkloadRule(pat, apu, sys, osd);
         }
     }
 
@@ -104,6 +112,7 @@ namespace MiniFanControl
         public string ActiveWorkloadReason { get; private set; }
         public string TargetApuProfileName { get; private set; }
         public string TargetSysProfileName { get; private set; }
+        public string TargetOsdPresetName { get; private set; }
         public string BaselineApuProfileName { get; private set; }
         public string BaselineSysProfileName { get; private set; }
 
@@ -216,6 +225,7 @@ namespace MiniFanControl
                 {
                     IsSwitched = false;
                     ActiveWorkloadReason = "";
+                    TargetOsdPresetName = null;
                     _idleSinceMs = -1;
                     return WorkloadSwitchAction.RestoreBaselineProfile;
                 }
@@ -229,6 +239,7 @@ namespace MiniFanControl
 
             string matchedApu = null;
             string matchedSys = null;
+            string matchedOsd = null;
             string reason = null;
 
             // 1. Explicit user-defined process rules take highest priority
@@ -240,6 +251,7 @@ namespace MiniFanControl
                     {
                         matchedApu = Rules[i].ApuProfileName;
                         matchedSys = Rules[i].SysProfileName;
+                        matchedOsd = string.IsNullOrWhiteSpace(Rules[i].OsdPresetName) ? null : Rules[i].OsdPresetName;
                         reason = Path.GetFileName(activeProcessName.Trim());
                         break;
                     }
@@ -281,14 +293,17 @@ namespace MiniFanControl
                     IsSwitched = true;
                     TargetApuProfileName = matchedApu;
                     TargetSysProfileName = matchedSys;
+                    TargetOsdPresetName = matchedOsd;
                     ActiveWorkloadReason = reason ?? "";
                     return WorkloadSwitchAction.ApplyWorkloadProfile;
                 }
                 if (!string.Equals(TargetApuProfileName, matchedApu, StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(TargetSysProfileName, matchedSys, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(TargetSysProfileName, matchedSys, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(TargetOsdPresetName ?? "", matchedOsd ?? "", StringComparison.OrdinalIgnoreCase))
                 {
                     TargetApuProfileName = matchedApu;
                     TargetSysProfileName = matchedSys;
+                    TargetOsdPresetName = matchedOsd;
                     ActiveWorkloadReason = reason ?? "";
                     return WorkloadSwitchAction.ApplyWorkloadProfile;
                 }
@@ -312,6 +327,7 @@ namespace MiniFanControl
                     ActiveWorkloadReason = "";
                     TargetApuProfileName = null;
                     TargetSysProfileName = null;
+                    TargetOsdPresetName = null;
                     _idleSinceMs = -1;
                     return WorkloadSwitchAction.RestoreBaselineProfile;
                 }

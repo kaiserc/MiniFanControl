@@ -544,6 +544,57 @@ namespace MiniFanControl
             return false;
         }
 
+        public OsdOverlayConfig Clone()
+        {
+            return (OsdOverlayConfig)MemberwiseClone();
+        }
+
+        public void CopyFrom(OsdOverlayConfig source)
+        {
+            if (source == null) return;
+            List<string> lines = new List<string>(64);
+            source.AppendSettings(lines);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                int eq = lines[i].IndexOf('=');
+                if (eq > 0)
+                {
+                    TryParseSetting(lines[i].Substring(0, eq), lines[i].Substring(eq + 1));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Applies one of the 4 built-in OSD presets by name (used by Per-Game Workload Rules).
+        /// Returns true if recognized and applied; false if empty or unknown.
+        /// </summary>
+        public bool ApplyPresetByName(string presetName, bool hasDualFans)
+        {
+            if (string.IsNullOrWhiteSpace(presetName)) return false;
+            string p = presetName.Trim();
+            if (p.Equals("Minimal FPS", StringComparison.OrdinalIgnoreCase) || p.Equals("Minimal", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPresetMinimalFps();
+                return true;
+            }
+            if (p.Equals("Compact Gaming", StringComparison.OrdinalIgnoreCase) || p.Equals("Compact", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPresetCompactGaming(hasDualFans);
+                return true;
+            }
+            if (p.Equals("Digital Foundry", StringComparison.OrdinalIgnoreCase) || p.Equals("DF", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPresetDigitalFoundry();
+                return true;
+            }
+            if (p.Equals("Full Audit", StringComparison.OrdinalIgnoreCase) || p.Equals("Full", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPresetFullAudit(hasDualFans);
+                return true;
+            }
+            return false;
+        }
+
         public void AppendSettings(List<string> lines)
         {
             lines.Add("OverlayVertical=" + (VerticalLayout ? "1" : "0"));

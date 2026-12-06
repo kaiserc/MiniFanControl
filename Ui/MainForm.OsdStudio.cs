@@ -102,6 +102,50 @@ namespace MiniFanControl
             return studio;
         }
 
+        private OsdOverlayConfig _baselineOsdBeforeWorkload = null;
+
+        /// <summary>
+        /// Applies or restores a per-game OSD layout preset when WorkloadProfileSwitcher transitions.
+        /// Preserves the user's exact baseline OSD configuration without overwriting persisted minifancontrol.cfg.
+        /// </summary>
+        internal bool ApplyWorkloadOsdTransition(WorkloadSwitchAction action, string targetOsdPresetName)
+        {
+            if (action == WorkloadSwitchAction.ApplyWorkloadProfile && !string.IsNullOrWhiteSpace(targetOsdPresetName))
+            {
+                if (_baselineOsdBeforeWorkload == null)
+                {
+                    _baselineOsdBeforeWorkload = _osd.Clone();
+                }
+                if (_osd.ApplyPresetByName(targetOsdPresetName, _hasDualFans))
+                {
+                    if (_overlayForm != null)
+                    {
+                        _overlayForm.Stats = _sessionStats;
+                        _osd.ApplyToOverlay(_overlayForm, _themePref, _hasDualFans, _useFahrenheit);
+                        _overlayForm.UpdateDimensions();
+                        _overlayForm.Invalidate();
+                    }
+                    SyncOsdStudioUiFromOverlay(false);
+                    return true;
+                }
+            }
+            else if (action == WorkloadSwitchAction.RestoreBaselineProfile && _baselineOsdBeforeWorkload != null)
+            {
+                _osd.CopyFrom(_baselineOsdBeforeWorkload);
+                _baselineOsdBeforeWorkload = null;
+                if (_overlayForm != null)
+                {
+                    _overlayForm.Stats = _sessionStats;
+                    _osd.ApplyToOverlay(_overlayForm, _themePref, _hasDualFans, _useFahrenheit);
+                    _overlayForm.UpdateDimensions();
+                    _overlayForm.Invalidate();
+                }
+                SyncOsdStudioUiFromOverlay(false);
+                return true;
+            }
+            return false;
+        }
+
         private void SyncOverlayFromStudio()
         {
             if (_overlayForm == null) return;

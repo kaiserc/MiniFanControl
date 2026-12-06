@@ -1638,6 +1638,11 @@ namespace MiniFanControl
                 {
                     _apuProfile = curApu;
                     _sysProfile = curSys;
+                    bool osdChanged = ApplyWorkloadOsdTransition(wsAction, _workloadSwitcher.TargetOsdPresetName);
+                    if (osdChanged && wsAction == WorkloadSwitchAction.ApplyWorkloadProfile && !string.IsNullOrEmpty(wsMsg))
+                    {
+                        wsMsg = wsMsg + " • OSD: " + _workloadSwitcher.TargetOsdPresetName;
+                    }
                     if (!string.IsNullOrEmpty(wsMsg) && _statusBarLabel != null)
                         _statusBarLabel.Text = wsMsg;
                 }
