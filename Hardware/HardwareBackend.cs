@@ -9,6 +9,13 @@ namespace MiniFanControl
 
 {
 
+    public enum HardwareWriteAuthority
+    {
+        Normal = 0,          // Standard curve/manual write: blocked by Profile.IsReadOnly, runtime failsafe latch, or shutdown write-inhibit
+        SafetyFailsafe = 1,  // Emergency >=90°C 100% override or failsafe SetAuto() retry: bypasses runtime latch, never bypasses Profile.IsReadOnly or shutdown inhibit
+        ShutdownRestore = 2  // Final SetAuto()/restore during clean shutdown or crash exit: allowed while shutdown write-inhibit is active, never bypasses Profile.IsReadOnly
+    }
+
     public interface IHardwareBackend : IDisposable
     {
         FanStatus GetStatus();
@@ -25,6 +32,49 @@ namespace MiniFanControl
         public const ulong EC_BASE = 0xFE0B0400UL;
 
         public const uint EC_SIZE = 0x100;
+
+        public const int MIN_VALID_SENSOR_TEMP_C = 5;
+        public const int MAX_VALID_SENSOR_TEMP_C = 115;
+        public const double EC_CACHE_DISPLAY_MAX_AGE_SEC = 5.0;
+
+        private volatile bool _runtimeFailsafeLatched = false;
+        private volatile bool _shutdownWriteInhibited = false;
+
+        public bool IsRuntimeFailsafeLatched { get { return _runtimeFailsafeLatched; } }
+        public bool IsShutdownWriteInhibited { get { return _shutdownWriteInhibited; } }
+
+        public void SetRuntimeFailsafeLatched(bool latched)
+        {
+            _runtimeFailsafeLatched = latched;
+        }
+
+        public void InhibitNormalWritesForShutdown(bool inhibit)
+        {
+            _shutdownWriteInhibited = inhibit;
+        }
+
+        /// <summary>
+        /// Single centralized hardware-write authorization choke point.
+        /// Keeps Profile.IsReadOnly immutable (representing hardware-profile capability only),
+        /// while enforcing runtime failsafe latching and shutdown write-inhibition without TOCTOU races.
+        /// </summary>
+        public bool CanPerformHardwareWrite(HardwareWriteAuthority authority)
+        {
+            if (Profile != null && Profile.IsReadOnly) return false;
+            if (authority != HardwareWriteAuthority.Normal)
+            {
+                if (Profile != null && (!Profile.IsVerified || Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase)))
+                    return false;
+            }
+            if (_shutdownWriteInhibited && authority != HardwareWriteAuthority.ShutdownRestore)
+                return false;
+            if (_runtimeFailsafeLatched && authority == HardwareWriteAuthority.Normal)
+                return false;
+            return true;
+        }
+
+        internal bool SimulateEcMutexContention { get; set; }
+        internal Func<int> TestSiliconTempProvider { get; set; }
 
 
         public enum AutoRestoreMode
@@ -535,6 +585,11 @@ namespace MiniFanControl
 
 
         private FanStatus _lastStatusCache;
+        private bool _hasCachedEcFields = false;
+        private DateTime _lastEcReadUtc = DateTime.MinValue;
+        private byte _cachedF1h, _cachedF1l, _cachedF2h, _cachedF2l, _cachedModeVal = 0xFF, _cachedF1Ctrl, _cachedF2Ctrl;
+        private byte _cachedEcVrmTemp, _cachedEcAmbientTemp, _cachedEcDdrTemp, _cachedEcDcAdc;
+        private int _cachedEcCpuTemp, _cachedEcGpuTemp, _cachedSioFan1, _cachedSioFan2;
 
         public bool AllowEtwAutoStart = true;
 
@@ -552,6 +607,7 @@ namespace MiniFanControl
 
         public FanStatus GetStatus()
         {
+            DateTime sampleUtc = DateTime.UtcNow;
             DeviceProfile p = Profile ?? DeviceProfile.KnownProfiles[0];
             bool ecAvailable = true;
             try
@@ -567,31 +623,48 @@ namespace MiniFanControl
             byte ecVrmTemp = 0, ecAmbientTemp = 0, ecDdrTemp = 0, ecDcAdc = 0;
             int ecCpuTemp = 0, ecGpuTemp = 0;
             int sioFan1 = 0, sioFan2 = 0;
+            bool ecReadSucceeded = false;
 
             if (ecAvailable)
             {
-                using (var lockScope = EcBusMutex.AcquireEc(35))
+                using (var lockScope = SimulateEcMutexContention ? default(EcLockScope) : EcBusMutex.AcquireEc(35))
                 {
                     if (!lockScope.Acquired)
                     {
-                        // Fail-closed on mutex contention: return last cached status rather than corrupting readings
-                        if (_lastStatusCache.CpuTemp > 0)
+                        // Contention on Global\Access_EC (e.g. HWiNFO64 polling):
+                        // Reuse ONLY cached EC/Super I/O registers and FALL THROUGH so SMN/ADL/NVML/NVMe
+                        // silicon temperatures still refresh independently without holding stale CPU temps.
+                        if (_hasCachedEcFields)
                         {
-                            return _lastStatusCache;
+                            f1h = _cachedF1h;
+                            f1l = _cachedF1l;
+                            f2h = _cachedF2h;
+                            f2l = _cachedF2l;
+                            modeVal = _cachedModeVal;
+                            f1Ctrl = _cachedF1Ctrl;
+                            f2Ctrl = _cachedF2Ctrl;
+                            ecVrmTemp = _cachedEcVrmTemp;
+                            ecAmbientTemp = _cachedEcAmbientTemp;
+                            ecDdrTemp = _cachedEcDdrTemp;
+                            ecDcAdc = _cachedEcDcAdc;
+                            sioFan1 = _cachedSioFan1;
+                            sioFan2 = _cachedSioFan2;
+                            // Reuse cached EC temps for display ONLY briefly; HasValidCpuTemp will stay false unless SMN/ADL refreshes fresh silicon temp.
+                            if (_lastEcReadUtc != DateTime.MinValue && (sampleUtc - _lastEcReadUtc).TotalSeconds <= EC_CACHE_DISPLAY_MAX_AGE_SEC)
+                            {
+                                ecCpuTemp = _cachedEcCpuTemp;
+                                ecGpuTemp = _cachedEcGpuTemp;
+                            }
                         }
                     }
                     else
                     {
+                        ecReadSucceeded = true;
                         if (AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                         {
                             sioFan1 = ReadSuperIoFanRpm(1);
                             sioFan2 = ReadSuperIoFanRpm(2);
 
-                            // IT87 hardware monitor temperature channels:
-                            // Channel 1: 0x29
-                            // Channel 2: 0x2A
-                            // Channel 3: 0x2B (HWiNFO64 Temperature 3 - CPU diode on TOPC TS-12C / IT8613, matches Tctl)
-                            // Channel 4: 0x2C (HWiNFO64 Temperature 4 - Motherboard ambient)
                             // IT87 hardware monitor temperature channels:
                             // Channel 1: 0x29
                             // Channel 2: 0x2A
@@ -616,27 +689,27 @@ namespace MiniFanControl
                             int temp6 = (sbyte)t6;
                             int temp7 = (sbyte)t7;
 
-                            // Prioritize connected channel 3 (0x2B) if valid (15..115C), else channel 1 (0x29)
-                            if (temp3 >= 15 && temp3 <= 115) ecCpuTemp = temp3;
-                            else if (temp1 >= 15 && temp1 <= 115) ecCpuTemp = temp1;
-                            else if (temp2 >= 15 && temp2 <= 115) ecCpuTemp = temp2;
+                            // Prioritize connected channel 3 (0x2B) if valid (5..115°C), else channel 1 (0x29)
+                            if (temp3 >= MIN_VALID_SENSOR_TEMP_C && temp3 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp3;
+                            else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp1;
+                            else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp2;
                             else ecCpuTemp = 0;
 
                             // Motherboard / Chassis Ambient thermistor:
                             // Channel 6 (0x2E) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 6 (41..49°C)
-                            if (temp6 >= 15 && temp6 <= 115) ecAmbientTemp = (byte)temp6;
-                            else if (temp7 >= 15 && temp7 <= 115) ecAmbientTemp = (byte)temp7;
-                            else if (temp4 >= 15 && temp4 <= 115) ecAmbientTemp = (byte)temp4;
-                            else if (temp2 >= 15 && temp2 <= 115) ecAmbientTemp = (byte)temp2;
-                            else if (temp1 >= 15 && temp1 <= 115) ecAmbientTemp = (byte)temp1;
-                            else if (temp5 >= 15 && temp5 <= 115) ecAmbientTemp = (byte)Math.Max(25, temp5 - 12);
+                            if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp6;
+                            else if (temp7 >= MIN_VALID_SENSOR_TEMP_C && temp7 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp7;
+                            else if (temp4 >= MIN_VALID_SENSOR_TEMP_C && temp4 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp4;
+                            else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp2;
+                            else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp1;
+                            else if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)Math.Max(25, temp5 - 12);
 
                             // VRM MOSFET thermistor:
                             // Channel 5 (0x2D) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 5 (43..65°C)
-                            if (temp5 >= 15 && temp5 <= 115) ecVrmTemp = (byte)temp5;
-                            else if (temp6 >= 15 && temp6 <= 115) ecVrmTemp = (byte)temp6;
+                            if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp5;
+                            else if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp6;
 
-                            ecGpuTemp = (temp2 >= 15 && temp2 <= 115) ? temp2 : 0;
+                            ecGpuTemp = (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ? temp2 : 0;
 
                             f1h = 0; f1l = 0; f2h = 0; f2l = 0;
                             int winPowerMode = _isSimulatedMode ? -1 : WindowsPowerMode.GetActiveModeCode();
@@ -681,6 +754,24 @@ namespace MiniFanControl
                             if (p.RegDdrTemp > 0) ecDdrTemp = ReadRegInternal(p.RegDdrTemp);
                             if (p.RegDcVoltsAdc > 0) ecDcAdc = ReadRegInternal(p.RegDcVoltsAdc);
                         }
+
+                        _hasCachedEcFields = true;
+                        _lastEcReadUtc = sampleUtc;
+                        _cachedF1h = f1h;
+                        _cachedF1l = f1l;
+                        _cachedF2h = f2h;
+                        _cachedF2l = f2l;
+                        _cachedModeVal = modeVal;
+                        _cachedF1Ctrl = f1Ctrl;
+                        _cachedF2Ctrl = f2Ctrl;
+                        _cachedEcVrmTemp = ecVrmTemp;
+                        _cachedEcAmbientTemp = ecAmbientTemp;
+                        _cachedEcDdrTemp = ecDdrTemp;
+                        _cachedEcDcAdc = ecDcAdc;
+                        _cachedEcCpuTemp = ecCpuTemp;
+                        _cachedEcGpuTemp = ecGpuTemp;
+                        _cachedSioFan1 = sioFan1;
+                        _cachedSioFan2 = sioFan2;
                     }
                 }
             }
@@ -691,10 +782,12 @@ namespace MiniFanControl
             NvmlTelemetry nvml = default(NvmlTelemetry);
 
             bool allowActiveSilicon = CanRunActiveSiliconProbes(Profile, _isSimulatedMode);
-            int preSmnTctl = (!_isSimulatedMode && LeanServiceMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
-                ? ReadAmdCpuTempTctl()
-                : 0;
-            bool skipHeavyGpuDlls = _isSimulatedMode || (LeanServiceMode && (preSmnTctl >= 15 && preSmnTctl <= 115 || (ecCpuTemp >= 15 && ecCpuTemp <= 115)));
+            int preSmnTctl = (TestSiliconTempProvider != null)
+                ? TestSiliconTempProvider()
+                : ((!_isSimulatedMode && LeanServiceMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
+                    ? ReadAmdCpuTempTctl()
+                    : 0);
+            bool skipHeavyGpuDlls = _isSimulatedMode || (LeanServiceMode && ((preSmnTctl >= MIN_VALID_SENSOR_TEMP_C && preSmnTctl <= MAX_VALID_SENSOR_TEMP_C) || (ecReadSucceeded && ecCpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecCpuTemp <= MAX_VALID_SENSOR_TEMP_C)));
 
             if (!skipHeavyGpuDlls)
             {
@@ -729,32 +822,46 @@ namespace MiniFanControl
             // Tier 3: Super I/O CPU Socket Thermistor (Register 0x2B on IT8613 = HWiNFO64 Temperature 3)
             // In read-only desktop mode, prefer WHQL ADL2 first so PCI config space isn't touched unnecessarily.
             int cpuTemp = 0;
-            if (!allowActiveSilicon && adlCpuTemp >= 15 && adlCpuTemp <= 115)
+            bool hasFreshCpuTemp = false;
+            if (!allowActiveSilicon && adlCpuTemp >= MIN_VALID_SENSOR_TEMP_C && adlCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
             {
                 cpuTemp = adlCpuTemp;
+                hasFreshCpuTemp = true;
             }
             else
             {
-                int smnTctl = (preSmnTctl >= 15 && preSmnTctl <= 115)
+                int smnTctl = (preSmnTctl >= MIN_VALID_SENSOR_TEMP_C && preSmnTctl <= MAX_VALID_SENSOR_TEMP_C)
                     ? preSmnTctl
                     : ((!_isSimulatedMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None) ? ReadAmdCpuTempTctl() : 0);
-                if (smnTctl >= 15 && smnTctl <= 115)
+                if (smnTctl >= MIN_VALID_SENSOR_TEMP_C && smnTctl <= MAX_VALID_SENSOR_TEMP_C)
                 {
                     cpuTemp = smnTctl;
+                    hasFreshCpuTemp = true;
                 }
-                else if (adlCpuTemp >= 15 && adlCpuTemp <= 115)
+                else if (adlCpuTemp >= MIN_VALID_SENSOR_TEMP_C && adlCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
                 {
                     cpuTemp = adlCpuTemp;
+                    hasFreshCpuTemp = true;
                 }
-                else if (ecCpuTemp >= 15 && ecCpuTemp <= 115)
+                else if (ecCpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
                 {
                     cpuTemp = ecCpuTemp;
+                    hasFreshCpuTemp = ecReadSucceeded;
                 }
             }
 
-            int gpuTemp = (adlTemp > 0)
-                ? adlTemp
-                : ((ecGpuTemp > 0 && ecGpuTemp <= 115) ? ecGpuTemp : 0);
+            bool hasFreshGpuTemp = false;
+            int gpuTemp = 0;
+            if (adlTemp >= MIN_VALID_SENSOR_TEMP_C && adlTemp <= MAX_VALID_SENSOR_TEMP_C)
+            {
+                gpuTemp = adlTemp;
+                hasFreshGpuTemp = true;
+            }
+            else if (ecGpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecGpuTemp <= MAX_VALID_SENSOR_TEMP_C)
+            {
+                gpuTemp = ecGpuTemp;
+                hasFreshGpuTemp = ecReadSucceeded;
+            }
 
             string modeStr = "Unknown";
             int modeCode = (modeVal <= 2) ? (int)modeVal : -1;
@@ -898,10 +1005,10 @@ namespace MiniFanControl
             else
             {
                 // Super I/O / EC thermistor fallback & stacked SODIMM gradient model
-                int baseDdr = (ecDdrTemp >= 15 && ecDdrTemp <= 95)
+                int baseDdr = (ecDdrTemp >= MIN_VALID_SENSOR_TEMP_C && ecDdrTemp <= 95)
                     ? (int)ecDdrTemp
-                    : ((ecAmbientTemp >= 15 && ecAmbientTemp <= 95)
-                        ? (int)Math.Min(95, Math.Max(25, Math.Round(ecAmbientTemp + 6.0 + (mem.IsAvailable ? mem.LoadPct : 35) * 0.04)))
+                    : ((ecAmbientTemp >= MIN_VALID_SENSOR_TEMP_C && ecAmbientTemp <= 95)
+                        ? (int)Math.Min(95, Math.Max(MIN_VALID_SENSOR_TEMP_C, Math.Round(ecAmbientTemp + 6.0 + (mem.IsAvailable ? mem.LoadPct : 35) * 0.04)))
                         : (cpuTemp > 0 ? (int)Math.Max(25, Math.Min(80, Math.Round(35.0 + (cpuTemp - 35.0) * 0.28))) : 0));
 
                 if (baseDdr > 0)
@@ -983,17 +1090,17 @@ namespace MiniFanControl
                 Fan2Pct = (f2Ctrl != 0xFF) ? (f2Ctrl & 0x7F) : 0,
                 Fan1Manual = (f1Ctrl != 0xFF && (f1Ctrl & 0x80) != 0) ? 1 : 0,
                 Fan2Manual = (f2Ctrl != 0xFF && (f2Ctrl & 0x80) != 0) ? 1 : 0,
-                VrmTemp = (ecVrmTemp >= 20 && ecVrmTemp <= 115) ? (int)ecVrmTemp : (cpuTemp > 0 ? (int)Math.Round(cpuTemp * 0.98) : 0),
-                IsVrmEstimated = !(ecVrmTemp >= 20 && ecVrmTemp <= 115),
-                AmbientTemp = (ecAmbientTemp >= 15 && ecAmbientTemp <= 95)
+                VrmTemp = (ecVrmTemp >= MIN_VALID_SENSOR_TEMP_C && ecVrmTemp <= MAX_VALID_SENSOR_TEMP_C) ? (int)ecVrmTemp : (cpuTemp > 0 ? (int)Math.Round(cpuTemp * 0.98) : 0),
+                IsVrmEstimated = !(ecVrmTemp >= MIN_VALID_SENSOR_TEMP_C && ecVrmTemp <= MAX_VALID_SENSOR_TEMP_C),
+                AmbientTemp = (ecAmbientTemp >= MIN_VALID_SENSOR_TEMP_C && ecAmbientTemp <= 95)
                     ? (int)ecAmbientTemp
                     : (cpuTemp > 0 ? (int)Math.Max(25, Math.Min(65, Math.Round(32.0 + (cpuTemp - 35.0) * 0.22))) : 0),
-                IsAmbientEstimated = !(ecAmbientTemp >= 15 && ecAmbientTemp <= 95),
+                IsAmbientEstimated = !(ecAmbientTemp >= MIN_VALID_SENSOR_TEMP_C && ecAmbientTemp <= 95),
                 DdrStickCount = ddrCount,
                 DdrTemp1 = ddrTemp1,
                 DdrTemp2 = ddrTemp2,
                 DdrTemp = ddrComposite,
-                IsDdrEstimated = !(spd1Ok || spd2Ok || (ecDdrTemp >= 15 && ecDdrTemp <= 95)),
+                IsDdrEstimated = !(spd1Ok || spd2Ok || (ecDdrTemp >= MIN_VALID_SENSOR_TEMP_C && ecDdrTemp <= 95)),
                 IsApuPowerEstimated = (pwrSrc != null && pwrSrc.IndexOf("Estimated", StringComparison.OrdinalIgnoreCase) >= 0),
                 DcInputVolts = (ecDcAdc > 0) ? Math.Round(ecDcAdc * 0.1, 1) : 0.0,
                 IsThermalThrottling = (cpuTemp >= 95),
@@ -1040,7 +1147,12 @@ namespace MiniFanControl
                 RadeonSam = rad.SmartAccessMemory,
                 RadeonFsr = rad.Fsr,
                 RadeonFrtc = rad.Frtc,
-                RadeonFrtcFps = rad.FrtcFps
+                RadeonFrtcFps = rad.FrtcFps,
+                SampledUtc = sampleUtc,
+                HasValidCpuTemp = hasFreshCpuTemp,
+                HasValidGpuTemp = hasFreshGpuTemp,
+                EcReadSucceeded = ecReadSucceeded,
+                LastEcReadUtc = _lastEcReadUtc
             };
 
             _lastStatusCache = st;
@@ -1064,8 +1176,13 @@ namespace MiniFanControl
 
         public bool SetMode(int code)
         {
+            return SetMode(code, HardwareWriteAuthority.Normal);
+        }
+
+        public bool SetMode(int code, HardwareWriteAuthority authority)
+        {
             if (code < 0 || code > 2) return false;
-            if (Profile != null && Profile.IsReadOnly) return false; // Fail-closed: read-only unverified hardware protection
+            if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             if (!IsMutexSafeForLiveWrite()) return false; // Fail-closed: refuse live EC writes on Local\ fallback
             try { EnsureOpen(); } catch { return false; }
             if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
@@ -1089,9 +1206,14 @@ namespace MiniFanControl
 
         public bool SetFan(int fanId, int pct)
         {
+            return SetFan(fanId, pct, HardwareWriteAuthority.Normal);
+        }
+
+        public bool SetFan(int fanId, int pct, HardwareWriteAuthority authority)
+        {
             if (fanId != 1 && fanId != 2) return false;
             if (pct < 0 || pct > 100) return false;
-            if (Profile != null && Profile.IsReadOnly) return false; // Fail-closed: read-only unverified hardware protection
+            if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             if (!IsMutexSafeForLiveWrite()) return false; // Fail-closed: refuse live EC/Super I/O writes on Local\ fallback
             if (fanId == 2 && Profile != null && !Profile.HasDualFans) return true; // Single-fan device: secondary fan write is a no-op success
             try { EnsureOpen(); } catch { return false; }
@@ -1148,8 +1270,8 @@ namespace MiniFanControl
                         }
 
                         // Primary 8-bit extended PWM duty registers (0x63 = Fan 1, sync 0x6B)
-                        bool w63 = WriteSuperIoHwReg(0x63, duty);
-                        bool w6b = WriteSuperIoHwReg(0x6B, duty);
+                        bool w63 = WriteSuperIoHwReg(0x63, duty, authority);
+                        bool w6b = WriteSuperIoHwReg(0x6B, duty, authority);
                         if (!w63 && !w6b) sioOk = false;
                     }
                     else
@@ -1163,7 +1285,7 @@ namespace MiniFanControl
                         }
 
                         // Primary 8-bit extended PWM duty register (0x73 = Fan 3 / Power)
-                        if (!WriteSuperIoHwReg(0x73, duty))
+                        if (!WriteSuperIoHwReg(0x73, duty, authority))
                         {
                             // Some BIOS revisions use 7-bit duty directly in 0x17
                             WritePortByte(addrPort, 0x17);
@@ -1196,12 +1318,17 @@ namespace MiniFanControl
 
         public bool SetAuto()
         {
-            return SetAuto(false);
+            return SetAuto(false, HardwareWriteAuthority.SafetyFailsafe);
         }
 
         public bool SetAuto(bool thermalLoadContext)
         {
-            if (Profile != null && Profile.IsReadOnly) return false; // Fail-closed: read-only unverified hardware protection
+            return SetAuto(thermalLoadContext, HardwareWriteAuthority.SafetyFailsafe);
+        }
+
+        public bool SetAuto(bool thermalLoadContext, HardwareWriteAuthority authority)
+        {
+            if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             try { EnsureOpen(); } catch { return false; }
             // Escalating backoff retry loop (5 attempts: 50ms, 100ms, 170ms, 260ms, 370ms)
             // to ensure supervisor failsafe can acquire mutex even under temporary contention
@@ -1218,7 +1345,7 @@ namespace MiniFanControl
 
                     if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                     {
-                        bool sioOk = ApplySafeSuperIoFallback(thermalLoadContext);
+                        bool sioOk = ApplySafeSuperIoFallback(thermalLoadContext, null, authority);
                         if (sioOk)
                         {
                             LastAutoRestoreMode = AutoRestoreMode.SafeSuperIoThermalFallbackAndEcAuto;
@@ -1227,7 +1354,7 @@ namespace MiniFanControl
                     }
                     else
                     {
-                        bool ecOk = RestoreNativeEcAuto();
+                        bool ecOk = RestoreNativeEcAuto(authority);
                         if (ecOk)
                         {
                             LastAutoRestoreMode = AutoRestoreMode.NativeBiosAuto;

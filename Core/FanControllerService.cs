@@ -38,6 +38,23 @@ namespace MiniFanControl
         private DateTime _lastLatchedAutoRetryUtc = DateTime.MinValue;
         public static readonly TimeSpan LatchedAutoRetryInterval = TimeSpan.FromSeconds(5);
 
+        public const int SENSOR_INVALID_CONSECUTIVE_LIMIT = 5;
+        public const int FAN_STALL_CONSECUTIVE_LIMIT = 5;
+        public static readonly TimeSpan SensorStaleTimeout = TimeSpan.FromSeconds(10);
+
+        private DateTime _lastValidTempUtc = DateTime.MinValue;
+        private int _consecutiveInvalidTempSamples = 0;
+        private bool _sensorLossFailsafeActive = false;
+        private bool _hadActiveHardwareWrites = false;
+        private DateTime _lastDriverReinitAttemptUtc = DateTime.MinValue;
+
+        private bool _apuEverHadRpm = false;
+        private bool _sysEverHadRpm = false;
+        private int _apuStallConsecutiveSamples = 0;
+        private int _sysStallConsecutiveSamples = 0;
+        private bool _apuFanStallDetected = false;
+        private bool _sysFanStallDetected = false;
+
         private FanStatus _lastStatus;
         private DateTime _rampUntil = DateTime.MinValue;
         private int _refreshIntervalMs = 1000;
@@ -49,6 +66,7 @@ namespace MiniFanControl
         private volatile bool _hwThreadRunning;
         private volatile bool _hwWorkerPaused;
         private volatile bool _justResumedFromSuspend;
+        private volatile bool _shutdownWriteInhibited;
         private readonly AutoResetEvent _hwWakeEvent = new AutoResetEvent(false);
 
         public event Action<FanStatus> SampleReceived;
@@ -56,6 +74,7 @@ namespace MiniFanControl
         public event Action DualFanAutoAdapted;
         public event Action<string, int> WriteErrorStateChanged;
         public event Action<int> EscalatedFailsafeTriggered;
+        public event Action<string> SafetyAlertRaised;
         public event Action WorkerIterationCompleted;
 
         public FanControllerService(HardwareBackend hw, DemoBackend demo, FanCurveProfile[] builtInProfiles, bool demoMode)
@@ -122,6 +141,12 @@ namespace MiniFanControl
         public bool ReadOnlyFailsafeLatched { get { lock (_stateLock) return _readOnlyFailsafeLatched; } }
         public bool LatchedAutoRestored { get { lock (_stateLock) return _latchedAutoRestored; } }
         public bool EmergencyThermalActive { get { lock (_stateLock) return _emergencyThermalActive; } }
+        public bool SensorLossFailsafeActive { get { lock (_stateLock) return _sensorLossFailsafeActive; } }
+        public int ConsecutiveInvalidTempSamples { get { lock (_stateLock) return _consecutiveInvalidTempSamples; } }
+        public bool ApuFanStallDetected { get { lock (_stateLock) return _apuFanStallDetected; } }
+        public bool SysFanStallDetected { get { lock (_stateLock) return _sysFanStallDetected; } }
+        public bool IsShutdownWriteInhibited { get { return _shutdownWriteInhibited; } }
+        public bool IsWorkerAlive { get { return _hwThread != null && _hwThread.IsAlive; } }
         public FanStatus LastStatus { get { lock (_stateLock) return _lastStatus; } }
         public bool IsWorkerPaused { get { return _hwWorkerPaused; } }
 
@@ -176,6 +201,15 @@ namespace MiniFanControl
             _hwWakeEvent.Set();
         }
 
+        public void BeginShutdownWriteInhibit()
+        {
+            _shutdownWriteInhibited = true;
+            if (_hw != null)
+            {
+                _hw.InhibitNormalWritesForShutdown(true);
+            }
+        }
+
         public void Stop(int joinTimeoutMs = 500)
         {
             _hwThreadRunning = false;
@@ -183,6 +217,45 @@ namespace MiniFanControl
             if (_hwThread != null && _hwThread.IsAlive)
             {
                 _hwThread.Join(joinTimeoutMs);
+            }
+        }
+
+        /// <summary>
+        /// Emergency crash-handler entry point: immediately blocks normal worker writes,
+        /// latches failsafe read-only, stops the hardware worker thread, and restores BIOS Auto
+        /// (without touching real hardware when running in demo mode).
+        /// </summary>
+        public bool EngageCrashFailsafeAndStop(int stopTimeoutMs = 1500)
+        {
+            BeginShutdownWriteInhibit();
+            bool demo;
+            lock (_stateLock)
+            {
+                _readOnlyFailsafeLatched = true;
+                demo = _demoMode;
+            }
+            if (_hw != null)
+            {
+                _hw.SetRuntimeFailsafeLatched(true);
+            }
+
+            Stop(stopTimeoutMs);
+
+            if (demo)
+            {
+                try { return _demo != null && _demo.SetAuto(); }
+                catch { return false; }
+            }
+            if (IsInherentlyReadOnly || _hw == null) return false;
+
+            try
+            {
+                return _hw.SetAuto(false, HardwareWriteAuthority.ShutdownRestore);
+            }
+            catch (Exception ex)
+            {
+                WatchdogSupervisor.LogWatchdogEvent("EngageCrashFailsafeAndStop SetAuto failed: " + ex.Message);
+                return false;
             }
         }
 
@@ -343,6 +416,16 @@ namespace MiniFanControl
             lock (_stateLock) { _lastLatchedAutoRetryUtc = DateTime.MinValue; }
         }
 
+        internal void ExpireValidTempTimestampForTest(TimeSpan age)
+        {
+            lock (_stateLock) { _lastValidTempUtc = DateTime.UtcNow - age; }
+        }
+
+        internal void MarkActiveHardwareWritesForTest()
+        {
+            lock (_stateLock) { _hadActiveHardwareWrites = true; }
+        }
+
         public static int ClampManualFanDuty(int fanId, int requestedPct, bool allowBelowFloor, out bool wasClamped, out int minFloor)
         {
             minFloor = (fanId == 1) ? FanCurveProfile.ApuMinSpinPct : FanCurveProfile.SysMinSpinPct;
@@ -407,6 +490,7 @@ namespace MiniFanControl
                 {
                     if (fanId == 1) _lastAppliedApuPct = appliedPct;
                     else _lastAppliedSysPct = appliedPct;
+                    if (appliedPct > 0) _hadActiveHardwareWrites = true;
                 }
                 if (fanId == 1 || (_hw == null || _hw.Profile == null || _hw.Profile.HasDualFans))
                 {
@@ -453,9 +537,13 @@ namespace MiniFanControl
                 return false;
             }
 
+            if (_hw != null)
+            {
+                _hw.SetRuntimeFailsafeLatched(false);
+            }
+
             if (_hw != null && _hw.Profile != null && _hw.Profile.IsVerified && !_hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase))
             {
-                _hw.Profile.IsReadOnly = false;
                 try { _hw.ReinitializeHardwareAfterResume(); }
                 catch (Exception ex)
                 {
@@ -464,9 +552,18 @@ namespace MiniFanControl
                 }
             }
 
-            bool ok = demo ? _demo.SetAuto() : _hw.SetAuto();
+            bool ok = demo ? _demo.SetAuto() : _hw.SetAuto(false, HardwareWriteAuthority.SafetyFailsafe);
             if (ok)
             {
+                lock (_stateLock)
+                {
+                    _sensorLossFailsafeActive = false;
+                    _consecutiveInvalidTempSamples = 0;
+                    _apuStallConsecutiveSamples = 0;
+                    _sysStallConsecutiveSamples = 0;
+                    _apuFanStallDetected = false;
+                    _sysFanStallDetected = false;
+                }
                 ClearHardwareWriteError();
             }
             else
@@ -476,10 +573,11 @@ namespace MiniFanControl
             return ok;
         }
 
-        public void RestoreSafeAutoOnExit(bool restoreAutoOnExit)
+        public bool RestoreSafeAutoOnExit(bool restoreAutoOnExit)
         {
-            if (!restoreAutoOnExit) return;
-            if (IsInherentlyReadOnly) return;
+            BeginShutdownWriteInhibit();
+            if (!restoreAutoOnExit) return true;
+            if (IsInherentlyReadOnly) return true;
 
             bool demo;
             bool apuWasSoftwareOrManual;
@@ -488,7 +586,7 @@ namespace MiniFanControl
             lock (_stateLock)
             {
                 demo = _demoMode;
-                if (demo) return;
+                if (demo) return true;
                 apuWasSoftwareOrManual = _apuManualOverride || (_apuProfile != null && !_apuProfile.IsBuiltIn) || _lastAppliedApuPct > 0;
                 sysWasSoftwareOrManual = _sysManualOverride || (_sysProfile != null && !_sysProfile.IsBuiltIn) || _lastAppliedSysPct > 0;
                 hasDual = _hasDualFans;
@@ -496,50 +594,47 @@ namespace MiniFanControl
 
             try
             {
-                bool isSuperIo = (_hw != null && (_hw.SuperIoBaseAddr != 0 || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo2E || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo4E));
+                if (_hw == null) return false;
+                bool isSuperIo = (_hw.SuperIoBaseAddr != 0 || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo2E || _hw.AccessMethod == HardwareBackend.EcAccessMethod.SuperIo4E);
                 if (isSuperIo)
                 {
-                    _hw.SetAuto();
+                    return _hw.SetAuto(false, HardwareWriteAuthority.ShutdownRestore);
                 }
                 else
                 {
                     if (apuWasSoftwareOrManual)
-                        _hw.SetFan(1, 0);
+                        _hw.SetFan(1, 0, HardwareWriteAuthority.ShutdownRestore);
                     if (hasDual && sysWasSoftwareOrManual)
-                        _hw.SetFan(2, 0);
-                    _hw.SetAuto();
+                        _hw.SetFan(2, 0, HardwareWriteAuthority.ShutdownRestore);
+                    return _hw.SetAuto(false, HardwareWriteAuthority.ShutdownRestore);
                 }
             }
             catch (Exception ex)
             {
                 WatchdogSupervisor.LogWatchdogEvent("RestoreSafeAutoOnExit failed: " + ex.Message);
+                return false;
             }
         }
 
-        private bool ExecuteSafetyWriteWhileLatched(bool demo, Func<bool> hwAction, Func<bool> demoAction)
+        private bool ExecuteSafetyWrite(bool demo, Func<bool> hwSafetyAction, Func<bool> demoAction)
         {
             if (demo)
             {
                 return _demo != null && demoAction();
             }
             if (_hw == null || _hw.Profile == null) return false;
-            // Never bypass read-only protection on inherently unverified hardware (unknown-safe)
-            if (!_hw.Profile.IsVerified || _hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase))
+            if (!_hw.CanPerformHardwareWrite(HardwareWriteAuthority.SafetyFailsafe))
                 return false;
-
-            bool prevReadOnly = _hw.Profile.IsReadOnly;
-            try
-            {
-                _hw.Profile.IsReadOnly = false;
-                return hwAction();
-            }
-            finally
-            {
-                _hw.Profile.IsReadOnly = prevReadOnly;
-            }
+            return hwSafetyAction();
         }
 
         public bool EvaluateAndApplyFanProfiles(int apuTemp)
+        {
+            bool hasValid = (apuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C && apuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C);
+            return EvaluateAndApplyFanProfiles(apuTemp, hasValid);
+        }
+
+        public bool EvaluateAndApplyFanProfiles(int apuTemp, bool hasValidTempSample)
         {
             // Never attempt fan/EC register writes or escalate failsafe errors on inherently
             // read-only unverified hardware (e.g. desktop motherboards matched to unknown-safe).
@@ -547,15 +642,52 @@ namespace MiniFanControl
             {
                 return false;
             }
-
-            // Fresh-user / no-driver safety: when running live without an open kernel driver
-            // (e.g. before installing HVCI-safe PawnIO), stay cleanly in Safe Read-Only telemetry
-            // instead of hammering failing writes and tripping a false Escalated Failsafe banner.
-            bool isDemoLiveCheck;
-            lock (_stateLock) { isDemoLiveCheck = _demoMode; }
-            if (!isDemoLiveCheck && _hw != null && !_hw.IsSimulatedMode && !NativeInpOut.IsDriverOpen())
+            if (_shutdownWriteInhibited)
             {
                 return false;
+            }
+
+            // Fresh-user / no-driver safety vs. mid-session driver loss:
+            // - If no kernel driver was ever opened (fresh-user onboarding before PawnIO install),
+            //   stay cleanly in Safe Read-Only telemetry without tripping a false failsafe banner.
+            // - If we previously wrote active fan speeds and the driver drops mid-session, attempt
+            //   throttled recovery and alert the user so fans aren't silently frozen at manual duty.
+            bool isDemoLiveCheck;
+            bool hadActiveWrites;
+            DateTime lastDriverReinitUtc;
+            lock (_stateLock)
+            {
+                isDemoLiveCheck = _demoMode;
+                hadActiveWrites = _hadActiveHardwareWrites || _apuManualOverride || _sysManualOverride || _lastAppliedApuPct > 0 || _lastAppliedSysPct > 0;
+                lastDriverReinitUtc = _lastDriverReinitAttemptUtc;
+            }
+            if (!isDemoLiveCheck && _hw != null && !_hw.IsSimulatedMode && !NativeInpOut.IsDriverOpen())
+            {
+                if (!hadActiveWrites)
+                {
+                    return false;
+                }
+                if ((DateTime.UtcNow - lastDriverReinitUtc).TotalSeconds >= 5.0)
+                {
+                    lock (_stateLock) { _lastDriverReinitAttemptUtc = DateTime.UtcNow; }
+                    WatchdogSupervisor.LogWatchdogEvent("Hardware driver disconnected mid-session after active fan writes — attempting recovery...");
+                    try
+                    {
+                        NativeInpOut.PreloadDriverDll();
+                        _hw.ReinitializeHardwareAfterResume();
+                    }
+                    catch (Exception ex)
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("Mid-session driver recovery failed: " + ex.Message);
+                    }
+                }
+                if (!NativeInpOut.IsDriverOpen())
+                {
+                    RecordHardwareWriteError("Hardware driver lost mid-session — fans may remain at last duty until driver recovers");
+                    if (SafetyAlertRaised != null)
+                        SafetyAlertRaised("Hardware driver disconnected mid-session — attempting recovery (fans may hold last speed).");
+                    return false;
+                }
             }
 
             FanCurveProfile apuProf;
@@ -601,6 +733,76 @@ namespace MiniFanControl
                 lastSysEvalTemp = _lastSysEvalTemp;
             }
 
+            // Sensor Validity & Staleness Protection:
+            // An unavailable or stale temperature MUST NEVER be treated as "0°C / cold" (which would
+            // drop curves to their floor and disable the >=90°C tripwire).
+            DateTime nowUtc = DateTime.UtcNow;
+            bool tempValid = hasValidTempSample && apuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C && apuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C;
+            if (!tempValid)
+            {
+                bool triggerSensorLossFailsafe = false;
+                int invalidCount;
+                bool alreadyActive;
+                lock (_stateLock)
+                {
+                    _consecutiveInvalidTempSamples++;
+                    invalidCount = _consecutiveInvalidTempSamples;
+                    alreadyActive = _sensorLossFailsafeActive;
+                    bool staleElapsed = (_lastValidTempUtc != DateTime.MinValue && (nowUtc - _lastValidTempUtc) >= SensorStaleTimeout);
+                    if (invalidCount >= SENSOR_INVALID_CONSECUTIVE_LIMIT || staleElapsed)
+                    {
+                        _sensorLossFailsafeActive = true;
+                        triggerSensorLossFailsafe = !alreadyActive;
+                    }
+                }
+
+                if (triggerSensorLossFailsafe)
+                {
+                    WatchdogSupervisor.LogWatchdogEvent(string.Format(
+                        "Temperature sensor unavailable/stale ({0} invalid samples) — restoring safe BIOS Auto / conservative cooling.",
+                        invalidCount));
+                    bool restored = ExecuteSafetyWrite(
+                        demo,
+                        () => _hw.SetAuto(true, HardwareWriteAuthority.SafetyFailsafe),
+                        () => _demo.SetAuto());
+                    if (restored)
+                    {
+                        lock (_stateLock)
+                        {
+                            _lastAppliedApuPct = 0;
+                            _lastAppliedSysPct = 0;
+                        }
+                    }
+                    if (SafetyAlertRaised != null)
+                        SafetyAlertRaised("Temperature sensor unavailable/stale — restored safe BIOS cooling until readings resume.");
+                    return restored;
+                }
+                // Brief hiccup below threshold: hold current fan speed (never ramp down to 0°C floor)
+                return false;
+            }
+            else
+            {
+                bool recoveredFromSensorLoss = false;
+                lock (_stateLock)
+                {
+                    _consecutiveInvalidTempSamples = 0;
+                    _lastValidTempUtc = nowUtc;
+                    if (_sensorLossFailsafeActive)
+                    {
+                        _sensorLossFailsafeActive = false;
+                        _lastAppliedApuPct = -1;
+                        _lastAppliedSysPct = -1;
+                        lastApuPct = -1;
+                        lastSysPct = -1;
+                        recoveredFromSensorLoss = true;
+                    }
+                }
+                if (recoveredFromSensorLoss)
+                {
+                    WatchdogSupervisor.LogWatchdogEvent("Temperature sensor readings recovered — resuming normal fan curve regulation.");
+                }
+            }
+
             bool wroteHardware = false;
 
             // Emergency Thermal Safety Guard (TJMax Tripwire):
@@ -616,11 +818,11 @@ namespace MiniFanControl
                 if (lastApuPct != 100)
                 {
                     bool ok = latched
-                        ? ExecuteSafetyWriteWhileLatched(demo, () => _hw.SetFan(1, 100), () => _demo.SetFan(1, 100))
-                        : (demo ? _demo.SetFan(1, 100) : _hw.SetFan(1, 100));
+                        ? ExecuteSafetyWrite(demo, () => _hw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(1, 100))
+                        : (demo ? _demo.SetFan(1, 100) : _hw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe));
                     if (ok)
                     {
-                        lock (_stateLock) { _lastAppliedApuPct = 100; }
+                        lock (_stateLock) { _lastAppliedApuPct = 100; _hadActiveHardwareWrites = true; }
                         wroteHardware = true;
                         if (!latched) ClearHardwareWriteError();
                     }
@@ -632,11 +834,11 @@ namespace MiniFanControl
                 if (hasDual && lastSysPct != 100)
                 {
                     bool ok = latched
-                        ? ExecuteSafetyWriteWhileLatched(demo, () => _hw.SetFan(2, 100), () => _demo.SetFan(2, 100))
-                        : (demo ? _demo.SetFan(2, 100) : _hw.SetFan(2, 100));
+                        ? ExecuteSafetyWrite(demo, () => _hw.SetFan(2, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(2, 100))
+                        : (demo ? _demo.SetFan(2, 100) : _hw.SetFan(2, 100, HardwareWriteAuthority.SafetyFailsafe));
                     if (ok)
                     {
-                        lock (_stateLock) { _lastAppliedSysPct = 100; }
+                        lock (_stateLock) { _lastAppliedSysPct = 100; _hadActiveHardwareWrites = true; }
                         wroteHardware = true;
                         if (!latched) ClearHardwareWriteError();
                     }
@@ -655,7 +857,7 @@ namespace MiniFanControl
                 if (!latchedAutoRestored && (DateTime.UtcNow - lastLatchedRetryUtc) >= LatchedAutoRetryInterval)
                 {
                     lock (_stateLock) { _lastLatchedAutoRetryUtc = DateTime.UtcNow; }
-                    bool retryAutoOk = ExecuteSafetyWriteWhileLatched(demo, () => _hw.SetAuto(), () => _demo.SetAuto());
+                    bool retryAutoOk = ExecuteSafetyWrite(demo, () => _hw.SetAuto(false, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetAuto());
                     if (retryAutoOk)
                     {
                         lock (_stateLock)
@@ -778,6 +980,7 @@ namespace MiniFanControl
                                 {
                                     _lastAppliedApuPct = regPct;
                                     _lastApuEvalTemp = effectiveApuTemp;
+                                    if (regPct > 0) _hadActiveHardwareWrites = true;
                                 }
                                 wroteHardware = true;
                                 ClearHardwareWriteError();
@@ -832,6 +1035,7 @@ namespace MiniFanControl
                                     _lastAppliedSysPct = regPct;
                                     _lastSysEvalTemp = sysThermalSource;
                                     _fan2ConsecutiveWriteFailures = 0;
+                                    if (regPct > 0) _hadActiveHardwareWrites = true;
                                 }
                                 wroteHardware = true;
                                 if (_hw == null || _hw.Profile == null || _hw.Profile.HasDualFans)
@@ -875,6 +1079,114 @@ namespace MiniFanControl
             return wroteHardware;
         }
 
+        /// <summary>
+        /// Runtime fan-stall detection (distinct from calibration):
+        /// Monitors active fans commanded well above their calibrated spin floor that unexpectedly
+        /// drop to 0 RPM for FAN_STALL_CONSECUTIVE_LIMIT consecutive samples.
+        /// Distinguishes a disconnected tachometer / single-fan header by requiring prior non-zero RPM
+        /// (or calibrated MaxRpm > 0 for Fan 1) before declaring a runtime stall, then escalates safely.
+        /// </summary>
+        public bool CheckRuntimeFanStall(FanStatus st)
+        {
+            if (IsInherentlyReadOnly || _shutdownWriteInhibited) return false;
+            if (st.SampledUtc != DateTime.MinValue && !st.EcReadSucceeded) return false;
+
+            bool demo;
+            bool hasDual;
+            bool latched;
+            bool biosAutoHandsOff;
+            int lastApuPct;
+            int lastSysPct;
+            bool apuStallTrigger = false;
+            bool sysStallTrigger = false;
+
+            int apuStallFloor = Math.Max(FanCurveProfile.ApuMinSpinPct + 5, 35);
+            int sysStallFloor = Math.Max(FanCurveProfile.SysMinSpinPct + 5, 35);
+
+            lock (_stateLock)
+            {
+                demo = _demoMode;
+                hasDual = _hasDualFans;
+                latched = _readOnlyFailsafeLatched;
+                biosAutoHandsOff = _biosAutoHandsOff;
+                lastApuPct = _lastAppliedApuPct;
+                lastSysPct = _lastAppliedSysPct;
+
+                if (st.Fan1Rpm > 0)
+                {
+                    _apuEverHadRpm = true;
+                    _apuStallConsecutiveSamples = 0;
+                    _apuFanStallDetected = false;
+                }
+                else if (!latched && !biosAutoHandsOff && lastApuPct >= apuStallFloor && (_apuEverHadRpm || FanCurveProfile.ApuMaxRpm > 0))
+                {
+                    _apuStallConsecutiveSamples++;
+                    if (_apuStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT && !_apuFanStallDetected)
+                    {
+                        _apuFanStallDetected = true;
+                        apuStallTrigger = true;
+                    }
+                }
+                else
+                {
+                    _apuStallConsecutiveSamples = 0;
+                }
+
+                if (st.Fan2Rpm > 0)
+                {
+                    _sysEverHadRpm = true;
+                    _sysStallConsecutiveSamples = 0;
+                    _sysFanStallDetected = false;
+                }
+                else if (hasDual && !latched && !biosAutoHandsOff && lastSysPct >= sysStallFloor && _sysEverHadRpm)
+                {
+                    _sysStallConsecutiveSamples++;
+                    if (_sysStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT && !_sysFanStallDetected)
+                    {
+                        _sysFanStallDetected = true;
+                        sysStallTrigger = true;
+                    }
+                }
+                else
+                {
+                    _sysStallConsecutiveSamples = 0;
+                }
+            }
+
+            bool escalated = false;
+            if (apuStallTrigger)
+            {
+                WatchdogSupervisor.LogWatchdogEvent(string.Format(
+                    "RUNTIME FAN STALL: APU Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — escalating to 100% kick-start.",
+                    FAN_STALL_CONSECUTIVE_LIMIT, lastApuPct));
+                bool ok = ExecuteSafetyWrite(demo, () => _hw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(1, 100));
+                if (ok)
+                {
+                    lock (_stateLock) { _lastAppliedApuPct = 100; }
+                }
+                if (SafetyAlertRaised != null)
+                    SafetyAlertRaised(string.Format("APU Fan stall detected (0 RPM at {0}% PWM) — escalated to 100% for cooling safety.", lastApuPct));
+                escalated = true;
+            }
+
+            if (sysStallTrigger)
+            {
+                WatchdogSupervisor.LogWatchdogEvent(string.Format(
+                    "RUNTIME FAN STALL: Sys Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — escalating to 100% kick-start.",
+                    FAN_STALL_CONSECUTIVE_LIMIT, lastSysPct));
+                bool ok = ExecuteSafetyWrite(demo, () => _hw.SetFan(2, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(2, 100));
+                if (ok)
+                {
+                    lock (_stateLock) { _lastAppliedSysPct = 100; }
+                }
+                if (SafetyAlertRaised != null)
+                    SafetyAlertRaised(string.Format("Sys Fan stall detected (0 RPM at {0}% PWM) — escalated to 100% for cooling safety.", lastSysPct));
+                escalated = true;
+            }
+
+            return escalated;
+        }
+
         private void RecordHardwareWriteError(string errorDetail)
         {
             int fails;
@@ -903,8 +1215,8 @@ namespace MiniFanControl
                     }
                     else if (_hw != null)
                     {
-                        autoRestored = _hw.SetAuto();
-                        if (_hw.Profile != null) _hw.Profile.IsReadOnly = true;
+                        autoRestored = _hw.SetAuto(false, HardwareWriteAuthority.SafetyFailsafe);
+                        _hw.SetRuntimeFailsafeLatched(true);
                     }
                 }
                 catch (Exception ex)
@@ -935,9 +1247,9 @@ namespace MiniFanControl
                 _consecutiveWriteFailures = 0;
                 _lastHardwareWriteError = null;
             }
-            if (_hw != null && _hw.Profile != null && _hw.Profile.IsVerified && !_hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase))
+            if (_hw != null)
             {
-                _hw.Profile.IsReadOnly = false;
+                _hw.SetRuntimeFailsafeLatched(false);
             }
             if (hadError && WriteErrorStateChanged != null)
             {
@@ -1002,9 +1314,27 @@ namespace MiniFanControl
                         FanStatus st = demo ? _demo.GetStatus() : _hw.GetStatus();
                         lock (_stateLock) { _lastStatus = st; }
 
-                        int apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
-                        bool hwChanged = EvaluateAndApplyFanProfiles(apuTemp);
-                        if (hwChanged && (demo || _hw == null || _hw.IsSimulatedMode || pollIntervalMs > 250))
+                        bool hasValidTemp;
+                        int apuTemp;
+                        if (st.SampledUtc != DateTime.MinValue)
+                        {
+                            hasValidTemp = st.HasValidCpuTemp || st.HasValidGpuTemp;
+                            int validCpu = st.HasValidCpuTemp ? st.CpuTemp : 0;
+                            int validGpu = st.HasValidGpuTemp ? st.GpuTemp : 0;
+                            apuTemp = Math.Max(validCpu, validGpu);
+                        }
+                        else
+                        {
+                            apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
+                            hasValidTemp = (apuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C && apuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C);
+                        }
+
+                        bool hwChanged = EvaluateAndApplyFanProfiles(apuTemp, hasValidTemp);
+                        if (CheckRuntimeFanStall(st))
+                        {
+                            hwChanged = true;
+                        }
+                        if (hwChanged && !_shutdownWriteInhibited && (demo || _hw == null || _hw.IsSimulatedMode || pollIntervalMs > 250))
                         {
                             st = demo ? _demo.GetStatus() : _hw.GetStatus();
                             lock (_stateLock) { _lastStatus = st; }

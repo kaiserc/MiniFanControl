@@ -166,6 +166,13 @@ namespace MiniFanControl
         public bool RadeonFrtc;
         public int RadeonFrtcFps;
 
+        // Sample freshness & validity metadata (used by staleness & sensor-loss safety policies)
+        public DateTime SampledUtc;       // UTC timestamp when this status snapshot was sampled
+        public bool HasValidCpuTemp;      // True iff a fresh CPU temperature sensor produced a valid reading in [5..115°C]
+        public bool HasValidGpuTemp;      // True iff a fresh GPU temperature sensor produced a valid reading in [5..115°C]
+        public bool EcReadSucceeded;      // True iff EC/Super I/O lock was acquired and registers were read fresh
+        public DateTime LastEcReadUtc;    // UTC timestamp of the last successful EC/Super I/O register read
+
         public List<string> GetActiveRadeonTags(bool includeExtended = true)
         {
             List<string> tags = new List<string>(11);

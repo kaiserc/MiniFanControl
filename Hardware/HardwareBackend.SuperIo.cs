@@ -400,8 +400,13 @@ namespace MiniFanControl
 
         public bool WriteSuperIoHwReg(byte reg, byte val)
         {
+            return WriteSuperIoHwReg(reg, val, HardwareWriteAuthority.Normal);
+        }
+
+        public bool WriteSuperIoHwReg(byte reg, byte val, HardwareWriteAuthority authority)
+        {
             if (SuperIoBaseAddr == 0) return false;
-            if (Profile != null && Profile.IsReadOnly) return false; // Fail-closed: read-only unverified hardware protection
+            if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             if (_isSimulatedMode)
             {
                 if (SimulateSuperIoWriteFailure) return false;
@@ -672,7 +677,12 @@ namespace MiniFanControl
 
         public bool RestoreNativeEcAuto()
         {
-            if (Profile != null && Profile.IsReadOnly) return false;
+            return RestoreNativeEcAuto(HardwareWriteAuthority.SafetyFailsafe);
+        }
+
+        public bool RestoreNativeEcAuto(HardwareWriteAuthority authority)
+        {
+            if (!CanPerformHardwareWrite(authority)) return false;
             DeviceProfile p = Profile ?? DeviceProfile.FindProfile("unknown-safe");
             if (p.IsReadOnly) return false;
             if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
@@ -704,19 +714,24 @@ namespace MiniFanControl
 
         public bool ApplySafeSuperIoFallback(bool thermalLoadContext = false, int? hintCpuTempC = null)
         {
-            if (Profile != null && Profile.IsReadOnly) return false;
+            return ApplySafeSuperIoFallback(thermalLoadContext, hintCpuTempC, HardwareWriteAuthority.SafetyFailsafe);
+        }
+
+        public bool ApplySafeSuperIoFallback(bool thermalLoadContext, int? hintCpuTempC, HardwareWriteAuthority authority)
+        {
+            if (!CanPerformHardwareWrite(authority)) return false;
             if (SuperIoBaseAddr == 0) return true;
 
             bool allOk = true;
             byte mainCtrl = ReadSuperIoHwReg(0x13);
             if ((mainCtrl & 0x77) != 0x77)
             {
-                if (!WriteSuperIoHwReg(0x13, (byte)(mainCtrl | 0x77))) allOk = false;
+                if (!WriteSuperIoHwReg(0x13, (byte)(mainCtrl | 0x77), authority)) allOk = false;
             }
             byte modeReg = ReadSuperIoHwReg(0x0C);
             if ((modeReg & 0x3F) != 0x3F)
             {
-                if (!WriteSuperIoHwReg(0x0C, (byte)(modeReg | 0x3F))) allOk = false;
+                if (!WriteSuperIoHwReg(0x0C, (byte)(modeReg | 0x3F), authority)) allOk = false;
             }
             ushort addrPort = (ushort)(SuperIoBaseAddr + 5);
             ushort dataPort = (ushort)(SuperIoBaseAddr + 6);
@@ -748,15 +763,15 @@ namespace MiniFanControl
                 // Restore original extended duty for any channel that was not in SmartGuardian mode
                 if ((r15 & 0x80) == 0 && _biosSnapshot.SioReg63 != 0xFF)
                 {
-                    if (!WriteSuperIoHwReg(0x63, _biosSnapshot.SioReg63)) allOk = false;
+                    if (!WriteSuperIoHwReg(0x63, _biosSnapshot.SioReg63, authority)) allOk = false;
                 }
                 if ((r16 & 0x80) == 0 && _biosSnapshot.SioReg6B != 0xFF)
                 {
-                    if (!WriteSuperIoHwReg(0x6B, _biosSnapshot.SioReg6B)) allOk = false;
+                    if (!WriteSuperIoHwReg(0x6B, _biosSnapshot.SioReg6B, authority)) allOk = false;
                 }
                 if ((Profile == null || Profile.HasDualFans) && (r17 & 0x80) == 0 && _biosSnapshot.SioReg73 != 0xFF)
                 {
-                    if (!WriteSuperIoHwReg(0x73, _biosSnapshot.SioReg73)) allOk = false;
+                    if (!WriteSuperIoHwReg(0x73, _biosSnapshot.SioReg73, authority)) allOk = false;
                 }
                 return allOk;
             }
@@ -771,9 +786,9 @@ namespace MiniFanControl
             {
                 int t3 = (sbyte)ReadSuperIoHwReg(0x2B);
                 int t1 = (sbyte)ReadSuperIoHwReg(0x29);
-                if (t3 >= 15 && t3 <= 115) effectiveCpuTemp = t3;
-                else if (t1 >= 15 && t1 <= 115) effectiveCpuTemp = t1;
-                else if (_lastStatusCache.CpuTemp >= 15 && _lastStatusCache.CpuTemp <= 115) effectiveCpuTemp = _lastStatusCache.CpuTemp;
+                if (t3 >= MIN_VALID_SENSOR_TEMP_C && t3 <= MAX_VALID_SENSOR_TEMP_C) effectiveCpuTemp = t3;
+                else if (t1 >= MIN_VALID_SENSOR_TEMP_C && t1 <= MAX_VALID_SENSOR_TEMP_C) effectiveCpuTemp = t1;
+                else if (_lastStatusCache.HasValidCpuTemp && _lastStatusCache.CpuTemp >= MIN_VALID_SENSOR_TEMP_C && _lastStatusCache.CpuTemp <= MAX_VALID_SENSOR_TEMP_C) effectiveCpuTemp = _lastStatusCache.CpuTemp;
             }
 
             // Safe baseline PWM duty: 35% quiet floor when cool/idle, 60% under active load / anti-cheat pause, 75% at >= 80°C.
@@ -797,11 +812,11 @@ namespace MiniFanControl
                 _simulatedSioRegs[0x17] = safeDuty7;
             }
 
-            if (!WriteSuperIoHwReg(0x63, safeDuty)) allOk = false;
-            if (!WriteSuperIoHwReg(0x6B, safeDuty)) allOk = false;
+            if (!WriteSuperIoHwReg(0x63, safeDuty, authority)) allOk = false;
+            if (!WriteSuperIoHwReg(0x6B, safeDuty, authority)) allOk = false;
             if (Profile == null || Profile.HasDualFans)
             {
-                if (!WriteSuperIoHwReg(0x73, safeDuty)) allOk = false;
+                if (!WriteSuperIoHwReg(0x73, safeDuty, authority)) allOk = false;
             }
 
             return allOk;

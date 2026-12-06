@@ -847,7 +847,7 @@ namespace MiniFanControl
             string menuDisposeDetail = "";
             try
             {
-                using (MainForm mf = new MainForm(true, true))
+                using (MainForm mf = new MainForm(true, true, true))
                 {
                     IntPtr h = mf.Handle; // ensure window handle exists for BeginInvoke
                     System.Windows.Forms.ContextMenuStrip cm = new System.Windows.Forms.ContextMenuStrip();
@@ -1466,6 +1466,312 @@ namespace MiniFanControl
             Check(k12Bios207Ok,
                 "K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (0xA0..0xAB) & Probe Report Header Ordering",
                 k12Bios207Detail);
+
+            // 138. Crash Handler Stops & Latches Controller Before BIOS Auto Restore (1a + Demo Guard)
+            bool crashStopOk = false;
+            string crashStopDetail = "";
+            try
+            {
+                DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
+                simProf.IsReadOnly = false;
+                simProf.IsVerified = true;
+                using (HardwareBackend simHw = new HardwareBackend(simProf))
+                {
+                    simHw.EnableSimulationMode();
+                    simHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                    CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(80, 95) };
+                    FanCurveProfile customCurve = new FanCurveProfile("CrashTestCurve", false, -1, pts, pts);
+                    FanCurveProfile[] builtIns = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts, pts) };
+
+                    using (FanControllerService svc = new FanControllerService(simHw, null, builtIns, false))
+                    {
+                        svc.ApuProfile = customCurve;
+                        svc.SysProfile = customCurve;
+                        bool appliedBeforeCrash = svc.EvaluateAndApplyFanProfiles(65) && svc.LastAppliedApuPct > 0;
+                        bool crashRestored = svc.EngageCrashFailsafeAndStop(500);
+                        bool latchedAndInhibited = svc.ReadOnlyFailsafeLatched && svc.IsShutdownWriteInhibited && !svc.IsWorkerAlive;
+                        // Next curve tick MUST NOT overwrite BIOS Auto restore
+                        bool blockedAfterCrash = !svc.EvaluateAndApplyFanProfiles(70) && !simHw.SetFan(1, 75);
+                        byte reg33After = simHw.ReadReg(simProf.RegFan1Ctrl);
+
+                        // Demo-mode crash hook must succeed cleanly without touching live hardware
+                        bool demoHandlerCalled = false;
+                        Program.RegisterActiveCrashRestoreHandler(delegate { demoHandlerCalled = true; return true; });
+                        bool demoCrashOk = Program.InvokeCrashRestoreFailsafe(true) && demoHandlerCalled;
+                        Program.RegisterActiveCrashRestoreHandler(null);
+
+                        crashStopOk = appliedBeforeCrash && crashRestored && latchedAndInhibited
+                            && blockedAfterCrash && (reg33After == 0x00) && demoCrashOk;
+                        crashStopDetail = string.Format("Before={0}, Restored={1}, LatchedInhib={2}, BlockedAfter={3}, Reg33=0x{4:X2}, DemoHook={5}",
+                            appliedBeforeCrash, crashRestored, latchedAndInhibited, blockedAfterCrash, reg33After, demoCrashOk);
+                    }
+                }
+            }
+            catch (Exception ex) { crashStopDetail = ex.Message; }
+            Check(crashStopOk,
+                "Crash Handler Stops & Latches Controller Before Restoring BIOS Auto (No Overwrite Race)",
+                crashStopDetail);
+
+            // 139. EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe (1b)
+            bool contentionStaleOk = false;
+            string contentionStaleDetail = "";
+            try
+            {
+                DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
+                simProf.IsReadOnly = false;
+                simProf.IsVerified = true;
+                using (HardwareBackend simHw = new HardwareBackend(simProf))
+                {
+                    simHw.EnableSimulationMode();
+                    simHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                    simHw.WriteReg(simProf.RegCpuTemp, 42);
+                    simHw.WriteReg(simProf.RegFan1Hi, 0x05);
+                    simHw.WriteReg(simProf.RegFan1Lo, 0xDC); // 1500 RPM
+
+                    FanStatus initial = simHw.GetStatus();
+                    bool initOk = initial.EcReadSucceeded && initial.HasValidCpuTemp && initial.CpuTemp == 42 && initial.Fan1Rpm == 1500;
+
+                    // Simulate sustained EC mutex contention while silicon SMN/ADL reports rising 79°C
+                    simHw.SimulateEcMutexContention = true;
+                    simHw.TestSiliconTempProvider = delegate { return 79; };
+                    FanStatus contendedFreshSilicon = simHw.GetStatus();
+                    bool fallthroughOk = !contendedFreshSilicon.EcReadSucceeded
+                        && contendedFreshSilicon.HasValidCpuTemp
+                        && contendedFreshSilicon.CpuTemp == 79
+                        && contendedFreshSilicon.Fan1Rpm == 1500;
+
+                    // Now simulate total sensor loss (contended EC + unavailable silicon) -> HasValidCpuTemp must be false
+                    simHw.TestSiliconTempProvider = delegate { return 0; };
+                    FanStatus contendedNoSilicon = simHw.GetStatus();
+                    bool staleFlagOk = !contendedNoSilicon.EcReadSucceeded && !contendedNoSilicon.HasValidCpuTemp;
+
+                    // Verify FanControllerService escalates to SensorLossFailsafeActive and restores BIOS Auto
+                    CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(80, 95) };
+                    FanCurveProfile customCurve = new FanCurveProfile("StaleTest", false, -1, pts, pts);
+                    FanCurveProfile[] builtIns = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts, pts) };
+                    simHw.SimulateEcMutexContention = false;
+                    using (FanControllerService svc = new FanControllerService(simHw, null, builtIns, false))
+                    {
+                        svc.ApuProfile = customCurve;
+                        svc.SysProfile = customCurve;
+                        string alertText = null;
+                        svc.SafetyAlertRaised += delegate(string msg) { alertText = msg; };
+
+                        bool primeOk = svc.EvaluateAndApplyFanProfiles(65, true) && svc.LastAppliedApuPct > 0;
+                        int pctBeforeLoss = svc.LastAppliedApuPct;
+                        // Single transient invalid sample must HOLD fan speed (never drop to 0°C curve floor)
+                        svc.EvaluateAndApplyFanProfiles(0, false);
+                        bool heldOnTransient = !svc.SensorLossFailsafeActive && svc.LastAppliedApuPct == pctBeforeLoss;
+
+                        // Sustained invalid samples engage sensor-loss failsafe and restore BIOS Auto
+                        for (int i = 0; i < FanControllerService.SENSOR_INVALID_CONSECUTIVE_LIMIT; i++)
+                        {
+                            svc.EvaluateAndApplyFanProfiles(0, false);
+                        }
+                        bool failsafeEngaged = svc.SensorLossFailsafeActive && !string.IsNullOrEmpty(alertText) && svc.LastAppliedApuPct == 0;
+
+                        // Valid reading resumes normal regulation
+                        bool recovered = svc.EvaluateAndApplyFanProfiles(65, true) && !svc.SensorLossFailsafeActive && svc.LastAppliedApuPct > 0;
+
+                        contentionStaleOk = initOk && fallthroughOk && staleFlagOk && primeOk && heldOnTransient && failsafeEngaged && recovered;
+                        contentionStaleDetail = string.Format("Init={0}, Fallthrough={1}, StaleFlag={2}, Held={3}, Failsafe={4}, Recovered={5}",
+                            initOk, fallthroughOk, staleFlagOk, heldOnTransient, failsafeEngaged, recovered);
+                    }
+                }
+            }
+            catch (Exception ex) { contentionStaleDetail = ex.Message; }
+            Check(contentionStaleOk,
+                "EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe",
+                contentionStaleDetail);
+
+            // 140. Cold-Room 10°C Valid Reading & Mid-Session Driver Loss Alert (1c)
+            bool coldAndDriverLossOk = false;
+            string coldAndDriverLossDetail = "";
+            try
+            {
+                DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
+                simProf.IsReadOnly = false;
+                simProf.IsVerified = true;
+                bool coldRoomAccepted = false;
+                using (HardwareBackend simHw = new HardwareBackend(simProf))
+                {
+                    simHw.EnableSimulationMode();
+                    simHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                    simHw.WriteReg(simProf.RegCpuTemp, 10); // 10°C cold ambient room
+                    FanStatus coldSt = simHw.GetStatus();
+                    coldRoomAccepted = coldSt.HasValidCpuTemp && coldSt.CpuTemp == 10;
+                }
+
+                // Mid-session driver loss check (when no live driver is open)
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                bool driverLossAlerted = false;
+                try
+                {
+                    if (!NativeInpOut.IsDriverOpen())
+                    {
+                        using (HardwareBackend liveHw = new HardwareBackend(simProf))
+                        {
+                            CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(80, 95) };
+                            FanCurveProfile[] builtIns = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts, pts) };
+                            using (FanControllerService svc = new FanControllerService(liveHw, null, builtIns, false))
+                            {
+                                string lossAlert = null;
+                                svc.SafetyAlertRaised += delegate(string m) { lossAlert = m; };
+                                svc.MarkActiveHardwareWritesForTest();
+                                svc.EvaluateAndApplyFanProfiles(60, true);
+                                driverLossAlerted = !string.IsNullOrEmpty(lossAlert) && svc.ConsecutiveWriteFailures >= 1;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        driverLossAlerted = true;
+                    }
+                }
+                finally
+                {
+                    NativeInpOut.Shutdown();
+                    PawnIoDriver.Shutdown();
+                }
+
+                coldAndDriverLossOk = coldRoomAccepted && driverLossAlerted;
+                coldAndDriverLossDetail = string.Format("Cold10CAccepted={0}, MidSessionDriverLossAlert={1}",
+                    coldRoomAccepted, driverLossAlerted);
+            }
+            catch (Exception ex) { coldAndDriverLossDetail = ex.Message; }
+            Check(coldAndDriverLossOk,
+                "Cold-Room 10°C Temperature Accepted & Mid-Session Driver Loss Raises Safety Alert",
+                coldAndDriverLossDetail);
+
+            // 141. Immutable Profile.IsReadOnly & Per-Call HardwareWriteAuthority Gate (1d)
+            bool writeAuthOk = false;
+            string writeAuthDetail = "";
+            try
+            {
+                DeviceProfile verifiedProf = DeviceProfile.KnownProfiles[0].Clone();
+                verifiedProf.IsReadOnly = false;
+                verifiedProf.IsVerified = true;
+                using (HardwareBackend simHw = new HardwareBackend(verifiedProf))
+                {
+                    simHw.EnableSimulationMode();
+                    simHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                    simHw.SetRuntimeFailsafeLatched(true);
+
+                    bool profileUntouched = !simHw.Profile.IsReadOnly;
+                    bool normalBlocked = !simHw.SetFan(1, 55) && !simHw.SetMode(1);
+                    bool safetyTripwireAllowed = simHw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe);
+                    bool safetyAutoAllowed = simHw.SetAuto(false, HardwareWriteAuthority.SafetyFailsafe);
+                    bool stillUntouchedAfterSafety = !simHw.Profile.IsReadOnly && simHw.IsRuntimeFailsafeLatched;
+
+                    // Unverified read-only profile MUST STILL block SafetyFailsafe and ShutdownRestore!
+                    DeviceProfile unknownProf = DeviceProfile.FindProfile("unknown-safe").Clone();
+                    using (HardwareBackend roHw = new HardwareBackend(unknownProf))
+                    {
+                        roHw.EnableSimulationMode();
+                        roHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                        bool roBlocksSafety = !roHw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe)
+                            && !roHw.SetAuto(false, HardwareWriteAuthority.SafetyFailsafe)
+                            && !roHw.SetAuto(false, HardwareWriteAuthority.ShutdownRestore);
+
+                        writeAuthOk = profileUntouched && normalBlocked && safetyTripwireAllowed
+                            && safetyAutoAllowed && stillUntouchedAfterSafety && roBlocksSafety;
+                        writeAuthDetail = string.Format("Untouched={0}, NormalBlocked={1}, SafetyFan={2}, SafetyAuto={3}, RoBlocksSafety={4}",
+                            profileUntouched, normalBlocked, safetyTripwireAllowed, safetyAutoAllowed, roBlocksSafety);
+                    }
+                }
+            }
+            catch (Exception ex) { writeAuthDetail = ex.Message; }
+            Check(writeAuthOk,
+                "Immutable Profile.IsReadOnly & Per-Call HardwareWriteAuthority Enforcement (No TOCTOU)",
+                writeAuthDetail);
+
+            // 142. Shutdown Write-Inhibit Blocks Late Worker Writes While Allowing Final SetAuto() (1e)
+            bool shutdownInhibitOk = false;
+            string shutdownInhibitDetail = "";
+            try
+            {
+                DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
+                simProf.IsReadOnly = false;
+                simProf.IsVerified = true;
+                using (HardwareBackend simHw = new HardwareBackend(simProf))
+                {
+                    simHw.EnableSimulationMode();
+                    simHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                    CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 40), new CurvePoint(80, 95) };
+                    FanCurveProfile customCurve = new FanCurveProfile("ShutdownTest", false, -1, pts, pts);
+                    FanCurveProfile[] builtIns = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts, pts) };
+
+                    using (FanControllerService svc = new FanControllerService(simHw, null, builtIns, false))
+                    {
+                        svc.ApuProfile = customCurve;
+                        svc.SysProfile = customCurve;
+                        bool preWriteOk = svc.EvaluateAndApplyFanProfiles(65, true) && simHw.ReadReg(simProf.RegFan1Ctrl) != 0x00;
+
+                        svc.BeginShutdownWriteInhibit();
+                        bool lateNormalBlocked = !simHw.SetFan(1, 80) && !svc.EvaluateAndApplyFanProfiles(75, true);
+                        bool restoreAutoOk = svc.RestoreSafeAutoOnExit(true);
+                        bool regIsAuto = (simHw.ReadReg(simProf.RegFan1Ctrl) == 0x00 && simHw.ReadReg(simProf.RegFan2Ctrl) == 0x00);
+                        bool postRestoreWriteStillBlocked = !simHw.SetFan(1, 60);
+
+                        shutdownInhibitOk = preWriteOk && lateNormalBlocked && restoreAutoOk && regIsAuto && postRestoreWriteStillBlocked;
+                        shutdownInhibitDetail = string.Format("PreWrite={0}, LateBlocked={1}, RestoreAuto={2}, RegAuto={3}, PostBlocked={4}",
+                            preWriteOk, lateNormalBlocked, restoreAutoOk, regIsAuto, postRestoreWriteStillBlocked);
+                    }
+                }
+            }
+            catch (Exception ex) { shutdownInhibitDetail = ex.Message; }
+            Check(shutdownInhibitOk,
+                "Shutdown Write-Inhibit Blocks In-Flight Worker Writes While Permitting Final BIOS Auto Restore",
+                shutdownInhibitDetail);
+
+            // 143. Runtime Fan Stall Detection & Disconnected-Tach Distinction
+            bool stallDetectOk = false;
+            string stallDetectDetail = "";
+            try
+            {
+                DemoBackend stallDemo = new DemoBackend();
+                CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 50), new CurvePoint(80, 95) };
+                FanCurveProfile customCurve = new FanCurveProfile("StallTest", false, -1, pts, pts);
+                FanCurveProfile[] builtIns = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts, pts) };
+
+                using (FanControllerService svc = new FanControllerService(null, stallDemo, builtIns, true))
+                {
+                    svc.ApuProfile = customCurve;
+                    svc.SysProfile = customCurve;
+                    svc.HasDualFans = true;
+                    string stallAlert = null;
+                    svc.SafetyAlertRaised += delegate(string m) { stallAlert = m; };
+
+                    // Command fans above spin floor (50%+); Fan 1 reports healthy 1500 RPM, Fan 2 has 0 RPM (disconnected tach)
+                    svc.EvaluateAndApplyFanProfiles(55, true);
+                    FanStatus healthy = new FanStatus { SampledUtc = DateTime.UtcNow, EcReadSucceeded = true, HasValidCpuTemp = true, CpuTemp = 55, Fan1Rpm = 1500, Fan2Rpm = 0 };
+                    svc.CheckRuntimeFanStall(healthy);
+
+                    // Fan 1 now stalls to 0 RPM for FAN_STALL_CONSECUTIVE_LIMIT samples while commanded well above floor
+                    bool escalated = false;
+                    FanStatus stalled = new FanStatus { SampledUtc = DateTime.UtcNow, EcReadSucceeded = true, HasValidCpuTemp = true, CpuTemp = 55, Fan1Rpm = 0, Fan2Rpm = 0 };
+                    for (int i = 0; i < FanControllerService.FAN_STALL_CONSECUTIVE_LIMIT; i++)
+                    {
+                        if (svc.CheckRuntimeFanStall(stalled)) escalated = true;
+                    }
+                    bool apuStalledAndEscalated = escalated && svc.ApuFanStallDetected && svc.LastAppliedApuPct == 100 && !string.IsNullOrEmpty(stallAlert);
+                    // Fan 2 never had non-zero RPM (disconnected tach) -> must NOT false-alarm!
+                    bool sysNotFalseAlarm = !svc.SysFanStallDetected;
+
+                    // Fan 1 recovers RPM -> stall flag clears
+                    svc.CheckRuntimeFanStall(healthy);
+                    bool clearedOnRecovery = !svc.ApuFanStallDetected;
+
+                    stallDetectOk = apuStalledAndEscalated && sysNotFalseAlarm && clearedOnRecovery;
+                    stallDetectDetail = string.Format("ApuEscalated={0}, SysNoFalseAlarm={1}, ClearedOnRecovery={2}",
+                        apuStalledAndEscalated, sysNotFalseAlarm, clearedOnRecovery);
+                }
+            }
+            catch (Exception ex) { stallDetectDetail = ex.Message; }
+            Check(stallDetectOk,
+                "Runtime Fan Stall Detection Escalates to 100% & Distinguishes Disconnected Tachometer",
+                stallDetectDetail);
         }
     }
 }

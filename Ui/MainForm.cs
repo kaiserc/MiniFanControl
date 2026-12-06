@@ -222,8 +222,9 @@ namespace MiniFanControl
         private EventWaitHandle _watchdogHeartbeatEvent;
         private EventWaitHandle _watchdogShutdownEvent;
         private EventWaitHandle _watchdogReadyEvent;
-        private string _uiWriteErrorBannerDetail = null;
-        private int _uiWriteErrorFailCount = 0;
+        private readonly object _watchdogLock = new object();
+        private volatile string _uiWriteErrorBannerDetail = null;
+        private volatile int _uiWriteErrorFailCount = 0;
 
         internal DemoBackend DemoBackend { get { return _demo; } }
         internal int LastAppliedApuPct { get { return _controller != null ? _controller.LastAppliedApuPct : -1; } }
@@ -285,7 +286,7 @@ namespace MiniFanControl
         internal void TestDeleteSelectedCustomMode() { DeleteSelectedCustomMode(); }
         internal void TestSetGraphViewMode(bool showLive, bool showPerf, int hl) { SetGraphViewMode(showLive, showPerf, hl); }
         internal void TestSetOsdConfigViewMode(bool show) { SetOsdConfigViewMode(show); }
-        private bool _watchdogStarted = false;
+        private volatile bool _watchdogStarted = false;
         private SessionEndingEventHandler _sessionEndingHandler;
         private PowerModeChangedEventHandler _powerModeChangedHandler;
         private string _pendingActionText = null;
@@ -566,6 +567,10 @@ namespace MiniFanControl
                         PulseWatchdogHeartbeat();
                     }
 
+                    // Also monitor watchdog supervisor health from the UI timer so a simultaneous
+                    // worker stall + watchdog exit still triggers an automatic supervisor restart.
+                    CheckWatchdogHealth();
+
                     if (_themePref == ThemePreference.System)
                     {
                         CheckAndApplyThemeChanges();
@@ -593,6 +598,7 @@ namespace MiniFanControl
                 _refreshTimer.Start();
 
                 _controller.Start();
+                Program.RegisterActiveCrashRestoreHandler(() => _controller != null && _controller.EngageCrashFailsafeAndStop(1500));
                 StartWatchdogSupervisor();
                 StartSingleInstanceWakeListener();
 
@@ -649,14 +655,41 @@ namespace MiniFanControl
 
             _controller.DualFanAutoAdapted += () =>
             {
-                _settings.HasDualFans = false;
+                if (!IsHandleCreated || IsDisposed)
+                {
+                    _settings.HasDualFans = false;
+                    return;
+                }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        _settings.HasDualFans = false;
+                        ApplyFanLayoutMode();
+                        RefreshStatus();
+                    }));
+                }
+                catch { }
+            };
+
+            _controller.SafetyAlertRaised += alertMsg =>
+            {
+                _uiWriteErrorBannerDetail = alertMsg;
                 if (!IsHandleCreated || IsDisposed) return;
                 try
                 {
                     BeginInvoke((Action)(() =>
                     {
-                        ApplyFanLayoutMode();
-                        RefreshStatus();
+                        if (_errorBanner != null && !string.IsNullOrEmpty(alertMsg))
+                        {
+                            _errorBanner.Text = "⚠️ Safety Alert: " + alertMsg;
+                            _errorBanner.Visible = true;
+                        }
+                        if (_statusBarLabel != null && !string.IsNullOrEmpty(alertMsg))
+                        {
+                            _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
+                            _statusBarLabel.Text = "⚠️ " + alertMsg;
+                        }
                     }));
                 }
                 catch { }
@@ -728,33 +761,61 @@ namespace MiniFanControl
                     PulseWatchdogHeartbeat();
                 }
 
-                if (_watchdogStarted && _watchdogProcess != null && _watchdogProcess.HasExited)
+                CheckWatchdogHealth();
+            };
+        }
+
+        private void CheckWatchdogHealth()
+        {
+            if (_resourcesCleanedUp) return;
+            int exitedPid = -1;
+            int exitCode = -1;
+            bool shouldRestart = false;
+            lock (_watchdogLock)
+            {
+                if (_watchdogStarted && _watchdogProcess != null)
                 {
-                    _watchdogStarted = false;
-                    int exitCode = -1;
-                    try { exitCode = _watchdogProcess.ExitCode; } catch { }
-                    WatchdogSupervisor.LogWatchdogEvent(string.Format("ALERT: Safety watchdog supervisor process PID {0} exited unexpectedly (code {1}). Attempting automatic restart...",
-                        _watchdogProcess.Id, exitCode));
-                    if (IsHandleCreated && !IsDisposed)
+                    bool hasExited = false;
+                    try { hasExited = _watchdogProcess.HasExited; } catch { }
+                    if (hasExited)
                     {
-                        try
-                        {
-                            BeginInvoke((Action)(() =>
-                            {
-                                _errorBanner.Text = string.Format("⚠️ Safety Watchdog process stopped (ExitCode: {0}). Restarting supervisor...", exitCode);
-                                _errorBanner.Visible = true;
-                                StartWatchdogSupervisor();
-                            }));
-                        }
-                        catch { }
+                        _watchdogStarted = false;
+                        try { exitedPid = _watchdogProcess.Id; } catch { }
+                        try { exitCode = _watchdogProcess.ExitCode; } catch { }
+                        shouldRestart = true;
                     }
                 }
-            };
+            }
+            if (!shouldRestart) return;
+
+            WatchdogSupervisor.LogWatchdogEvent(string.Format("ALERT: Safety watchdog supervisor process PID {0} exited unexpectedly (code {1}). Attempting automatic restart...",
+                exitedPid, exitCode));
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (_resourcesCleanedUp || IsDisposed) return;
+                        if (_errorBanner != null)
+                        {
+                            _errorBanner.Text = string.Format("⚠️ Safety Watchdog process stopped (ExitCode: {0}). Restarting supervisor...", exitCode);
+                            _errorBanner.Visible = true;
+                        }
+                        StartWatchdogSupervisor();
+                    }));
+                }
+                catch { }
+            }
         }
 
         private void OnProcessOrCrashExit(object sender, EventArgs e)
         {
-            RestoreHardwareSafeAutoIfNeeded();
+            bool restored = RestoreHardwareSafeAutoIfNeeded();
+            if (restored)
+            {
+                StopWatchdogSupervisorGracefully();
+            }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
         }
 
@@ -937,16 +998,19 @@ namespace MiniFanControl
             }
         }
 
-        private void RestoreHardwareSafeAutoIfNeeded()
+        private bool RestoreHardwareSafeAutoIfNeeded()
         {
-            if (_safeExitRestored) return;
+            if (_safeExitRestored) return true;
             _safeExitRestored = true;
-            StopWatchdogSupervisorGracefully();
             StopSingleInstanceWakeListener();
+            bool restored = true;
             if (_controller != null)
             {
-                _controller.RestoreSafeAutoOnExit(_restoreAutoOnExit);
+                _controller.BeginShutdownWriteInhibit();
+                _controller.Stop(1000);
+                restored = _controller.RestoreSafeAutoOnExit(_restoreAutoOnExit);
             }
+            return restored;
         }
 
         private void StartWatchdogSupervisor()
@@ -1035,25 +1099,28 @@ namespace MiniFanControl
 
         private void StopWatchdogSupervisorGracefully()
         {
-            try
+            lock (_watchdogLock)
             {
-                if (_watchdogShutdownEvent != null)
+                try
                 {
-                    _watchdogShutdownEvent.Set();
+                    if (_watchdogShutdownEvent != null)
+                    {
+                        _watchdogShutdownEvent.Set();
+                    }
+                    if (_watchdogProcess != null && !_watchdogProcess.HasExited)
+                    {
+                        _watchdogProcess.WaitForExit(1000);
+                    }
                 }
-                if (_watchdogProcess != null && !_watchdogProcess.HasExited)
+                catch { }
+                finally
                 {
-                    _watchdogProcess.WaitForExit(1000);
+                    _watchdogStarted = false;
+                    if (_watchdogReadyEvent != null) { try { _watchdogReadyEvent.Close(); } catch { } _watchdogReadyEvent = null; }
+                    if (_watchdogHeartbeatEvent != null) { try { _watchdogHeartbeatEvent.Close(); } catch { } _watchdogHeartbeatEvent = null; }
+                    if (_watchdogShutdownEvent != null) { try { _watchdogShutdownEvent.Close(); } catch { } _watchdogShutdownEvent = null; }
+                    if (_watchdogProcess != null) { try { _watchdogProcess.Dispose(); } catch { } _watchdogProcess = null; }
                 }
-            }
-            catch { }
-            finally
-            {
-                _watchdogStarted = false;
-                if (_watchdogReadyEvent != null) { try { _watchdogReadyEvent.Close(); } catch { } _watchdogReadyEvent = null; }
-                if (_watchdogHeartbeatEvent != null) { try { _watchdogHeartbeatEvent.Close(); } catch { } _watchdogHeartbeatEvent = null; }
-                if (_watchdogShutdownEvent != null) { try { _watchdogShutdownEvent.Close(); } catch { } _watchdogShutdownEvent = null; }
-                if (_watchdogProcess != null) { try { _watchdogProcess.Dispose(); } catch { } _watchdogProcess = null; }
             }
         }
 
@@ -2143,15 +2210,10 @@ namespace MiniFanControl
             if (_resourcesCleanedUp) return;
             _resourcesCleanedUp = true;
 
+            Program.RegisterActiveCrashRestoreHandler(null);
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (_sessionEndingHandler != null) { SystemEvents.SessionEnding -= _sessionEndingHandler; _sessionEndingHandler = null; }
             if (_powerModeChangedHandler != null) { SystemEvents.PowerModeChanged -= _powerModeChangedHandler; _powerModeChangedHandler = null; }
-            StopWatchdogSupervisorGracefully();
-            StopSingleInstanceWakeListener();
-            if (_controller != null)
-            {
-                _controller.Stop(500);
-            }
             AppDomain.CurrentDomain.ProcessExit -= OnProcessOrCrashExit;
             AppDomain.CurrentDomain.UnhandledException -= OnProcessOrCrashExit;
             UnregisterModernStandbyNotifications();
@@ -2162,14 +2224,35 @@ namespace MiniFanControl
                 _refreshTimer.Dispose();
                 _refreshTimer = null;
             }
+            StopSingleInstanceWakeListener();
+
+            // Safe shutdown ordering:
+            // 1. Inhibit normal hardware writes immediately so no in-flight worker write can land after restore.
+            // 2. Stop and join the hardware worker thread while the external watchdog is still active.
+            // 3. Restore BIOS Auto (or hand off to background service) and verify read-back.
+            // 4. Dismiss the external watchdog LAST — if restore failed on live hardware, let the watchdog finish failsafe recovery.
+            if (_controller != null)
+            {
+                _controller.BeginShutdownWriteInhibit();
+                _controller.Stop(1500);
+            }
             bool handoffToService = (!_isUnitTest && !_demoMode && (_servicePausedByGui || _serviceResumeOnExit) && WindowsServiceHost.IsServiceInstalled());
+            bool dismissWatchdogCleanly = true;
             if (handoffToService)
             {
                 try { SaveSettings(); } catch { }
             }
             else
             {
-                RestoreHardwareSafeAutoIfNeeded();
+                dismissWatchdogCleanly = RestoreHardwareSafeAutoIfNeeded();
+            }
+            if (dismissWatchdogCleanly)
+            {
+                StopWatchdogSupervisorGracefully();
+            }
+            else
+            {
+                WatchdogSupervisor.LogWatchdogEvent("Shutdown BIOS Auto restore did not verify — leaving external watchdog armed for exit failsafe.");
             }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
             if (_headerLogoBox != null && _headerLogoBox.Image != null)

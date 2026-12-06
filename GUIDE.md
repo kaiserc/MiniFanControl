@@ -227,10 +227,13 @@ MiniFanControl features a custom high-contrast interface designed for maximum re
 - **Hardware Badge**: Displays the detected PC product model and processor (e.g., `NucBox K12 • Ryzen 7 8845HS` or `Ryzen AI 9 HX 370`). Clicking the badge opens the **Detected Hardware & Multi-Model Info** dialog.
 - **Subtitle**: Displays active EC register mapping profile, system-wide mutex state, and architecture.
 - **Tools & Drivers ▾ Dropdown**: Quick access to fan calibration, hardware probe exporter, demo simulation mode, global hotkeys toggle, and official GMKtec/AMD driver download pages.
-- **Theme Switcher**: Cycles through three carefully tuned themes:
+- **Theme Switcher**: Cycles through six carefully tuned themes (matching the `Theme` setting `0..5`):
+  - **System Auto**: Automatically follows Windows light/dark system preference.
   - **Dark**: High-contrast slate and midnight blue for low-light environments.
   - **Light**: Crisp alabaster with bold slate accents.
-  - **AMD Radeon**: Ruby red / crimson theme inspired by AMD Adrenalin software.
+  - **AMD Radeon Crimson**: Ruby red / crimson theme inspired by AMD Adrenalin software.
+  - **Afterburner**: Carbon-dark neon green telemetry theme inspired by classic GPU tuning utilities.
+  - **Xmas Edition**: Festive snow-white, charcoal, and crimson holiday theme.
 
 ### The High-Density Telemetry Gauge Boxes & Sparklines
 The top status card features high-density live hardware telemetry gauge boxes:

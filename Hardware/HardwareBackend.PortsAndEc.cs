@@ -422,7 +422,12 @@ namespace MiniFanControl
 
         public bool WriteReg(byte reg, byte val)
         {
-            if (Profile != null && Profile.IsReadOnly) return false; // Fail-closed: read-only unverified hardware protection
+            return WriteReg(reg, val, HardwareWriteAuthority.Normal);
+        }
+
+        public bool WriteReg(byte reg, byte val, HardwareWriteAuthority authority)
+        {
+            if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             if (!IsMutexSafeForLiveWrite()) return false; // Fail-closed: refuse live EC/Super I/O writes on Local\ fallback
             EnsureOpen();
             using (var lockScope = EcBusMutex.AcquireEc(30))
@@ -433,7 +438,7 @@ namespace MiniFanControl
                 }
                 if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                 {
-                    return WriteSuperIoHwReg(reg, val);
+                    return WriteSuperIoHwReg(reg, val, authority);
                 }
                 WriteRegInternal(reg, val);
                 byte readBack = ReadRegInternal(reg);

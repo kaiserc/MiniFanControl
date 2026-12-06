@@ -168,7 +168,12 @@ namespace MiniFanControl
                 DisplayLatencyMs = Math.Round(11.2 + _rng.Next(-8, 12) * 0.1, 1),
                 RenderLatencyMs = Math.Round(6.8 + _rng.Next(-5, 8) * 0.1, 1),
                 PresentFlipMode = "MPO Flip",
-                EtwLatencyActive = true
+                EtwLatencyActive = true,
+                SampledUtc = DateTime.UtcNow,
+                HasValidCpuTemp = (_cpuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C && _cpuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C),
+                HasValidGpuTemp = (_gpuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C && _gpuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C),
+                EcReadSucceeded = true,
+                LastEcReadUtc = DateTime.UtcNow
             };
         }
 

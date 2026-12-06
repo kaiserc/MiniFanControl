@@ -128,6 +128,35 @@ namespace MiniFanControl
             return RunGuiApplication(demoMode, startMinimized);
         }
 
+        private static volatile Func<bool> _activeCrashRestoreHandler;
+
+        internal static void RegisterActiveCrashRestoreHandler(Func<bool> handler)
+        {
+            _activeCrashRestoreHandler = handler;
+        }
+
+        internal static bool InvokeCrashRestoreFailsafe(bool demoMode)
+        {
+            Func<bool> handler = _activeCrashRestoreHandler;
+            if (handler != null)
+            {
+                try { return handler(); }
+                catch { }
+            }
+            if (demoMode) return true;
+            try
+            {
+                using (HardwareBackend hw = HardwareBackend.CreateAutoDetected())
+                {
+                    return hw.SetAuto(false, HardwareWriteAuthority.ShutdownRestore);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static int RunGuiApplication(bool demoMode, bool startMinimized)
         {
 #if NET5_0_OR_GREATER
@@ -139,23 +168,18 @@ namespace MiniFanControl
 
             Application.ThreadException += (s, e) =>
             {
-                try
-                {
-                    using (HardwareBackend hw = HardwareBackend.CreateAutoDetected()) { hw.SetAuto(); }
-                }
-                catch { }
+                // Route through active FanControllerService first so the worker thread is
+                // stopped and latched read-only BEFORE restoring BIOS Auto (preventing the
+                // next worker tick from overwriting the restore, and respecting --demo mode).
+                InvokeCrashRestoreFailsafe(demoMode);
                 MessageBox.Show(
-                    "An unexpected error occurred in MiniFanControl. Fans have been restored to BIOS Auto for hardware safety.\n\n" + e.Exception.Message,
+                    "An unexpected error occurred in MiniFanControl. Fan control has been stopped (latched read-only) and fans restored to BIOS Auto for hardware safety.\n\n" + e.Exception.Message,
                     "MiniFanControl - Safety Alert", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
 
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
-                try
-                {
-                    using (HardwareBackend hw = HardwareBackend.CreateAutoDetected()) { hw.SetAuto(); }
-                }
-                catch { }
+                InvokeCrashRestoreFailsafe(demoMode);
             };
 
             // Single-Instance Guard: Prevent dual GUI instances from racing on hardware control loops
