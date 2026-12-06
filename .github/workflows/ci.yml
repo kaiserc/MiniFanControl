@@ -54,13 +54,13 @@ jobs:
             $linesValid = $cov.coverage.'lines-valid'
             Write-Host "[COVERAGE] .NET 10 Line Coverage: $linePct% ($linesCovered / $linesValid) | Branch Coverage: $branchPct%"
             if ($env:GITHUB_STEP_SUMMARY) {
-              @"
-### .NET 10 Test & Coverage Summary
-| Metric | Value |
-| :--- | :---: |
-| **Line Coverage** | **$linePct%** ($linesCovered / $linesValid lines) |
-| **Branch Coverage** | **$branchPct%** |
-"@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              @(
+                "### .NET 10 Test & Coverage Summary"
+                "| Metric | Value |"
+                "| :--- | :---: |"
+                "| **Line Coverage** | **$linePct%** ($linesCovered / $linesValid lines) |"
+                "| **Branch Coverage** | **$branchPct%** |"
+              ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
 
