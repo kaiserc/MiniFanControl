@@ -104,14 +104,14 @@ namespace MiniFanControl
             }
         }
 
-        public const int EMERGENCY_TEMP_TRIP_C = 90;
+        public const int EMERGENCY_TEMP_TRIP_C = SafetyPolicy.EmergencyTempTripC;
 
-        public const int EMERGENCY_TEMP_RECOVER_C = 75;
+        public const int EMERGENCY_TEMP_RECOVER_C = SafetyPolicy.EmergencyTempRecoverC;
 
         public static bool CheckEmergencyThermalTripwire(int temp, ref bool activeState)
         {
             // Reject disconnected bus floats (0xFF = 255), sensor read errors, and uninitialized/floating sensor readings (0x7F = 127)
-            if (temp >= EMERGENCY_TEMP_TRIP_C && temp <= 115 && temp != 127)
+            if (temp >= EMERGENCY_TEMP_TRIP_C && temp <= SafetyPolicy.MaxValidSensorTempC && temp != SafetyPolicy.EmergencySensorRejectSentinel)
             {
                 activeState = true;
             }

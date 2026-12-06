@@ -323,7 +323,7 @@ namespace MiniFanControl
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat("APU / CPU Fan Tachometer: {0} RPM (PWM Duty: {1}%)\r\n", Fan1Rpm, Fan1Pct);
-            if (profile != null && profile.Id == "ryzen-hx370-ec")
+            if (profile != null && profile.UsesSuperIoControl)
             {
                 sb.AppendLine("• Hardware Sensor: IT8613E Super I/O Register 0x0E/0x19 (High/Low Tachometer Byte)");
             }
@@ -357,7 +357,7 @@ namespace MiniFanControl
             }
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat("System RAM / NVMe Fan Tachometer: {0} RPM (PWM Duty: {1}%)\r\n", Fan2Rpm, Fan2Pct);
-            if (profile != null && profile.Id == "ryzen-hx370-ec")
+            if (profile != null && profile.UsesSuperIoControl)
             {
                 sb.AppendLine("• Hardware Sensor: IT8613E Super I/O Register 0x0F/0x1A (High/Low Tachometer Byte)");
             }

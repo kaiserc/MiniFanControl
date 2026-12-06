@@ -237,55 +237,9 @@ namespace MiniFanControl
         {
             get
             {
-                return !_demoMode && _hw != null && _hw.Profile != null &&
-                       _hw.Profile.IsReadOnly &&
-                       (!_hw.Profile.IsVerified || _hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase));
+                return !_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.IsInherentlyReadOnly;
             }
         }
-        internal bool TestEvaluateAndApplyFanProfiles(int apuTemp) { return _controller != null && _controller.EvaluateAndApplyFanProfiles(apuTemp); }
-        internal void TestSetFanManual(int fanId, int pct) { ApplyFan(fanId, pct); }
-        internal void TestApplyAutoAll() { ApplyAutoAll(); }
-        internal FanCurveProfile ApuProfile
-        {
-            get { return _controller != null ? _controller.ApuProfile : _builtInProfiles[0]; }
-            set { if (_controller != null) _controller.ApuProfile = value; }
-        }
-        internal List<FanCurveProfile> CustomProfiles { get { return _customProfiles; } }
-        internal Label TestCpuTempLabel { get { return _cpuTile != null ? _cpuTile.ValueLabel : null; } }
-        internal Panel TestCpuTempBox { get { return _cpuTile; } }
-        internal string TestResolveTooltipText(Control c) { return ResolveTooltipText(c); }
-        internal Label TestFan1RpmLabel { get { return _fan1Tile != null ? _fan1Tile.ValueLabel : null; } }
-        internal Label TestOsdOpacityLabel { get { return _osdConfigPanel != null ? _osdConfigPanel.OpacityLabel : null; } }
-        internal Label TestOsdSnapLabel { get { return _osdConfigPanel != null ? _osdConfigPanel.SnapLabel : null; } }
-        internal Label TestOsdMetricsHeaderLabel { get { return _osdConfigPanel != null ? _osdConfigPanel.MetricsHeaderLabel : null; } }
-        internal Button TestOsdQuickPosBc { get { return _osdConfigPanel != null ? _osdConfigPanel.QuickPosBc : null; } }
-        internal Button TestOsdQuickPosBr { get { return _osdConfigPanel != null ? _osdConfigPanel.QuickPosBr : null; } }
-        internal CheckBox TestAutostartCb { get { return _autostartCb; } }
-        internal CheckBox TestAlwaysOnTopCb { get { return _alwaysOnTopCb; } }
-        internal Button TestTabLiveGraphBtn { get { return _tabLiveGraphBtn; } }
-        internal Button TestTabPerfGraphBtn { get { return _tabPerfGraphBtn; } }
-        internal Button TestTabApuCurveBtn { get { return _tabApuCurveBtn; } }
-        internal Button TestTabSysCurveBtn { get { return _tabSysCurveBtn; } }
-        internal Button TestTabOsdConfigBtn { get { return _tabOsdConfigBtn; } }
-        internal Panel TestModeCardPanel { get { return _modeCardPanel; } }
-        internal Panel TestWideRightPanel { get { return _wideRightPanel; } }
-        internal Panel TestFanCardPanel { get { return _fanCardPanel; } }
-        internal Panel TestOsdMetricsScrollPanel { get { return _osdConfigPanel != null ? _osdConfigPanel.MetricsScrollPanel : null; } }
-        internal Label TestManualFanHeaderLabel { get { return _manualFanHeaderLabel; } }
-        internal bool TestManualFanControlVisible { get { return _manualFanControlVisible; } }
-        internal LiveTelemetryCanvas TestLiveCanvas { get { return _liveCanvas; } }
-        internal LivePerformanceCanvas TestPerfCanvas { get { return _perfCanvas; } }
-        internal Button TestAutoTuneCustomBtn { get { return _autoTuneCustomBtn; } }
-        internal Button TestDeleteCustomBtn { get { return _deleteCustomBtn; } }
-        internal ComboBox TestCustomModeCombo { get { return _customModeCombo; } }
-        internal ComboBox TestSamplingCombo { get { return _samplingCombo; } }
-        internal int TestRefreshIntervalMs { get { return _refreshIntervalMs; } }
-        internal void TestSetRefreshInterval(int ms) { SetRefreshInterval(ms); }
-        internal void TestRunGuiCalibration() { RunGuiFanCalibration(); }
-        internal void TestRunAutoTuneCurve() { RunAutoTuneCurve(); }
-        internal void TestDeleteSelectedCustomMode() { DeleteSelectedCustomMode(); }
-        internal void TestSetGraphViewMode(bool showLive, bool showPerf, int hl) { SetGraphViewMode(showLive, showPerf, hl); }
-        internal void TestSetOsdConfigViewMode(bool show) { SetOsdConfigViewMode(show); }
         private volatile bool _watchdogStarted = false;
         private SessionEndingEventHandler _sessionEndingHandler;
         private PowerModeChangedEventHandler _powerModeChangedHandler;
@@ -821,17 +775,6 @@ namespace MiniFanControl
 
         private volatile bool _isSystemSuspended = false;
         private volatile bool _isDisplayOff = false;
-        internal bool TestIsSystemSuspended { get { return _isSystemSuspended; } }
-        internal bool TestIsDisplayOff { get { return _isDisplayOff; } }
-        internal bool TestHwWorkerPaused { get { return _hwWorkerPaused; } }
-        internal bool TestCloseToTray { get { return _closeToTray; } set { _closeToTray = value; } }
-        internal bool TestSilentSleepStandby { get { return _silentSleepStandby; } set { _silentSleepStandby = value; } }
-        internal void TestOnPowerSuspend() { OnPowerSuspend(); }
-        internal void TestOnPowerResume() { OnPowerResume(); }
-        internal uint TestInvokeSuspendResumeCallback(uint pbtType) { return OnNativeSuspendResumeNotification(IntPtr.Zero, pbtType, IntPtr.Zero); }
-        internal int TestPowerEventEpoch { get { return Volatile.Read(ref _powerEventEpoch); } }
-        internal void TestInvokePowerResumeForEpoch(int expectedEpoch) { OnPowerResumeIfEpochCurrent(expectedEpoch); }
-        internal static Guid ConsoleDisplayStateGuid { get { return GUID_CONSOLE_DISPLAY_STATE; } }
         internal void TestHandleModernStandbySettingChange(Guid settingGuid, byte data)
         {
             if (settingGuid == GUID_CONSOLE_DISPLAY_STATE || settingGuid == GUID_MONITOR_POWER_ON)
@@ -1586,7 +1529,7 @@ namespace MiniFanControl
         }
 
 
-        private string FormatRpmText(int rpm, bool manualSliderOverride, int manualPct, bool isRamping)
+        internal static string FormatRpmText(int rpm, bool manualSliderOverride, int manualPct, bool isRamping, int minSpinPct = -1)
         {
             if (isRamping)
             {
@@ -1594,7 +1537,8 @@ namespace MiniFanControl
             }
             if (rpm == 0)
             {
-                if (manualSliderOverride && manualPct > 0 && manualPct <= 27)
+                int calibratedFloor = (minSpinPct >= 14 && minSpinPct <= 50) ? minSpinPct : FanCurveProfile.ApuMinSpinPct;
+                if (manualSliderOverride && manualPct > 0 && manualPct < calibratedFloor)
                     return "0 RPM (Stall)";
                 return "0 RPM (Idle)";
             }
@@ -1849,7 +1793,8 @@ namespace MiniFanControl
             else
             {
                 int apuEval = _apuProfile != null ? _apuProfile.EvaluateApu(apuTemp) : st.Fan1Pct;
-                _pct1Label.Text = (st.Fan1Manual == 0) ? string.Format("Auto ({0})", ShortModeTag(apuModeName)) : string.Format("{0}% ({1})", apuEval, ShortModeTag(apuModeName));
+                string apuTag = ShortModeTag(_apuProfile, apuModeName);
+                _pct1Label.Text = (st.Fan1Manual == 0) ? string.Format("Auto ({0})", apuTag) : string.Format("{0}% ({1})", apuEval, apuTag);
                 _pct1Label.ForeColor = autoColor;
             }
 
@@ -1885,7 +1830,8 @@ namespace MiniFanControl
                 string nvmeTag = (st.NvmeTemp > apuTemp && st.NvmeTemp >= 50)
                     ? string.Format(" • NVMe {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.NvmeTemp, _useFahrenheit), tUnit)
                     : "";
-                _pct2Label.Text = (st.Fan2Manual == 0) ? string.Format("Auto ({0}{1})", ShortModeTag(sysModeName), nvmeTag) : string.Format("{0}% ({1}{2})", sysEval, ShortModeTag(sysModeName), nvmeTag);
+                string sysTag = ShortModeTag(_sysProfile, sysModeName);
+                _pct2Label.Text = (st.Fan2Manual == 0) ? string.Format("Auto ({0}{1})", sysTag, nvmeTag) : string.Format("{0}% ({1}{2})", sysEval, sysTag, nvmeTag);
                 _pct2Label.ForeColor = autoColor;
             }
 
@@ -1936,7 +1882,16 @@ namespace MiniFanControl
             if (_controller != null) _controller.RequestImmediateRefresh();
         }
 
-        private static string ShortModeTag(string modeName)
+        internal static string ShortModeTag(FanCurveProfile profile, string fallbackModeName = "Auto")
+        {
+            if (profile != null)
+            {
+                return profile.GetShortTag();
+            }
+            return ShortModeTag(fallbackModeName);
+        }
+
+        internal static string ShortModeTag(string modeName)
         {
             if (string.IsNullOrEmpty(modeName)) return "Auto";
             if (modeName.StartsWith("Balanced", StringComparison.OrdinalIgnoreCase)) return "Bal";

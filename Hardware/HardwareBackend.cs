@@ -33,9 +33,9 @@ namespace MiniFanControl
 
         public const uint EC_SIZE = 0x100;
 
-        public const int MIN_VALID_SENSOR_TEMP_C = 5;
-        public const int MAX_VALID_SENSOR_TEMP_C = 115;
-        public const double EC_CACHE_DISPLAY_MAX_AGE_SEC = 5.0;
+        public const int MIN_VALID_SENSOR_TEMP_C = SafetyPolicy.MinValidSensorTempC;
+        public const int MAX_VALID_SENSOR_TEMP_C = SafetyPolicy.MaxValidSensorTempC;
+        public const double EC_CACHE_DISPLAY_MAX_AGE_SEC = SafetyPolicy.EcCacheDisplayMaxAgeSec;
 
         private volatile bool _runtimeFailsafeLatched = false;
         private volatile bool _shutdownWriteInhibited = false;
@@ -63,7 +63,7 @@ namespace MiniFanControl
             if (Profile != null && Profile.IsReadOnly) return false;
             if (authority != HardwareWriteAuthority.Normal)
             {
-                if (Profile != null && (!Profile.IsVerified || Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase)))
+                if (Profile != null && !Profile.AllowsActiveWriteControl)
                     return false;
             }
             if (_shutdownWriteInhibited && authority != HardwareWriteAuthority.ShutdownRestore)
@@ -169,7 +169,7 @@ namespace MiniFanControl
                 if (profileWritable && NativeInpOut.IsDriverOpen())
                 {
                     ushort cId, hBase;
-                    bool allowWrites = (hw.Profile.Id == "ryzen-hx370-ec");
+                    bool allowWrites = hw.Profile.UsesSuperIoControl;
                     if (ProbeSuperIo(0x2E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
                     {
                         hw.SuperIoChipId = cId;

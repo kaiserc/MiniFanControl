@@ -1599,13 +1599,6 @@ namespace MiniFanControl
         private int _testClientWidthOverride = 0;
         private int _testClientHeightOverride = 0;
 
-        internal void TestApplyWideLayoutSize(int width, int height)
-        {
-            _testClientWidthOverride = width;
-            _testClientHeightOverride = height;
-            UpdateWideLayout();
-        }
-
         private void ApplyDynamicVerticalLayout(int rawClientH)
         {
             if (_modeCardPanel == null || _optCardPanel == null)

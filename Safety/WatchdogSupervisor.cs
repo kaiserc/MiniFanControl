@@ -220,7 +220,7 @@ namespace MiniFanControl
                     try
                     {
                         AppSettings saved = new AppSettings();
-                        saved.Load(null, hw, new List<FanCurveProfile>());
+                        saved.Load(null, hw, new List<FanCurveProfile>(), applyGlobalSideEffects: false);
                     }
                     catch { }
 

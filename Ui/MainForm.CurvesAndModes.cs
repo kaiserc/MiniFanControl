@@ -309,10 +309,10 @@ namespace MiniFanControl
             }
             else
             {
-                string apuModeStr = _apuManualOverride ? "Manual" : (_apuProfile != null ? _apuProfile.Name : "Balanced");
-                string sysModeStr = _sysManualOverride ? "Manual" : (_sysProfile != null ? _sysProfile.Name : "Balanced");
-                _tabApuCurveBtn.Text = string.Format("● APU Fan: {0}", ShortModeTag(apuModeStr));
-                _tabSysCurveBtn.Text = string.Format("● Sys Fan: {0}", ShortModeTag(sysModeStr));
+                string apuTag = _apuManualOverride ? "Manual" : ShortModeTag(_apuProfile, "Balanced");
+                string sysTag = _sysManualOverride ? "Manual" : ShortModeTag(_sysProfile, "Balanced");
+                _tabApuCurveBtn.Text = string.Format("● APU Fan: {0}", apuTag);
+                _tabSysCurveBtn.Text = string.Format("● Sys Fan: {0}", sysTag);
             }
             if (_tabLiveGraphBtn != null)
             {

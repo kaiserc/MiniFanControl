@@ -110,6 +110,13 @@ namespace MiniFanControl
                 error = "JSON payload is empty.";
                 return false;
             }
+            if (json.Length > SafetyPolicy.SimpleJsonMaxInputLength)
+            {
+                error = "JSON payload exceeds maximum allowed size (" + SafetyPolicy.SimpleJsonMaxInputLength.ToString(CultureInfo.InvariantCulture) + " chars).";
+                return false;
+            }
+
+            HashSet<string> seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 #if NET8_0_OR_GREATER
             try
@@ -124,6 +131,11 @@ namespace MiniFanControl
                     foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
                     {
                         string key = prop.Name;
+                        if (!seenKeys.Add(key))
+                        {
+                            error = "Duplicate JSON key '" + key + "'.";
+                            return false;
+                        }
                         if (allowedKeys != null && !allowedKeys.Contains(key))
                         {
                             error = "Unknown JSON key '" + key + "'.";
@@ -214,7 +226,12 @@ namespace MiniFanControl
                 string key;
                 if (!TryReadQuotedStringStrict(json, ref i, out key))
                 {
-                    error = "Unterminated string key at offset " + i.ToString(CultureInfo.InvariantCulture) + ".";
+                    error = "Invalid or unterminated string key at offset " + i.ToString(CultureInfo.InvariantCulture) + ".";
+                    return false;
+                }
+                if (!seenKeys.Add(key))
+                {
+                    error = "Duplicate JSON key '" + key + "'.";
                     return false;
                 }
                 if (allowedKeys != null && !allowedKeys.Contains(key))
@@ -288,9 +305,22 @@ namespace MiniFanControl
             while (pos < json.Length)
             {
                 char c = json[pos];
+                if (c < 0x20) return false; // RFC-8259: unescaped control characters prohibited in JSON strings
                 if (c == '\\')
                 {
                     if (pos + 1 >= json.Length) return false;
+                    char esc = json[pos + 1];
+                    if (esc == 'u')
+                    {
+                        if (pos + 5 >= json.Length) return false;
+                        int hexCode;
+                        if (!int.TryParse(json.Substring(pos + 2, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out hexCode))
+                            return false;
+                        pos += 6;
+                        continue;
+                    }
+                    if (esc != '"' && esc != '\\' && esc != '/' && esc != 'b' && esc != 'f' && esc != 'n' && esc != 'r' && esc != 't')
+                        return false;
                     pos += 2;
                     continue;
                 }
@@ -311,7 +341,8 @@ namespace MiniFanControl
             if (string.IsNullOrEmpty(literal)) return false;
             if (literal == "true" || literal == "false" || literal == "null") return true;
             double d;
-            return double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
+            return double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out d)
+                && !double.IsNaN(d) && !double.IsInfinity(d);
         }
 #endif
 
@@ -322,6 +353,7 @@ namespace MiniFanControl
         public static int ParseFlatObject(string json, Dictionary<string, string> target, bool stringsOnly = false)
         {
             if (string.IsNullOrWhiteSpace(json) || target == null) return 0;
+            if (json.Length > SafetyPolicy.SimpleJsonMaxInputLength * 4) return 0;
 
             int i = 0;
             int len = json.Length;
@@ -396,6 +428,7 @@ namespace MiniFanControl
                 char c = json[pos];
                 if (c == '\\')
                 {
+                    if (pos + 1 >= json.Length) { pos = json.Length; break; }
                     pos += 2;
                     continue;
                 }

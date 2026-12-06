@@ -44,8 +44,8 @@ namespace MiniFanControl
                 try { _lastStatus = _hw.GetStatus(); } catch { }
             }
             string initMode = (!_hasDualFans || _apuProfile == null)
-                ? ShortModeTag(_apuProfile != null ? _apuProfile.Name : "Auto")
-                : string.Format("{0}/{1}", ShortModeTag(_apuProfile.Name), ShortModeTag(_sysProfile != null ? _sysProfile.Name : _apuProfile.Name));
+                ? ShortModeTag(_apuProfile, "Auto")
+                : string.Format("{0}/{1}", ShortModeTag(_apuProfile, "Auto"), ShortModeTag(_sysProfile ?? _apuProfile, "Auto"));
             _overlayForm.UpdateMetrics(_lastStatus, initMode, _hasDualFans, GetCurrentOsdPowerModeSummary(_lastStatus));
 
             if (_showOverlay)
@@ -300,11 +300,11 @@ namespace MiniFanControl
         {
             if (IsReadOnlyMonitoringMode) return "Read-Only";
             if (_biosAutoControlActive) return "BIOS Auto";
-            string apuModeName = _apuManualOverride ? "Man" : (_apuProfile != null ? _apuProfile.Name : st.Mode);
-            string sysModeName = _sysManualOverride ? "Man" : (_sysProfile != null ? _sysProfile.Name : st.Mode);
-            return (!_hasDualFans || apuModeName == sysModeName)
-                ? ShortModeTag(apuModeName)
-                : string.Format("{0}/{1}", ShortModeTag(apuModeName), ShortModeTag(sysModeName));
+            string apuTag = _apuManualOverride ? "Man" : ShortModeTag(_apuProfile, st.Mode);
+            string sysTag = _sysManualOverride ? "Man" : ShortModeTag(_sysProfile, st.Mode);
+            return (!_hasDualFans || apuTag == sysTag)
+                ? apuTag
+                : string.Format("{0}/{1}", apuTag, sysTag);
         }
 
         private void SetOverlayVisible(bool visible)

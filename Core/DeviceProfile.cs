@@ -31,9 +31,28 @@ namespace MiniFanControl
         public bool HasDualFans   = true;
         public bool IsReadOnly    = false;
         public bool IsVerified    = true;
+        public bool UsesSuperIoControl = false;
         public string BoundManufacturer = "";
         public string BoundProductName  = "";
         public string BoundBaseBoard    = "";
+
+        /// <summary>True when this profile is the unverified fail-closed fallback ("unknown-safe").</summary>
+        public bool IsUnknownSafeFallback
+        {
+            get { return string.Equals(Id, "unknown-safe", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>True when hardware writes are permanently prohibited by this profile's capability/verification state.</summary>
+        public bool IsInherentlyReadOnly
+        {
+            get { return IsReadOnly && (!IsVerified || IsUnknownSafeFallback); }
+        }
+
+        /// <summary>True when this profile is verified and permitted to issue active fan/EC register writes.</summary>
+        public bool AllowsActiveWriteControl
+        {
+            get { return !IsReadOnly && IsVerified && !IsUnknownSafeFallback; }
+        }
 
         public DeviceProfile Clone()
         {
@@ -59,7 +78,8 @@ namespace MiniFanControl
                 Id = "ryzen-hx370-ec",
                 DisplayName = "Ryzen AI 9 HX 370 Mini PC (GMKtec EVO-X1 / TOPC TS-12C)",
                 ChipsetNotes = "ITE IT8613E Super I/O @ 0x2E/0x0A30 + EC • Single/Dual Blower • Radeon 890M via ADL2 / PMLOG",
-                HasDualFans = true
+                HasDualFans = true,
+                UsesSuperIoControl = true
             },
             new DeviceProfile
             {

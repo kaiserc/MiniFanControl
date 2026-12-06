@@ -1772,6 +1772,227 @@ namespace MiniFanControl
             Check(stallDetectOk,
                 "Runtime Fan Stall Detection Escalates to 100% & Distinguishes Disconnected Tachometer",
                 stallDetectDetail);
+
+            // 144. Centralized SafetyPolicy Constants & DeviceProfile Capability Flags
+            bool policyCapOk = false;
+            string policyCapDetail = "";
+            try
+            {
+                bool constantsAligned = (HardwareBackend.EMERGENCY_TEMP_TRIP_C == SafetyPolicy.EmergencyTempTripC)
+                    && (HardwareBackend.EMERGENCY_TEMP_RECOVER_C == SafetyPolicy.EmergencyTempRecoverC)
+                    && (HardwareBackend.MIN_VALID_SENSOR_TEMP_C == SafetyPolicy.MinValidSensorTempC)
+                    && (HardwareBackend.MAX_VALID_SENSOR_TEMP_C == SafetyPolicy.MaxValidSensorTempC)
+                    && (FanControllerService.SENSOR_INVALID_CONSECUTIVE_LIMIT == SafetyPolicy.SensorInvalidConsecutiveLimit)
+                    && (FanControllerService.FAN_STALL_CONSECUTIVE_LIMIT == SafetyPolicy.FanStallConsecutiveLimit);
+
+                DeviceProfile hx370 = DeviceProfile.FindProfile("ryzen-hx370-ec");
+                DeviceProfile k12 = DeviceProfile.FindProfile("gmktec-k12");
+                DeviceProfile unknown = DeviceProfile.FindProfile("unknown-safe");
+                DeviceProfile aries = DeviceProfile.FindProfile("adreamer-ariesbox10");
+
+                bool hxOk = hx370 != null && hx370.UsesSuperIoControl && hx370.AllowsActiveWriteControl && !hx370.IsInherentlyReadOnly;
+                bool k12Ok = k12 != null && !k12.UsesSuperIoControl && k12.AllowsActiveWriteControl && !k12.IsInherentlyReadOnly;
+                bool unkOk = unknown != null && unknown.IsUnknownSafeFallback && unknown.IsInherentlyReadOnly && !unknown.AllowsActiveWriteControl;
+                bool ariesOk = aries != null && !aries.IsUnknownSafeFallback && aries.IsInherentlyReadOnly && !aries.AllowsActiveWriteControl;
+
+                policyCapOk = constantsAligned && hxOk && k12Ok && unkOk && ariesOk;
+                policyCapDetail = string.Format("Const={0}, HX370={1}, K12={2}, Unknown={3}, Aries={4}",
+                    constantsAligned, hxOk, k12Ok, unkOk, ariesOk);
+            }
+            catch (Exception ex) { policyCapDetail = ex.Message; }
+            Check(policyCapOk,
+                "Centralized SafetyPolicy Constants & DeviceProfile Capability Flags",
+                policyCapDetail);
+
+            // 145. Pure AppSettings.Load (No Side Effects), .bak Corruption Fallback & SchemaVersion/JSON Save
+            bool settingsHardenOk = false;
+            string settingsHardenDetail = "";
+            string cfgTmpDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_Batch2Cfg_" + Guid.NewGuid().ToString("N"));
+            AppLanguage savedLang = Loc.CurrentLanguage;
+            int savedApuMin = FanCurveProfile.ApuMinSpinPct;
+            bool savedWinRing = NativeInpOut.AllowLegacyWinRing0Fallback;
+            try
+            {
+                Directory.CreateDirectory(cfgTmpDir);
+                string cfgPath = Path.Combine(cfgTmpDir, "minifancontrol.cfg");
+                string bakPath = cfgPath + ".bak";
+
+                // 1. Pure load must NOT mutate Loc, FanCurveProfile statics, or NativeInpOut
+                Loc.SetLanguage(AppLanguage.English);
+                FanCurveProfile.ApuMinSpinPct = 30;
+                NativeInpOut.AllowLegacyWinRing0Fallback = false;
+
+                File.WriteAllLines(cfgPath, new string[]
+                {
+                    "ConfigSchemaVersion=2",
+                    "Language=German",
+                    "ApuMinSpinPct=22",
+                    "AllowLegacyWinRing0=1",
+                    "RegCpuTemp=0x73",
+                    "CustomProfileJson=" + AppSettings.SerializeCustomProfileJson(
+                        new FanCurveProfile("JsonSavedCurve", false, -1,
+                            new CurvePoint[] { new CurvePoint(40, 25), new CurvePoint(85, 100) },
+                            new CurvePoint[] { new CurvePoint(40, 30), new CurvePoint(85, 90) }))
+                });
+
+                HardwareBackend pureHw = new HardwareBackend(DeviceProfile.KnownProfiles[0].Clone());
+                List<FanCurveProfile> pureCustoms = new List<FanCurveProfile>();
+                AppSettings pureLoad = new AppSettings();
+                pureLoad.LoadFromPath(cfgPath, null, pureHw, pureCustoms, applyGlobalSideEffects: false);
+
+                bool noGlobalMutation = (Loc.CurrentLanguage == AppLanguage.English)
+                    && (FanCurveProfile.ApuMinSpinPct == 30)
+                    && !NativeInpOut.AllowLegacyWinRing0Fallback;
+                bool pureParsed = pureLoad.LoadedLanguage.HasValue && pureLoad.LoadedLanguage.Value == AppLanguage.German
+                    && pureLoad.LoadedApuMinSpinPct.HasValue && pureLoad.LoadedApuMinSpinPct.Value == 22
+                    && pureLoad.AllowLegacyWinRing0
+                    && pureHw.Profile.RegCpuTemp == 0x73
+                    && pureCustoms.Count == 1 && pureCustoms[0].Name == "JsonSavedCurve";
+
+                // 2. Corrupt primary cfg (NUL bytes) must transparently recover from .bak
+                File.Copy(cfgPath, bakPath, true);
+                File.WriteAllText(cfgPath, "\0\0\0CORRUPT_BINARY_GARBAGE\0");
+
+                List<FanCurveProfile> recoveredCustoms = new List<FanCurveProfile>();
+                AppSettings recovered = new AppSettings();
+                recovered.LoadFromPath(cfgPath, null, null, recoveredCustoms, applyGlobalSideEffects: false);
+                bool bakRecovered = recovered.LoadedFromBackup
+                    && recovered.SchemaVersion == SafetyPolicy.ConfigSchemaVersion
+                    && recoveredCustoms.Count == 1 && recoveredCustoms[0].Name == "JsonSavedCurve";
+
+                settingsHardenOk = noGlobalMutation && pureParsed && bakRecovered;
+                settingsHardenDetail = string.Format("NoGlobalMutation={0}, PureParsed={1}, BakRecovered={2}",
+                    noGlobalMutation, pureParsed, bakRecovered);
+            }
+            catch (Exception ex) { settingsHardenDetail = ex.Message; }
+            finally
+            {
+                Loc.SetLanguage(savedLang);
+                FanCurveProfile.ApuMinSpinPct = savedApuMin;
+                NativeInpOut.AllowLegacyWinRing0Fallback = savedWinRing;
+                try { if (Directory.Exists(cfgTmpDir)) Directory.Delete(cfgTmpDir, true); } catch { }
+            }
+            Check(settingsHardenOk,
+                "Pure AppSettings.Load (Zero Side Effects), .bak Corruption Fallback & CustomProfileJson",
+                settingsHardenDetail);
+
+            // 146. SimpleJson Size Cap, Duplicate-Key Rejection & Parser Fuzz Resilience
+            bool jsonFuzzOk = false;
+            string jsonFuzzDetail = "";
+            try
+            {
+                string err;
+                Dictionary<string, string> d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                // Size cap enforcement
+                string oversized = "{\"a\":\"" + new string('x', SafetyPolicy.SimpleJsonMaxInputLength + 16) + "\"}";
+                bool sizeCapped = !SimpleJson.ParseFlatObjectStrict(oversized, d, null, out err);
+
+                // Duplicate key rejection (exact + case-insensitive)
+                d.Clear();
+                bool dupExactRejected = !SimpleJson.ParseFlatObjectStrict("{\"id\":\"a\",\"id\":\"b\"}", d, null, out err);
+                d.Clear();
+                bool dupCaseRejected = !SimpleJson.ParseFlatObjectStrict("{\"name\":\"a\",\"Name\":\"b\"}", d, null, out err);
+
+                // Hostile / malformed JSON fuzz corpus (must reject cleanly without throwing)
+                string[] hostilePayloads = new string[]
+                {
+                    "",
+                    "   ",
+                    "{",
+                    "{\"a\":\"unterminated",
+                    "{\"a\":\"trailing_slash\\",
+                    "{\"a\":\"bad_escape\\x41\"}",
+                    "{\"a\":\"bad_unicode\\u12\"}",
+                    "{\"a\":\"ctrl\nchar\"}",
+                    "{\"a\":\"nul\0char\"}",
+                    "{\"a\":[1,2,3]}",
+                    "{\"a\":{\"nested\":true}}",
+                    "{\"a\":1,} ",
+                    "{\"a\":1} trailing",
+                    "[\"array_root\"]",
+                    "{\"a\":NaN}",
+                    "{\"a\":Infinity}",
+                    "{\"a\":-Infinity}"
+                };
+                bool allHostileRejected = true;
+                for (int hi = 0; hi < hostilePayloads.Length; hi++)
+                {
+                    d.Clear();
+                    if (SimpleJson.ParseFlatObjectStrict(hostilePayloads[hi], d, null, out err))
+                    {
+                        allHostileRejected = false;
+                        break;
+                    }
+                }
+
+                // ParsePointList fuzz resilience (must never throw and must clamp all outputs)
+                string[] hostilePoints = new string[]
+                {
+                    null, "", ";;;", "abc:def", "99999999999999999:50", "-500:-20;200:500",
+                    "40:30:extra;60:", "45:50;\0;70:80", new string(';', 5000)
+                };
+                bool pointsFuzzSafe = true;
+                for (int pi = 0; pi < hostilePoints.Length; pi++)
+                {
+                    CurvePoint[] parsed = AppSettings.ParsePointList(hostilePoints[pi]);
+                    for (int k = 0; k < parsed.Length; k++)
+                    {
+                        if (parsed[k].Temp < FanCurveCanvas.MIN_TEMP || parsed[k].Temp > FanCurveCanvas.MAX_TEMP ||
+                            parsed[k].Pct < 0 || parsed[k].Pct > 100)
+                        {
+                            pointsFuzzSafe = false;
+                            break;
+                        }
+                    }
+                }
+
+                jsonFuzzOk = sizeCapped && dupExactRejected && dupCaseRejected && allHostileRejected && pointsFuzzSafe;
+                jsonFuzzDetail = string.Format("SizeCap={0}, DupExact={1}, DupCase={2}, HostileJson={3}, PointsFuzz={4}",
+                    sizeCapped, dupExactRejected, dupCaseRejected, allHostileRejected, pointsFuzzSafe);
+            }
+            catch (Exception ex) { jsonFuzzDetail = ex.Message; }
+            Check(jsonFuzzOk,
+                "SimpleJson Size Cap, Duplicate-Key Rejection & Parser Fuzz Resilience",
+                jsonFuzzDetail);
+
+            // 147. Calibrated FormatRpmText Stall Threshold & Locale-Independent ShortModeTag
+            bool uiTagRpmOk = false;
+            string uiTagRpmDetail = "";
+            try
+            {
+                // With calibrated floor = 22%, 24% manual @ 0 RPM is NOT below floor (Idle), while 20% IS Stall!
+                string rpmAt24With22Floor = MainForm.FormatRpmText(0, true, 24, false, 22);
+                string rpmAt20With22Floor = MainForm.FormatRpmText(0, true, 20, false, 22);
+                string rpmSpinning = MainForm.FormatRpmText(1420, true, 45, false, 22);
+                bool rpmFormatOk = (rpmAt24With22Floor == "0 RPM (Idle)")
+                    && (rpmAt20With22Floor == "0 RPM (Stall)")
+                    && (rpmSpinning == "1420 RPM");
+
+                // Locale-independent ShortTag: even if Name is translated, ShortModeTag(profile) preserves compact tag
+                FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                List<FanCurveProfile> examples = FanCurveProfile.CreateProtectedExamples();
+                FanCurveProfile localizedBal = new FanCurveProfile("Ausgewogen", true, 0, builtIns[0].ApuPoints, builtIns[0].SysPoints, false, builtIns[0].ShortTag);
+                FanCurveProfile localizedLlm = new FanCurveProfile("🔒 24/7 Serveur IA", false, -1, examples[2].ApuPoints, examples[2].SysPoints, true, examples[2].ShortTag);
+
+                string autoSum;
+                FanCurveProfile autoCurve = FanCurveProfile.SynthesizeAutoTunedCurve(new FanStatus { CpuTemp = 55, ApuPowerLimitWatts = 54 }, null, out autoSum, 0);
+
+                bool tagsOk = (MainForm.ShortModeTag(localizedBal) == "Bal")
+                    && (MainForm.ShortModeTag(localizedLlm) == "24/7 LLM")
+                    && (MainForm.ShortModeTag(autoCurve) == "AutoTune")
+                    && (MainForm.ShortModeTag(examples[0]) == "0-RPM")
+                    && (MainForm.ShortModeTag(examples[1]) == "Gaming")
+                    && (MainForm.ShortModeTag(examples[3]) == "MaxCool");
+
+                uiTagRpmOk = rpmFormatOk && tagsOk;
+                uiTagRpmDetail = string.Format("RpmFormat={0} (24%='{1}', 20%='{2}'), Tags={3}",
+                    rpmFormatOk, rpmAt24With22Floor, rpmAt20With22Floor, tagsOk);
+            }
+            catch (Exception ex) { uiTagRpmDetail = ex.Message; }
+            Check(uiTagRpmOk,
+                "Calibrated FormatRpmText Stall Floor & Locale-Independent FanCurveProfile.ShortTag",
+                uiTagRpmDetail);
         }
     }
 }

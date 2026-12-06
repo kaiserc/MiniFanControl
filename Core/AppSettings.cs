@@ -32,7 +32,34 @@ namespace MiniFanControl
         public int BiosPowerMode = -1; // -1 = follow profile/BIOS default, 0 = Balanced, 1 = Performance, 2 = Silent
         public string LegacyCustomName = null;
 
+        public int SchemaVersion = SafetyPolicy.ConfigSchemaVersion;
+        public AppLanguage? LoadedLanguage = null;
+        public int? LoadedApuMinSpinPct = null;
+        public int? LoadedSysMinSpinPct = null;
+        public int? LoadedApuMaxRpm = null;
+        public int? LoadedSysMaxRpm = null;
+        public string LoadedLastCalibratedDate = null;
+        public bool LoadedFromBackup = false;
+
         public readonly OsdOverlayConfig Osd = new OsdOverlayConfig();
+
+        /// <summary>
+        /// Explicitly applies parsed settings that affect process-wide singletons
+        /// (Loc language, FanCurveProfile calibration bounds, and NativeInpOut legacy driver opt-in).
+        /// </summary>
+        public void ApplyGlobalSideEffects()
+        {
+            if (LoadedLanguage.HasValue)
+            {
+                Loc.SetLanguage(LoadedLanguage.Value);
+            }
+            NativeInpOut.AllowLegacyWinRing0Fallback = AllowLegacyWinRing0;
+            if (LoadedApuMinSpinPct.HasValue) FanCurveProfile.ApuMinSpinPct = LoadedApuMinSpinPct.Value;
+            if (LoadedSysMinSpinPct.HasValue) FanCurveProfile.SysMinSpinPct = LoadedSysMinSpinPct.Value;
+            if (LoadedApuMaxRpm.HasValue) FanCurveProfile.ApuMaxRpm = LoadedApuMaxRpm.Value;
+            if (LoadedSysMaxRpm.HasValue) FanCurveProfile.SysMaxRpm = LoadedSysMaxRpm.Value;
+            if (LoadedLastCalibratedDate != null) FanCurveProfile.LastCalibratedDate = LoadedLastCalibratedDate;
+        }
 
         public static string GetSettingsPath()
         {
@@ -210,184 +237,276 @@ namespace MiniFanControl
 
         public void Load(SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles)
         {
-            LoadFromPath(GetSettingsPath(), sysInfo, hw, customProfiles);
+            LoadFromPath(GetSettingsPath(), sysInfo, hw, customProfiles, true);
+        }
+
+        public void Load(SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles, bool applyGlobalSideEffects)
+        {
+            LoadFromPath(GetSettingsPath(), sysInfo, hw, customProfiles, applyGlobalSideEffects);
         }
 
         public void LoadFromPath(string path, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles)
         {
+            LoadFromPath(path, sysInfo, hw, customProfiles, true);
+        }
+
+        private static bool IsCorruptConfigContent(string[] lines)
+        {
+            if (lines == null || lines.Length == 0) return true;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] != null && lines[i].IndexOf('\0') >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        public void LoadFromPath(string path, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles, bool applyGlobalSideEffects)
+        {
+            LoadedFromBackup = false;
             try
             {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+                if (string.IsNullOrEmpty(path)) return;
 
-                LegacyCustomName = null;
-                ApuModeName = null;
-                SysModeName = null;
-                DeviceProfile prof = sysInfo != null ? sysInfo.MatchedProfile : (hw != null && hw.Profile != null ? hw.Profile : DeviceProfile.KnownProfiles[0]);
-                bool profCloned = false;
-                Action ensureClonedProfile = delegate
+                string[] lines = null;
+                bool primaryUsable = false;
+                if (File.Exists(path))
                 {
-                    if (!profCloned && prof != null)
+                    try
                     {
-                        prof = prof.Clone();
-                        profCloned = true;
-                        if (sysInfo != null) sysInfo.MatchedProfile = prof;
-                        if (hw != null) hw.Profile = prof;
+                        lines = File.ReadAllLines(path);
+                        primaryUsable = !IsCorruptConfigContent(lines) && TryParseLines(lines, sysInfo, hw, customProfiles);
                     }
-                };
+                    catch (Exception ex)
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("Primary settings read failed: " + ex.Message);
+                        primaryUsable = false;
+                    }
+                }
 
-                foreach (string rawLine in File.ReadAllLines(path))
+                if (!primaryUsable)
                 {
-                    string line = rawLine.Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    if (line.StartsWith("CustomProfileJson=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string payload = line.Substring("CustomProfileJson=".Length).Trim();
-                        FanCurveProfile jsonProf;
-                        string jsonErr;
-                        if (TryParseCustomProfileJson(payload, out jsonProf, out jsonErr) && customProfiles != null)
-                        {
-                            CurveProfileCatalog.UpsertCustomProfile(customProfiles, jsonProf);
-                        }
-                        else if (!string.IsNullOrEmpty(jsonErr))
-                        {
-                            WatchdogSupervisor.LogWatchdogEvent("Ignored invalid CustomProfileJson entry: " + jsonErr);
-                        }
-                        continue;
-                    }
-
-                    if (line.StartsWith("CustomProfile=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string payload = line.Substring("CustomProfile=".Length);
-                        string[] segments = payload.Split('|');
-                        if (segments.Length >= 2)
-                        {
-                            string name = segments[0].Trim();
-                            CurvePoint[] apuPts = ParsePointList(segments[1]);
-                            CurvePoint[] sysPts = segments.Length >= 3 ? ParsePointList(segments[2]) : FanCurveProfile.ClonePoints(apuPts);
-                            if (!string.IsNullOrEmpty(name) && apuPts.Length >= 2 && customProfiles != null)
-                            {
-                                if (sysPts.Length < 2) sysPts = FanCurveProfile.ClonePoints(apuPts);
-                                FanCurveProfile loadedProf = new FanCurveProfile(name, false, -1, apuPts, sysPts);
-                                CurveProfileCatalog.UpsertCustomProfile(customProfiles, loadedProf);
-                            }
-                        }
-                        continue;
-                    }
-
-                    int eqIdx = line.IndexOf('=');
-                    if (eqIdx <= 0) continue;
-                    string k = line.Substring(0, eqIdx).Trim();
-                    string v = line.Substring(eqIdx + 1).Trim();
-
-                    if (Osd.TryParseSetting(k, v)) continue;
-
-                    byte regByte;
-                    int intVal;
-                    if (k == "ShowCpuTray") ShowCpuTray = ParseBool(v);
-                    else if (k == "ShowGpuTray") ShowGpuTray = ParseBool(v);
-                    else if (k == "ShowOverlay") ShowOverlay = ParseBool(v);
-                    else if (k == "LockOverlay") LockOverlay = ParseBool(v);
-                    else if (k == "Language")
+                    string bakPath = path + ".bak";
+                    if (File.Exists(bakPath))
                     {
                         try
                         {
-                            AppLanguage parsedLang = (AppLanguage)Enum.Parse(typeof(AppLanguage), v, true);
-                            Loc.SetLanguage(parsedLang);
-                        }
-                        catch (Exception ex)
-                        {
-                            WatchdogSupervisor.LogWatchdogEvent("Invalid Language setting '" + v + "': " + ex.Message);
-                        }
-                    }
-                    else if (k == "RestoreAutoOnExit") RestoreAutoOnExit = ParseBool(v);
-                    else if (k == "CloseToTray") CloseToTray = ParseBool(v);
-                    else if (k == "UseFahrenheit") UseFahrenheit = ParseBool(v);
-                    else if (k == "SilentSleepStandby") SilentSleepStandby = ParseBool(v);
-                    else if (k == "AutoPauseForAntiCheat") AutoPauseForAntiCheat = ParseBool(v);
-                    else if (k == "AutoSwitchWorkloads") AutoSwitchWorkloads = ParseBool(v);
-                    else if (k == "WorkloadRule")
-                    {
-                        WorkloadRule rule = WorkloadRule.Parse(v);
-                        if (rule != null)
-                        {
-                            int dupIdx = -1;
-                            for (int ri = 0; ri < WorkloadRules.Count; ri++)
+                            string[] bakLines = File.ReadAllLines(bakPath);
+                            if (!IsCorruptConfigContent(bakLines) && TryParseLines(bakLines, sysInfo, hw, customProfiles))
                             {
-                                if (WorkloadRules[ri].ProcessPattern.Equals(rule.ProcessPattern, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    dupIdx = ri;
-                                    break;
-                                }
-                            }
-                            if (dupIdx >= 0) WorkloadRules[dupIdx] = rule;
-                            else WorkloadRules.Add(rule);
-                        }
-                    }
-                    else if (k == "AlwaysOnTop") AlwaysOnTop = ParseBool(v);
-                    else if (k == "EnableHotkeys") EnableGlobalHotkeys = ParseBool(v);
-                    else if (k == "HasDualFans") HasDualFans = ParseBool(v);
-                    else if (k == "ShowSetupAssistant") ShowSetupAssistant = ParseBool(v);
-                    else if (k == "ShowDriverInstallPrompt") ShowDriverInstallPrompt = ParseBool(v);
-                    else if (k == "AllowLegacyWinRing0")
-                    {
-                        AllowLegacyWinRing0 = ParseBool(v);
-                        NativeInpOut.AllowLegacyWinRing0Fallback = AllowLegacyWinRing0;
-                    }
-                    else if (k == "HardwareProfile" || k == "ProfileId")
-                    {
-                        ProfileOverrideId = v;
-                        if (!v.Equals("auto", StringComparison.OrdinalIgnoreCase))
-                        {
-                            DeviceProfile explicitProf = DeviceProfile.FindProfile(v);
-                            if (explicitProf != null)
-                            {
-                                prof = explicitProf;
-                                profCloned = false;
-                                if (sysInfo != null) sysInfo.MatchedProfile = explicitProf;
-                                if (hw != null) hw.Profile = explicitProf;
+                                LoadedFromBackup = true;
+                                WatchdogSupervisor.LogWatchdogEvent("Primary config missing or corrupt; recovered settings from backup: " + bakPath);
                             }
                         }
+                        catch (Exception bakEx)
+                        {
+                            WatchdogSupervisor.LogWatchdogEvent("Backup settings read failed: " + bakEx.Message);
+                        }
                     }
-                    else if (k == "RefreshIntervalMs" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) RefreshIntervalMs = Math.Max(100, Math.Min(10000, intVal));
-                    else if (k == "ApuMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) FanCurveProfile.ApuMinSpinPct = Math.Max(14, Math.Min(45, intVal));
-                    else if (k == "SysMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) FanCurveProfile.SysMinSpinPct = Math.Max(14, Math.Min(45, intVal));
-                    else if (k == "ApuMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) FanCurveProfile.ApuMaxRpm = Math.Max(500, Math.Min(6000, intVal));
-                    else if (k == "SysMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) FanCurveProfile.SysMaxRpm = Math.Max(0, Math.Min(6000, intVal));
-                    else if (k == "LastCalibratedDate") FanCurveProfile.LastCalibratedDate = v;
-                    else if (k == "Theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= 0 && intVal <= 5)
-                    {
-                        ThemePref = (ThemePreference)intVal;
-                    }
-                    else if (k == "ActiveCustom") LegacyCustomName = v;
-                    else if (k == "ApuMode") ApuModeName = v;
-                    else if (k == "SysMode") SysModeName = v;
-                    else if (k == "BiosPowerMode" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= -1 && intVal <= 2) BiosPowerMode = intVal;
-                    else if (k == "RegModeStatus" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeStatus = regByte; }
-                    else if (k == "RegModeCmd" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeCmd = regByte; }
-                    else if (k == "RegFan1Ctrl" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Ctrl = regByte; }
-                    else if (k == "RegFan2Ctrl" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Ctrl = regByte; }
-                    else if (k == "RegFan1Hi" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Hi = regByte; }
-                    else if (k == "RegFan1Lo" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Lo = regByte; }
-                    else if (k == "RegFan2Hi" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Hi = regByte; }
-                    else if (k == "RegFan2Lo" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Lo = regByte; }
-                    else if (k == "RegCpuTemp" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegCpuTemp = regByte; }
-                    else if (k == "RegGpuTemp" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegGpuTemp = regByte; }
-                    else if ((k == "EcAccess" || k == "AccessMethod") && hw != null)
-                    {
-                        if (v.Equals("PortIo", StringComparison.OrdinalIgnoreCase) || v.Equals("Port", StringComparison.OrdinalIgnoreCase) || v.Equals("0x62", StringComparison.OrdinalIgnoreCase))
-                            hw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
-                        else if (v.Equals("PortIo6C", StringComparison.OrdinalIgnoreCase) || v.Equals("0x6C", StringComparison.OrdinalIgnoreCase))
-                            hw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo6C;
-                        else if (v.Equals("Mmio", StringComparison.OrdinalIgnoreCase))
-                            hw.AccessMethod = HardwareBackend.EcAccessMethod.Mmio;
-                    }
+                }
+
+                if (applyGlobalSideEffects)
+                {
+                    ApplyGlobalSideEffects();
                 }
             }
             catch (Exception ex)
             {
                 WatchdogSupervisor.LogWatchdogEvent("LoadSettings failed: " + ex.Message);
             }
+        }
+
+        private bool TryParseLines(string[] lines, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles)
+        {
+            if (lines == null || lines.Length == 0) return false;
+
+            LegacyCustomName = null;
+            ApuModeName = null;
+            SysModeName = null;
+            LoadedLanguage = null;
+            LoadedApuMinSpinPct = null;
+            LoadedSysMinSpinPct = null;
+            LoadedApuMaxRpm = null;
+            LoadedSysMaxRpm = null;
+            LoadedLastCalibratedDate = null;
+
+            DeviceProfile prof = sysInfo != null ? sysInfo.MatchedProfile : (hw != null && hw.Profile != null ? hw.Profile : DeviceProfile.KnownProfiles[0]);
+            bool profCloned = false;
+            Action ensureClonedProfile = delegate
+            {
+                if (!profCloned && prof != null)
+                {
+                    prof = prof.Clone();
+                    profCloned = true;
+                    if (sysInfo != null) sysInfo.MatchedProfile = prof;
+                    if (hw != null) hw.Profile = prof;
+                }
+            };
+
+            int validEntries = 0;
+
+            foreach (string rawLine in lines)
+            {
+                if (rawLine == null) continue;
+                string line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line)) continue;
+
+                if (line.StartsWith("CustomProfileJson=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string payload = line.Substring("CustomProfileJson=".Length).Trim();
+                    FanCurveProfile jsonProf;
+                    string jsonErr;
+                    if (TryParseCustomProfileJson(payload, out jsonProf, out jsonErr))
+                    {
+                        validEntries++;
+                        if (customProfiles != null)
+                            CurveProfileCatalog.UpsertCustomProfile(customProfiles, jsonProf);
+                    }
+                    else if (!string.IsNullOrEmpty(jsonErr))
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("Ignored invalid CustomProfileJson entry: " + jsonErr);
+                    }
+                    continue;
+                }
+
+                if (line.StartsWith("CustomProfile=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string payload = line.Substring("CustomProfile=".Length);
+                    string[] segments = payload.Split('|');
+                    if (segments.Length >= 2)
+                    {
+                        string name = segments[0].Trim();
+                        CurvePoint[] apuPts = ParsePointList(segments[1]);
+                        CurvePoint[] sysPts = segments.Length >= 3 ? ParsePointList(segments[2]) : FanCurveProfile.ClonePoints(apuPts);
+                        if (!string.IsNullOrEmpty(name) && apuPts.Length >= 2)
+                        {
+                            validEntries++;
+                            if (customProfiles != null)
+                            {
+                                if (sysPts.Length < 2) sysPts = FanCurveProfile.ClonePoints(apuPts);
+                                FanCurveProfile loadedProf = new FanCurveProfile(name, false, -1, apuPts, sysPts);
+                                CurveProfileCatalog.UpsertCustomProfile(customProfiles, loadedProf);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                int eqIdx = line.IndexOf('=');
+                if (eqIdx <= 0) continue;
+                string k = line.Substring(0, eqIdx).Trim();
+                string v = line.Substring(eqIdx + 1).Trim();
+                if (string.IsNullOrEmpty(k)) continue;
+
+                if (Osd.TryParseSetting(k, v)) { validEntries++; continue; }
+
+                byte regByte;
+                int intVal;
+                if (k == "ConfigSchemaVersion" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SchemaVersion = intVal; validEntries++; }
+                else if (k == "ShowCpuTray") { ShowCpuTray = ParseBool(v); validEntries++; }
+                else if (k == "ShowGpuTray") { ShowGpuTray = ParseBool(v); validEntries++; }
+                else if (k == "ShowOverlay") { ShowOverlay = ParseBool(v); validEntries++; }
+                else if (k == "LockOverlay") { LockOverlay = ParseBool(v); validEntries++; }
+                else if (k == "Language")
+                {
+                    try
+                    {
+                        AppLanguage parsedLang = (AppLanguage)Enum.Parse(typeof(AppLanguage), v, true);
+                        LoadedLanguage = parsedLang;
+                        validEntries++;
+                    }
+                    catch (Exception ex)
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("Invalid Language setting '" + v + "': " + ex.Message);
+                    }
+                }
+                else if (k == "RestoreAutoOnExit") { RestoreAutoOnExit = ParseBool(v); validEntries++; }
+                else if (k == "CloseToTray") { CloseToTray = ParseBool(v); validEntries++; }
+                else if (k == "UseFahrenheit") { UseFahrenheit = ParseBool(v); validEntries++; }
+                else if (k == "SilentSleepStandby") { SilentSleepStandby = ParseBool(v); validEntries++; }
+                else if (k == "AutoPauseForAntiCheat") { AutoPauseForAntiCheat = ParseBool(v); validEntries++; }
+                else if (k == "AutoSwitchWorkloads") { AutoSwitchWorkloads = ParseBool(v); validEntries++; }
+                else if (k == "WorkloadRule")
+                {
+                    WorkloadRule rule = WorkloadRule.Parse(v);
+                    if (rule != null)
+                    {
+                        validEntries++;
+                        int dupIdx = -1;
+                        for (int ri = 0; ri < WorkloadRules.Count; ri++)
+                        {
+                            if (WorkloadRules[ri].ProcessPattern.Equals(rule.ProcessPattern, StringComparison.OrdinalIgnoreCase))
+                            {
+                                dupIdx = ri;
+                                break;
+                            }
+                        }
+                        if (dupIdx >= 0) WorkloadRules[dupIdx] = rule;
+                        else WorkloadRules.Add(rule);
+                    }
+                }
+                else if (k == "AlwaysOnTop") { AlwaysOnTop = ParseBool(v); validEntries++; }
+                else if (k == "EnableHotkeys") { EnableGlobalHotkeys = ParseBool(v); validEntries++; }
+                else if (k == "HasDualFans") { HasDualFans = ParseBool(v); validEntries++; }
+                else if (k == "ShowSetupAssistant") { ShowSetupAssistant = ParseBool(v); validEntries++; }
+                else if (k == "ShowDriverInstallPrompt") { ShowDriverInstallPrompt = ParseBool(v); validEntries++; }
+                else if (k == "AllowLegacyWinRing0")
+                {
+                    AllowLegacyWinRing0 = ParseBool(v);
+                    validEntries++;
+                }
+                else if (k == "HardwareProfile" || k == "ProfileId")
+                {
+                    ProfileOverrideId = v;
+                    validEntries++;
+                    if (!v.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DeviceProfile explicitProf = DeviceProfile.FindProfile(v);
+                        if (explicitProf != null)
+                        {
+                            prof = explicitProf;
+                            profCloned = false;
+                            if (sysInfo != null) sysInfo.MatchedProfile = explicitProf;
+                            if (hw != null) hw.Profile = explicitProf;
+                        }
+                    }
+                }
+                else if (k == "RefreshIntervalMs" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { RefreshIntervalMs = Math.Max(100, Math.Min(10000, intVal)); validEntries++; }
+                else if (k == "ApuMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMinSpinPct = Math.Max(14, Math.Min(45, intVal)); validEntries++; }
+                else if (k == "SysMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMinSpinPct = Math.Max(14, Math.Min(45, intVal)); validEntries++; }
+                else if (k == "ApuMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMaxRpm = Math.Max(500, Math.Min(6000, intVal)); validEntries++; }
+                else if (k == "SysMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMaxRpm = Math.Max(0, Math.Min(6000, intVal)); validEntries++; }
+                else if (k == "LastCalibratedDate") { LoadedLastCalibratedDate = v; validEntries++; }
+                else if (k == "Theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= 0 && intVal <= 5)
+                {
+                    ThemePref = (ThemePreference)intVal;
+                    validEntries++;
+                }
+                else if (k == "ActiveCustom") { LegacyCustomName = v; validEntries++; }
+                else if (k == "ApuMode") { ApuModeName = v; validEntries++; }
+                else if (k == "SysMode") { SysModeName = v; validEntries++; }
+                else if (k == "BiosPowerMode" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= -1 && intVal <= 2) { BiosPowerMode = intVal; validEntries++; }
+                else if (k == "RegModeStatus" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeStatus = regByte; validEntries++; }
+                else if (k == "RegModeCmd" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeCmd = regByte; validEntries++; }
+                else if (k == "RegFan1Ctrl" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Ctrl = regByte; validEntries++; }
+                else if (k == "RegFan2Ctrl" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Ctrl = regByte; validEntries++; }
+                else if (k == "RegFan1Hi" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Hi = regByte; validEntries++; }
+                else if (k == "RegFan1Lo" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan1Lo = regByte; validEntries++; }
+                else if (k == "RegFan2Hi" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Hi = regByte; validEntries++; }
+                else if (k == "RegFan2Lo" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegFan2Lo = regByte; validEntries++; }
+                else if (k == "RegCpuTemp" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegCpuTemp = regByte; validEntries++; }
+                else if (k == "RegGpuTemp" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegGpuTemp = regByte; validEntries++; }
+                else if ((k == "EcAccess" || k == "AccessMethod") && hw != null)
+                {
+                    if (v.Equals("PortIo", StringComparison.OrdinalIgnoreCase) || v.Equals("Port", StringComparison.OrdinalIgnoreCase) || v.Equals("0x62", StringComparison.OrdinalIgnoreCase))
+                    { hw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62; validEntries++; }
+                    else if (v.Equals("PortIo6C", StringComparison.OrdinalIgnoreCase) || v.Equals("0x6C", StringComparison.OrdinalIgnoreCase))
+                    { hw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo6C; validEntries++; }
+                    else if (v.Equals("Mmio", StringComparison.OrdinalIgnoreCase))
+                    { hw.AccessMethod = HardwareBackend.EcAccessMethod.Mmio; validEntries++; }
+                }
+            }
+            return validEntries > 0;
         }
 
         public static void WriteAllLinesAtomic(string path, string[] lines)
@@ -423,6 +542,7 @@ namespace MiniFanControl
             try
             {
                 List<string> lines = new List<string>();
+                lines.Add("ConfigSchemaVersion=" + SafetyPolicy.ConfigSchemaVersion.ToString(CultureInfo.InvariantCulture));
                 lines.Add("ShowCpuTray=" + (ShowCpuTray ? "1" : "0"));
                 lines.Add("ShowGpuTray=" + (ShowGpuTray ? "1" : "0"));
                 lines.Add("ShowOverlay=" + (ShowOverlay ? "1" : "0"));
@@ -464,7 +584,7 @@ namespace MiniFanControl
                 {
                     foreach (FanCurveProfile cp in customProfiles)
                     {
-                        lines.Add("CustomProfile=" + cp.Name.Replace("|", "/") + "|" + FormatPointList(cp.ApuPoints) + "|" + FormatPointList(cp.SysPoints));
+                        lines.Add("CustomProfileJson=" + SerializeCustomProfileJson(cp));
                     }
                 }
 

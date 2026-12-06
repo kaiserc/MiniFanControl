@@ -36,11 +36,11 @@ namespace MiniFanControl
         private bool _readOnlyFailsafeLatched = false;
         private bool _latchedAutoRestored = false;
         private DateTime _lastLatchedAutoRetryUtc = DateTime.MinValue;
-        public static readonly TimeSpan LatchedAutoRetryInterval = TimeSpan.FromSeconds(5);
+        public static readonly TimeSpan LatchedAutoRetryInterval = SafetyPolicy.LatchedAutoRetryInterval;
 
-        public const int SENSOR_INVALID_CONSECUTIVE_LIMIT = 5;
-        public const int FAN_STALL_CONSECUTIVE_LIMIT = 5;
-        public static readonly TimeSpan SensorStaleTimeout = TimeSpan.FromSeconds(10);
+        public const int SENSOR_INVALID_CONSECUTIVE_LIMIT = SafetyPolicy.SensorInvalidConsecutiveLimit;
+        public const int FAN_STALL_CONSECUTIVE_LIMIT = SafetyPolicy.FanStallConsecutiveLimit;
+        public static readonly TimeSpan SensorStaleTimeout = SafetyPolicy.SensorStaleTimeout;
 
         private DateTime _lastValidTempUtc = DateTime.MinValue;
         private int _consecutiveInvalidTempSamples = 0;
@@ -330,9 +330,7 @@ namespace MiniFanControl
             {
                 bool demo;
                 lock (_stateLock) { demo = _demoMode; }
-                return !demo && _hw != null && _hw.Profile != null &&
-                       _hw.Profile.IsReadOnly &&
-                       (!_hw.Profile.IsVerified || _hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase));
+                return !demo && _hw != null && _hw.Profile != null && _hw.Profile.IsInherentlyReadOnly;
             }
         }
 
@@ -542,7 +540,7 @@ namespace MiniFanControl
                 _hw.SetRuntimeFailsafeLatched(false);
             }
 
-            if (_hw != null && _hw.Profile != null && _hw.Profile.IsVerified && !_hw.Profile.Id.Equals("unknown-safe", StringComparison.OrdinalIgnoreCase))
+            if (_hw != null && _hw.Profile != null && _hw.Profile.AllowsActiveWriteControl)
             {
                 try { _hw.ReinitializeHardwareAfterResume(); }
                 catch (Exception ex)
@@ -667,7 +665,7 @@ namespace MiniFanControl
                 {
                     return false;
                 }
-                if ((DateTime.UtcNow - lastDriverReinitUtc).TotalSeconds >= 5.0)
+                if ((DateTime.UtcNow - lastDriverReinitUtc).TotalSeconds >= SafetyPolicy.DriverRecoveryRetrySeconds)
                 {
                     lock (_stateLock) { _lastDriverReinitAttemptUtc = DateTime.UtcNow; }
                     WatchdogSupervisor.LogWatchdogEvent("Hardware driver disconnected mid-session after active fan writes — attempting recovery...");
@@ -903,7 +901,7 @@ namespace MiniFanControl
                     sysUsesNativeEcAuto = (sysProf.BuiltInCode != 3);
                 }
 
-                if (sysUsesNativeEcAuto && (snapshot.NvmeTemp >= 65 || snapshot.NpuActivityPct >= 15))
+                if (sysUsesNativeEcAuto && (snapshot.NvmeTemp >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct))
                 {
                     sysUsesNativeEcAuto = false;
                 }
@@ -917,16 +915,16 @@ namespace MiniFanControl
             }
 
             int npuBoost = 0;
-            if (snapshot.NpuActivityPct >= 10)
+            if (snapshot.NpuActivityPct >= SafetyPolicy.NpuBoostTriggerPct)
             {
-                npuBoost = (int)Math.Round(snapshot.NpuActivityPct * 0.35);
+                npuBoost = (int)Math.Round(snapshot.NpuActivityPct * SafetyPolicy.NpuBoostTempMultiplier);
             }
             int effectiveApuTemp = apuTemp + npuBoost;
 
             // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for APU and Sys thermal sources
-            bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && effectiveApuTemp < lastApuEvalTemp && (lastApuEvalTemp - effectiveApuTemp) < 4);
+            bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && effectiveApuTemp < lastApuEvalTemp && (lastApuEvalTemp - effectiveApuTemp) < SafetyPolicy.CooldownHysteresisC);
             int sysThermalSource = (snapshot.NvmeTemp > 0) ? Math.Max(effectiveApuTemp, snapshot.NvmeTemp) : effectiveApuTemp;
-            bool withinSysCooldownHysteresis = (lastSysEvalTemp > 0 && sysThermalSource < lastSysEvalTemp && (lastSysEvalTemp - sysThermalSource) < 4);
+            bool withinSysCooldownHysteresis = (lastSysEvalTemp > 0 && sysThermalSource < lastSysEvalTemp && (lastSysEvalTemp - sysThermalSource) < SafetyPolicy.CooldownHysteresisC);
 
             try
             {
@@ -970,8 +968,8 @@ namespace MiniFanControl
                         int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
                         // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
                         // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
-                        bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= 5;
-                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= 2) || regPct == 100)
+                        bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
+                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || regPct == 100)
                         {
                             bool ok = demo ? _demo.SetFan(1, regPct) : _hw.SetFan(1, regPct);
                             if (ok)
@@ -1024,8 +1022,8 @@ namespace MiniFanControl
                         int targetSys = sysProf.EvaluateSys(sysThermalSource);
                         int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
                         // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
-                        bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= 5;
-                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= 2) || regPct == 100)
+                        bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
+                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || regPct == 100)
                         {
                             bool ok = demo ? _demo.SetFan(2, regPct) : _hw.SetFan(2, regPct);
                             if (ok)
@@ -1051,7 +1049,7 @@ namespace MiniFanControl
                                 {
                                     _fan2ConsecutiveWriteFailures++;
                                     f2Fails = _fan2ConsecutiveWriteFailures;
-                                    if (f2Fails >= 5 && regPct >= 30 && snapshot.Fan2Rpm == 0)
+                                    if (f2Fails >= SafetyPolicy.Fan2AdaptConsecutiveFailures && regPct >= SafetyPolicy.Fan2AdaptMinDutyPct && snapshot.Fan2Rpm == 0)
                                     {
                                         _hasDualFans = false;
                                         adaptToSingle = true;
@@ -1100,8 +1098,8 @@ namespace MiniFanControl
             bool apuStallTrigger = false;
             bool sysStallTrigger = false;
 
-            int apuStallFloor = Math.Max(FanCurveProfile.ApuMinSpinPct + 5, 35);
-            int sysStallFloor = Math.Max(FanCurveProfile.SysMinSpinPct + 5, 35);
+            int apuStallFloor = Math.Max(FanCurveProfile.ApuMinSpinPct + SafetyPolicy.FanStallMarginAboveFloorPct, SafetyPolicy.FanStallMinCommandPct);
+            int sysStallFloor = Math.Max(FanCurveProfile.SysMinSpinPct + SafetyPolicy.FanStallMarginAboveFloorPct, SafetyPolicy.FanStallMinCommandPct);
 
             lock (_stateLock)
             {
@@ -1196,7 +1194,7 @@ namespace MiniFanControl
                 _consecutiveWriteFailures++;
                 fails = _consecutiveWriteFailures;
                 _lastHardwareWriteError = errorDetail;
-                if (fails >= 10 && !_readOnlyFailsafeLatched)
+                if (fails >= SafetyPolicy.MaxConsecutiveWriteFailuresBeforeLatch && !_readOnlyFailsafeLatched)
                 {
                     _readOnlyFailsafeLatched = true;
                     escalate = true;

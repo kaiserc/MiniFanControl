@@ -58,6 +58,7 @@ namespace MiniFanControl
         }
 
         public string Name;
+        public string ShortTag; // Locale-independent compact badge label (e.g. "Bal", "Perf", "24/7 LLM", "AutoTune")
         public bool IsBuiltIn;
         public int BuiltInCode; // 0=Balanced, 1=Performance, 2=Silent, 3=AI Workload, -1=Custom
         public bool IsProtectedExample;
@@ -66,9 +67,10 @@ namespace MiniFanControl
         public CurvePoint[] DefaultApuPoints;
         public CurvePoint[] DefaultSysPoints;
 
-        public FanCurveProfile(string name, bool isBuiltIn, int builtInCode, CurvePoint[] apuPoints, CurvePoint[] sysPoints, bool isProtectedExample = false)
+        public FanCurveProfile(string name, bool isBuiltIn, int builtInCode, CurvePoint[] apuPoints, CurvePoint[] sysPoints, bool isProtectedExample = false, string shortTag = null)
         {
             Name = name;
+            ShortTag = shortTag;
             IsBuiltIn = isBuiltIn;
             BuiltInCode = builtInCode;
             ApuPoints = apuPoints;
@@ -79,6 +81,28 @@ namespace MiniFanControl
                 DefaultApuPoints = ClonePoints(ApuPoints);
                 DefaultSysPoints = ClonePoints(SysPoints);
             }
+        }
+
+        /// <summary>
+        /// Returns the profile's explicit compact display tag (safe under localization),
+        /// falling back to BuiltInCode or a clean truncated form of Name for custom user curves.
+        /// </summary>
+        public string GetShortTag()
+        {
+            if (!string.IsNullOrWhiteSpace(ShortTag)) return ShortTag;
+            if (IsBuiltIn)
+            {
+                switch (BuiltInCode)
+                {
+                    case 0: return "Bal";
+                    case 1: return "Perf";
+                    case 2: return "Sil";
+                    case 3: return "AI";
+                }
+            }
+            if (string.IsNullOrEmpty(Name)) return "Auto";
+            string clean = Name.Replace("🔒 ", "").Replace("✨ ", "").Trim();
+            return clean.Length > 10 ? clean.Substring(0, 10).TrimEnd() : clean;
         }
 
         public void ResetToDefaults()
@@ -95,16 +119,20 @@ namespace MiniFanControl
             {
                 new FanCurveProfile("Balanced", true, 0,
                     new CurvePoint[] { new CurvePoint(40, 0),  new CurvePoint(48, 35), new CurvePoint(65, 55), new CurvePoint(78, 80), new CurvePoint(88, 100) },
-                    new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(55, 42), new CurvePoint(70, 52), new CurvePoint(80, 65), new CurvePoint(90, 80) }),
+                    new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(55, 42), new CurvePoint(70, 52), new CurvePoint(80, 65), new CurvePoint(90, 80) },
+                    false, "Bal"),
                 new FanCurveProfile("Performance", true, 1,
                     new CurvePoint[] { new CurvePoint(38, 40), new CurvePoint(50, 55), new CurvePoint(62, 75), new CurvePoint(74, 92), new CurvePoint(84, 100) },
-                    new CurvePoint[] { new CurvePoint(38, 45), new CurvePoint(52, 58), new CurvePoint(66, 72), new CurvePoint(78, 85), new CurvePoint(88, 100) }),
+                    new CurvePoint[] { new CurvePoint(38, 45), new CurvePoint(52, 58), new CurvePoint(66, 72), new CurvePoint(78, 85), new CurvePoint(88, 100) },
+                    false, "Perf"),
                 new FanCurveProfile("Silent", true, 2,
                     new CurvePoint[] { new CurvePoint(48, 0),  new CurvePoint(56, 30), new CurvePoint(70, 45), new CurvePoint(82, 70), new CurvePoint(92, 100) },
-                    new CurvePoint[] { new CurvePoint(45, 30), new CurvePoint(60, 34), new CurvePoint(72, 42), new CurvePoint(84, 52), new CurvePoint(92, 65) }),
+                    new CurvePoint[] { new CurvePoint(45, 30), new CurvePoint(60, 34), new CurvePoint(72, 42), new CurvePoint(84, 52), new CurvePoint(92, 65) },
+                    false, "Sil"),
                 new FanCurveProfile("AI Workload", true, 3,
                     new CurvePoint[] { new CurvePoint(38, 35), new CurvePoint(48, 50), new CurvePoint(60, 70), new CurvePoint(72, 88), new CurvePoint(82, 100) },
-                    new CurvePoint[] { new CurvePoint(35, 45), new CurvePoint(46, 60), new CurvePoint(58, 75), new CurvePoint(70, 90), new CurvePoint(80, 100) })
+                    new CurvePoint[] { new CurvePoint(35, 45), new CurvePoint(46, 60), new CurvePoint(58, 75), new CurvePoint(70, 90), new CurvePoint(80, 100) },
+                    false, "AI")
             };
         }
 
@@ -119,7 +147,7 @@ namespace MiniFanControl
                 -1,
                 new CurvePoint[] { new CurvePoint(48, 0), new CurvePoint(54, 30), new CurvePoint(68, 48), new CurvePoint(80, 72), new CurvePoint(90, 100) },
                 new CurvePoint[] { new CurvePoint(45, 30), new CurvePoint(58, 34), new CurvePoint(70, 42), new CurvePoint(82, 55), new CurvePoint(90, 70) },
-                true));
+                true, "0-RPM"));
 
             // 2. Gaming Sweet-Spot (Acoustic Knee) — holds below 58% PWM through 72°C where blower noise stays low
             list.Add(new FanCurveProfile(
@@ -128,7 +156,7 @@ namespace MiniFanControl
                 -1,
                 new CurvePoint[] { new CurvePoint(42, 32), new CurvePoint(56, 44), new CurvePoint(72, 58), new CurvePoint(82, 82), new CurvePoint(90, 100) },
                 new CurvePoint[] { new CurvePoint(42, 36), new CurvePoint(56, 46), new CurvePoint(70, 56), new CurvePoint(82, 72), new CurvePoint(90, 88) },
-                true));
+                true, "Gaming"));
 
             // 3. 24/7 Server / Local LLM Sustained — continuous low-RPM airflow with elevated Sys Fan for DDR5/NVMe
             list.Add(new FanCurveProfile(
@@ -137,7 +165,7 @@ namespace MiniFanControl
                 -1,
                 new CurvePoint[] { new CurvePoint(38, 34), new CurvePoint(50, 46), new CurvePoint(64, 64), new CurvePoint(76, 84), new CurvePoint(86, 100) },
                 new CurvePoint[] { new CurvePoint(36, 44), new CurvePoint(48, 56), new CurvePoint(60, 70), new CurvePoint(72, 85), new CurvePoint(84, 100) },
-                true));
+                true, "24/7 LLM"));
 
             // 4. Max Cooling / Benchmark — early aggressive ramp keeping APU under 75°C for max Zen 4/5 Boost clocks
             list.Add(new FanCurveProfile(
@@ -146,7 +174,7 @@ namespace MiniFanControl
                 -1,
                 new CurvePoint[] { new CurvePoint(35, 45), new CurvePoint(46, 62), new CurvePoint(58, 78), new CurvePoint(70, 94), new CurvePoint(78, 100) },
                 new CurvePoint[] { new CurvePoint(35, 50), new CurvePoint(48, 65), new CurvePoint(60, 80), new CurvePoint(72, 95), new CurvePoint(80, 100) },
-                true));
+                true, "MaxCool"));
 
             return list;
         }
@@ -272,7 +300,7 @@ namespace MiniFanControl
             summary = string.Format("✓ Auto-Tuned for {0}{1}W TDP (Idle ≤{2}°C @ {3}%, Knee {4}% @ {5}°C, 100% @ {6}°C)",
                 modeTag, tdpWatts, idleTemp, apuFloor, kneePct, kneeTemp, maxTemp);
 
-            return new FanCurveProfile(curveName, false, -1, apuPts, sysPts, false);
+            return new FanCurveProfile(curveName, false, -1, apuPts, sysPts, false, "AutoTune");
         }
 
         public static CurvePoint[] ClonePoints(CurvePoint[] src)
