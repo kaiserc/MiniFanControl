@@ -68,6 +68,7 @@ namespace MiniFanControl
                 c == "service-install" || c == "service-uninstall" || c == "service-status" ||
                 c == "service-start" || c == "service-stop" ||
                 c == "gen-icon" || c == "--gen-icon" ||
+                c == "soak" || c == "--soak" ||
                 c == "latency" || c == "--latency")
             {
                 return false;
@@ -123,6 +124,7 @@ namespace MiniFanControl
             if (cmd == "driver-stop") return RunDriverStop();
             if (cmd == "validate-profiles" || cmd == "--validate-profiles") return RunValidateProfiles();
             if (cmd == "validate-lang" || cmd == "--validate-lang") return RunValidateLang();
+            if (cmd == "soak" || cmd == "--soak") return RunSoak(args);
             if (cmd == "gen-icon" || cmd == "--gen-icon") return RunGenIcon(cmdArg1);
 
             return RunHardwareCommand(cmd, cmdArg1, cmdArg2, args, demoMode, forceWrite);
@@ -397,6 +399,39 @@ namespace MiniFanControl
             Console.Error.WriteLine("[FAIL] External hardware profile validation errors found:");
             foreach (string err in profErrors)
                 Console.Error.WriteLine("  • " + err);
+            return 1;
+        }
+
+        private static int RunSoak(string[] args)
+        {
+            int seconds = 10;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if ((args[i] == "--seconds" || args[i] == "-s") && i + 1 < args.Length)
+                    {
+                        int parsed;
+                        if (int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) && parsed >= 1)
+                            seconds = Math.Min(3600, parsed);
+                    }
+                }
+            }
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Running MiniFanControl demo-mode resource soak test ({0}s)...", seconds));
+            SoakTestResult res = SoakTestRunner.RunDemoSoak(seconds, 0);
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Soak Complete: {0} iterations in {1:0.00}s | GDI: {2}->{3} (Δ{4:+#;-#;0}) | USER: {5}->{6} (Δ{7:+#;-#;0}) | Threads: {8}->{9} (Δ{10:+#;-#;0}) | Heap: {11:0.00}->{12:0.00} MB (Δ{13:+0.00;-0.00;0.00} MB)",
+                res.Iterations, res.ElapsedSeconds,
+                res.BaselineGdiHandles, res.FinalGdiHandles, res.GdiDelta,
+                res.BaselineUserHandles, res.FinalUserHandles, res.UserDelta,
+                res.BaselineThreads, res.FinalThreads, res.ThreadDelta,
+                res.BaselineManagedMb, res.FinalManagedMb, res.ManagedDeltaMb));
+            if (res.Passed)
+            {
+                Console.WriteLine("[PASS] Zero GDI/USER handle, thread, or managed heap leaks detected.");
+                return 0;
+            }
+            Console.Error.WriteLine("[FAIL] " + (res.FailureReason ?? "Soak test failed."));
             return 1;
         }
 

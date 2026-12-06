@@ -146,6 +146,10 @@ namespace MiniFanControl
                 : Math.Max(250, Math.Min(10000, newSettings.RefreshIntervalMs));
             controller.RefreshIntervalMs = nextPollMs;
             controller.HasDualFans = newSettings.HasDualFans;
+            controller.EnableSlewRateLimiting = newSettings.EnableSlewRateLimiting;
+            controller.SlewRateUpPctPerSec = newSettings.SlewRateUpPctPerSec;
+            controller.SlewRateDownPctPerSec = newSettings.SlewRateDownPctPerSec;
+            controller.SysIncludeDdrTemp = newSettings.SysIncludeDdrTemp;
             if (nextApu != null) controller.SetProfileTarget(nextApu, false);
             if (nextSys != null) controller.SetProfileTarget(nextSys, true);
             controller.BiosPowerModeOverride = (newSettings.BiosPowerMode >= 0 && newSettings.BiosPowerMode <= 2)
@@ -251,6 +255,10 @@ namespace MiniFanControl
             {
                 controller.RefreshIntervalMs = pollMs;
                 controller.HasDualFans = settings.HasDualFans;
+                controller.EnableSlewRateLimiting = settings.EnableSlewRateLimiting;
+                controller.SlewRateUpPctPerSec = settings.SlewRateUpPctPerSec;
+                controller.SlewRateDownPctPerSec = settings.SlewRateDownPctPerSec;
+                controller.SysIncludeDdrTemp = settings.SysIncludeDdrTemp;
                 if (apuProf != null) controller.SetProfileTarget(apuProf, false);
                 if (sysProf != null) controller.SetProfileTarget(sysProf, true);
                 if (settings.BiosPowerMode >= 0 && settings.BiosPowerMode <= 2)

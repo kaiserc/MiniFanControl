@@ -1993,6 +1993,182 @@ namespace MiniFanControl
             Check(uiTagRpmOk,
                 "Calibrated FormatRpmText Stall Floor & Locale-Independent FanCurveProfile.ShortTag",
                 uiTagRpmDetail);
+
+            // 148. Acoustic Slew-Rate Limiting (Smooth Ramp, Stall-Floor Jump & Emergency Tripwire Exemption)
+            bool slewOk = false;
+            string slewDetail = "";
+            try
+            {
+                int upStep = FanControllerService.ApplySlewRateLimit(35, 90, 15, 8, 1000, 22, false);
+                int downStep = FanControllerService.ApplySlewRateLimit(80, 35, 15, 8, 1000, 22, false);
+                int zeroToActive = FanControllerService.ApplySlewRateLimit(0, 60, 10, 8, 1000, 24, true);
+                int activeToZero = FanControllerService.ApplySlewRateLimit(26, 0, 15, 8, 1000, 24, true);
+                bool mathOk = (upStep == 50) && (downStep == 72) && (zeroToActive >= 24) && (activeToZero == 0);
+
+                // Verify live FanControllerService respects slew-rate on normal spikes, but bypasses instantly at >=90°C!
+                DemoBackend slewDemo = new DemoBackend();
+                CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(85, 95) };
+                FanCurveProfile customCurve = new FanCurveProfile("SlewCurve", false, -1, pts, pts);
+                FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                using (FanControllerService svc = new FanControllerService(null, slewDemo, builtIns, true))
+                {
+                    svc.ApuProfile = customCurve;
+                    svc.SysProfile = customCurve;
+                    svc.EnableSlewRateLimiting = true;
+                    svc.SlewRateUpPctPerSec = 10;
+                    svc.SlewRateDownPctPerSec = 5;
+                    svc.RefreshIntervalMs = 1000;
+                    svc.SetInitialStatus(new FanStatus { SampledUtc = DateTime.UtcNow, HasValidCpuTemp = true, CpuTemp = 40, NpuActivityPct = 0 });
+
+                    svc.EvaluateAndApplyFanProfiles(40, true); // initial 35%
+                    int initialPct = svc.LastAppliedApuPct;
+                    svc.EvaluateAndApplyFanProfiles(85, true); // curve wants 95%, slew caps to 45%
+                    int slewedPct = svc.LastAppliedApuPct;
+                    svc.EvaluateAndApplyFanProfiles(92, true); // emergency >=90°C tripwire MUST jump directly to 100%!
+                    int tripwirePct = svc.LastAppliedApuPct;
+
+                    slewOk = mathOk && (initialPct == 35) && (slewedPct == 45) && (tripwirePct == 100);
+                    slewDetail = string.Format("Math={0}, Init={1}%, Slewed={2}%, Tripwire={3}%",
+                        mathOk, initialPct, slewedPct, tripwirePct);
+                }
+            }
+            catch (Exception ex) { slewDetail = ex.Message; }
+            Check(slewOk,
+                "Acoustic Slew-Rate Limiting (Smooth Ramp, Stall-Floor Jump & Emergency Tripwire Exemption)",
+                slewDetail);
+
+            // 149. Sys Fan DDR5 SPD5118 Thermal Coupling & Batch 3 Settings Persistence
+            bool ddrMixOk = false;
+            string ddrMixDetail = "";
+            string batch3CfgPath = Path.Combine(Path.GetTempPath(), "MiniFanControl_Batch3_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                DemoBackend mixDemo = new DemoBackend();
+                CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 35), new CurvePoint(80, 95) };
+                FanCurveProfile customCurve = new FanCurveProfile("DdrMixCurve", false, -1, pts, pts);
+                FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                using (FanControllerService svc = new FanControllerService(null, mixDemo, builtIns, true))
+                {
+                    svc.ApuProfile = customCurve;
+                    svc.SysProfile = customCurve;
+                    svc.HasDualFans = true;
+                    svc.SysIncludeDdrTemp = true;
+
+                    // Estimated DDR temp must NOT inflate Sys Fan
+                    svc.SetInitialStatus(new FanStatus { SampledUtc = DateTime.UtcNow, HasValidCpuTemp = true, CpuTemp = 45, DdrTemp = 78, IsDdrEstimated = true });
+                    svc.EvaluateAndApplyFanProfiles(45, true);
+                    int sysWithEstimatedDdr = svc.LastAppliedSysPct;
+
+                    // Real measured SPD5118 DDR temp (78°C) MUST ramp Sys Fan up!
+                    svc.SetInitialStatus(new FanStatus { SampledUtc = DateTime.UtcNow, HasValidCpuTemp = true, CpuTemp = 45, DdrTemp = 78, IsDdrEstimated = false });
+                    svc.EvaluateAndApplyFanProfiles(45, true);
+                    int sysWithMeasuredDdr = svc.LastAppliedSysPct;
+
+                    // Settings round-trip
+                    File.WriteAllLines(batch3CfgPath, new string[]
+                    {
+                        "EnableSlewRateLimiting=1",
+                        "SlewRateUpPctPerSec=18",
+                        "SlewRateDownPctPerSec=6",
+                        "SysIncludeDdrTemp=1",
+                        "EnableSafetyTrayNotifications=0"
+                    });
+                    AppSettings loaded = new AppSettings();
+                    loaded.LoadFromPath(batch3CfgPath, null, null, new List<FanCurveProfile>(), applyGlobalSideEffects: false);
+                    bool cfgOk = loaded.EnableSlewRateLimiting && loaded.SlewRateUpPctPerSec == 18
+                        && loaded.SlewRateDownPctPerSec == 6 && loaded.SysIncludeDdrTemp && !loaded.EnableSafetyTrayNotifications;
+
+                    ddrMixOk = (sysWithEstimatedDdr < 55) && (sysWithMeasuredDdr >= 85) && cfgOk;
+                    ddrMixDetail = string.Format("SysEstDdr={0}%, SysMeasDdr={1}%, CfgRoundTrip={2}",
+                        sysWithEstimatedDdr, sysWithMeasuredDdr, cfgOk);
+                }
+            }
+            catch (Exception ex) { ddrMixDetail = ex.Message; }
+            finally
+            {
+                try { if (File.Exists(batch3CfgPath)) File.Delete(batch3CfgPath); } catch { }
+            }
+            Check(ddrMixOk,
+                "Sys Fan Measured DDR5 SPD5118 Thermal Coupling & Settings Persistence",
+                ddrMixDetail);
+
+            // 150. Minimized Safety Tray Notification Gating & Per-Category Cooldown
+            bool trayNotifOk = false;
+            string trayNotifDetail = "";
+            try
+            {
+                Dictionary<string, DateTime> cache = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                DateTime t0 = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+                TimeSpan cd = TimeSpan.FromSeconds(60);
+
+                bool blockedWhenVisible = !MainForm.ShouldEmitTraySafetyAlert(true, false, false, "tripwire", cache, t0, cd);
+                bool blockedWhenDisabled = !MainForm.ShouldEmitTraySafetyAlert(false, true, false, "tripwire", cache, t0, cd);
+                bool blockedInUnitTest = !MainForm.ShouldEmitTraySafetyAlert(true, true, true, "tripwire", cache, t0, cd);
+                bool firstMinAllowed = MainForm.ShouldEmitTraySafetyAlert(true, true, false, "tripwire", cache, t0, cd);
+                bool repeatThrottled = !MainForm.ShouldEmitTraySafetyAlert(true, true, false, "tripwire", cache, t0.AddSeconds(20), cd);
+                bool otherCategoryAllowed = MainForm.ShouldEmitTraySafetyAlert(true, true, false, "failsafe", cache, t0.AddSeconds(20), cd);
+                bool afterCooldownAllowed = MainForm.ShouldEmitTraySafetyAlert(true, true, false, "tripwire", cache, t0.AddSeconds(65), cd);
+
+                trayNotifOk = blockedWhenVisible && blockedWhenDisabled && blockedInUnitTest
+                    && firstMinAllowed && repeatThrottled && otherCategoryAllowed && afterCooldownAllowed;
+                trayNotifDetail = string.Format("VisBlk={0}, DisBlk={1}, First={2}, Cooldown={3}, OtherCat={4}, AfterCd={5}",
+                    blockedWhenVisible, blockedWhenDisabled, firstMinAllowed, repeatThrottled, otherCategoryAllowed, afterCooldownAllowed);
+            }
+            catch (Exception ex) { trayNotifDetail = ex.Message; }
+            Check(trayNotifOk,
+                "Minimized Safety Tray Notification Gating & Per-Category Anti-Spam Cooldown",
+                trayNotifDetail);
+
+            // 151. Headless AI/LLM Process Workload Detection (ollama.exe / lmstudio.exe / User Rules)
+            bool headlessAiOk = false;
+            string headlessAiDetail = "";
+            try
+            {
+                WorkloadProfileSwitcher ws = new WorkloadProfileSwitcher(delegate { return 1000L; }, 5000);
+                ws.Enabled = true;
+
+                string matchOllama = ws.FindMatchingHeadlessProcess(new string[] { "explorer", "chrome", "ollama" });
+                string matchLmStudio = ws.FindMatchingHeadlessProcess(new string[] { "svchost", "lmstudio" });
+                bool builtInMatched = string.Equals(matchOllama, "ollama.exe", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(matchLmStudio, "lmstudio.exe", StringComparison.OrdinalIgnoreCase);
+
+                WorkloadSwitchAction ollamaAction = ws.Evaluate(matchOllama, 0, "Balanced", "Balanced", false);
+                bool switchedToAi = (ollamaAction == WorkloadSwitchAction.ApplyWorkloadProfile) && (ws.TargetApuProfileName == "AI Workload");
+
+                // Explicit user rule takes precedence over built-in AI detection
+                ws.Rules.Add(new WorkloadRule("ollama.exe", "🔒 24/7 Server / Local LLM Sustained", "🔒 24/7 Server / Local LLM Sustained"));
+                WorkloadSwitchAction ruleAction = ws.Evaluate(matchOllama, 0, "Balanced", "Balanced", false);
+                bool ruleWins = (ruleAction == WorkloadSwitchAction.ApplyWorkloadProfile)
+                    && ws.TargetApuProfileName.Contains("24/7 Server");
+
+                headlessAiOk = builtInMatched && switchedToAi && ruleWins;
+                headlessAiDetail = string.Format("Ollama='{0}', LmStudio='{1}', BuiltInAI={2}, UserRuleWins={3}",
+                    matchOllama ?? "", matchLmStudio ?? "", switchedToAi, ruleWins);
+            }
+            catch (Exception ex) { headlessAiDetail = ex.Message; }
+            Check(headlessAiOk,
+                "Headless AI/LLM Process Detection (ollama.exe, lmstudio.exe & User Rule Priority)",
+                headlessAiDetail);
+
+            // 152. Demo-Mode Resource Soak Test Gate (Zero GDI/USER Handle, Thread & Heap Leaks)
+            bool soakGateOk = false;
+            string soakGateDetail = "";
+            try
+            {
+                SoakTestResult soak = SoakTestRunner.RunDemoSoak(1, 60);
+                soakGateOk = soak.Passed && soak.Iterations == 60;
+                soakGateDetail = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "Iter={0}, GDI={1}->{2} (Δ{3}), USER={4}->{5} (Δ{6}), Thr={7}->{8} (Δ{9}), Heap={10:0.0}->{11:0.0}MB",
+                    soak.Iterations,
+                    soak.BaselineGdiHandles, soak.FinalGdiHandles, soak.GdiDelta,
+                    soak.BaselineUserHandles, soak.FinalUserHandles, soak.UserDelta,
+                    soak.BaselineThreads, soak.FinalThreads, soak.ThreadDelta,
+                    soak.BaselineManagedMb, soak.FinalManagedMb);
+            }
+            catch (Exception ex) { soakGateDetail = ex.Message; }
+            Check(soakGateOk,
+                "Demo-Mode Resource Soak Gate (Zero GDI/USER Handle, Thread & Managed Heap Leaks)",
+                soakGateDetail);
         }
     }
 }

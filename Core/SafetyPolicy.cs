@@ -82,5 +82,14 @@ namespace MiniFanControl
 
         /// <summary>Current configuration file schema version emitted by AppSettings.Save().</summary>
         public const int ConfigSchemaVersion = 2;
+
+        /// <summary>Default maximum PWM ramp-up rate (% per second) when optional acoustic slew-rate limiting is enabled (tripwire exempt).</summary>
+        public const int DefaultSlewRateMaxUpPctPerSec = 15;
+
+        /// <summary>Default maximum PWM ramp-down rate (% per second) when optional acoustic slew-rate limiting is enabled.</summary>
+        public const int DefaultSlewRateMaxDownPctPerSec = 8;
+
+        /// <summary>Measured DDR5 temperature (°C) that overrides native EC Auto on Sys Fan when SysIncludeDdrTemp is enabled.</summary>
+        public const int SysAutoOverrideDdrTempC = 65;
     }
 }

@@ -396,6 +396,14 @@ namespace MiniFanControl
                         RefreshAutoTunedCurveAfterCalibration();
                         SaveSettings();
                         RebuildDriversMenu();
+                        NotifySafetyTrayAlertIfMinimized(
+                            "calibration",
+                            "MiniFanControl — Calibration Complete",
+                            string.Format("Calibrated spin floors: APU {0}%{1}.",
+                                FanCurveProfile.ApuMinSpinPct,
+                                _hasDualFans ? string.Format(", Sys {0}%", FanCurveProfile.SysMinSpinPct) : ""),
+                            ToolTipIcon.Info,
+                            5);
                     }
                 }
             }
@@ -825,6 +833,53 @@ namespace MiniFanControl
                     }
                 });
             autoWorkloadItem.Checked = _settings.AutoSwitchWorkloads;
+
+            ToolStripMenuItem slewRateItem = AddToolMenuItem(menu,
+                "🔇 Smooth Acoustic Slew-Rate Limiting (Tripwire Exempt)",
+                "Limits abrupt PWM jumps (+15%/s up, -8%/s down) for quieter fan acoustics on transient load spikes. Emergency >=90°C tripwire always bypasses instantly.",
+                (s, e) =>
+                {
+                    _settings.EnableSlewRateLimiting = !_settings.EnableSlewRateLimiting;
+                    if (_controller != null) _controller.EnableSlewRateLimiting = _settings.EnableSlewRateLimiting;
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    if (_statusBarLabel != null)
+                    {
+                        _statusBarLabel.Text = _settings.EnableSlewRateLimiting
+                            ? "✓ Smooth Acoustic Slew-Rate Limiting enabled (Emergency >=90°C tripwire stays instant)"
+                            : "✓ Smooth Acoustic Slew-Rate Limiting disabled";
+                    }
+                });
+            slewRateItem.Checked = _settings.EnableSlewRateLimiting;
+
+            ToolStripMenuItem sysDdrMixItem = AddToolMenuItem(menu,
+                "🧬 Couple DDR5 SPD5118 Temp into Sys Fan Curve",
+                "Includes real measured DDR5 SODIMM temperatures in Sys Fan thermal control alongside APU and NVMe temps (ideal for local LLM / stacked RAM workloads).",
+                (s, e) =>
+                {
+                    _settings.SysIncludeDdrTemp = !_settings.SysIncludeDdrTemp;
+                    if (_controller != null) _controller.SysIncludeDdrTemp = _settings.SysIncludeDdrTemp;
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    if (_statusBarLabel != null)
+                    {
+                        _statusBarLabel.Text = _settings.SysIncludeDdrTemp
+                            ? "✓ Sys Fan now couples max(APU, NVMe, measured DDR5)"
+                            : "✓ Sys Fan thermal coupling set to max(APU, NVMe)";
+                    }
+                });
+            sysDdrMixItem.Checked = _settings.SysIncludeDdrTemp;
+
+            ToolStripMenuItem trayAlertItem = AddToolMenuItem(menu,
+                "🔔 Safety Alerts in System Tray When Minimized",
+                "Shows Windows tray notifications for thermal tripwire, failsafe latch, sensor loss, fan stall, or calibration completion while minimized.",
+                (s, e) =>
+                {
+                    _settings.EnableSafetyTrayNotifications = !_settings.EnableSafetyTrayNotifications;
+                    SaveSettings();
+                    RebuildDriversMenu();
+                });
+            trayAlertItem.Checked = _settings.EnableSafetyTrayNotifications;
 
             ToolStripMenuItem langMenu = new ToolStripMenuItem("🌐 Language / 语言 / Sprache");
             langMenu.ToolTipText = "Choose the UI language (supports Auto, English, Chinese, German, Spanish, French, Japanese, and custom lang/*.json files).";

@@ -225,6 +225,58 @@ namespace MiniFanControl
         private readonly object _watchdogLock = new object();
         private volatile string _uiWriteErrorBannerDetail = null;
         private volatile int _uiWriteErrorFailCount = 0;
+        private readonly Dictionary<string, DateTime> _trayAlertLastShownUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private bool _wasEmergencyThermalActiveForAlert = false;
+
+        internal static bool ShouldEmitTraySafetyAlert(
+            bool enabled,
+            bool windowHiddenOrMinimized,
+            bool isUnitTest,
+            string category,
+            Dictionary<string, DateTime> lastShownByCategory,
+            DateTime nowUtc,
+            TimeSpan cooldown)
+        {
+            if (!enabled || !windowHiddenOrMinimized || isUnitTest) return false;
+            string key = string.IsNullOrEmpty(category) ? "general" : category;
+            if (lastShownByCategory != null)
+            {
+                DateTime prev;
+                if (lastShownByCategory.TryGetValue(key, out prev) && (nowUtc - prev) < cooldown)
+                {
+                    return false;
+                }
+                lastShownByCategory[key] = nowUtc;
+            }
+            return true;
+        }
+
+        private void NotifySafetyTrayAlertIfMinimized(string category, string title, string message, ToolTipIcon icon, int cooldownSeconds = 60)
+        {
+            bool hiddenOrMin = !Visible || WindowState == FormWindowState.Minimized;
+            if (!ShouldEmitTraySafetyAlert(
+                _settings.EnableSafetyTrayNotifications,
+                hiddenOrMin,
+                _isUnitTest,
+                category,
+                _trayAlertLastShownUtc,
+                DateTime.UtcNow,
+                TimeSpan.FromSeconds(Math.Max(0, cooldownSeconds))))
+            {
+                return;
+            }
+            try
+            {
+                NotifyIcon targetIcon = (_cpuTrayIcon != null && _cpuTrayIcon.Visible)
+                    ? _cpuTrayIcon
+                    : ((_gpuTrayIcon != null && _gpuTrayIcon.Visible) ? _gpuTrayIcon : null);
+                if (targetIcon != null)
+                {
+                    targetIcon.ShowBalloonTip(5000, title ?? "MiniFanControl Safety Alert", message ?? "", icon);
+                }
+            }
+            catch { }
+        }
 
         internal DemoBackend DemoBackend { get { return _demo; } }
         internal int LastAppliedApuPct { get { return _controller != null ? _controller.LastAppliedApuPct : -1; } }
@@ -432,6 +484,10 @@ namespace MiniFanControl
             _workloadSwitcher.Rules.AddRange(_settings.WorkloadRules);
             _controller.HasDualFans = _settings.HasDualFans;
             _controller.RefreshIntervalMs = _settings.RefreshIntervalMs;
+            _controller.EnableSlewRateLimiting = _settings.EnableSlewRateLimiting;
+            _controller.SlewRateUpPctPerSec = _settings.SlewRateUpPctPerSec;
+            _controller.SlewRateDownPctPerSec = _settings.SlewRateDownPctPerSec;
+            _controller.SysIncludeDdrTemp = _settings.SysIncludeDdrTemp;
             EnsureProtectedExamplesPresent();
             if (_customProfiles.Count == 0)
             {
@@ -644,6 +700,7 @@ namespace MiniFanControl
                             _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
                             _statusBarLabel.Text = "⚠️ " + alertMsg;
                         }
+                        NotifySafetyTrayAlertIfMinimized("safety_alert", "MiniFanControl — Safety Alert", alertMsg, ToolTipIcon.Warning, 60);
                     }));
                 }
                 catch { }
@@ -700,6 +757,12 @@ namespace MiniFanControl
                             _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
                             _statusBarLabel.Text = "CRITICAL: Write failures escalated -> BIOS Auto restored (Read-Only Latched)";
                         }
+                        NotifySafetyTrayAlertIfMinimized(
+                            "failsafe",
+                            "MiniFanControl — Failsafe Engaged",
+                            string.Format("{0} consecutive hardware write failures. BIOS Auto restored and fan control latched read-only.", fails),
+                            ToolTipIcon.Error,
+                            120);
                     }));
                 }
                 catch { }
@@ -1837,11 +1900,26 @@ namespace MiniFanControl
 
             UpdateTelemetryTiles(st, tUnit, gpuLbl, readOnlyMonitor, biosAutoActive, apuModeName, sysModeName, pal, tempFg, dimText, warnRose);
 
+            if (!_emergencyThermalActive)
+            {
+                _wasEmergencyThermalActiveForAlert = false;
+            }
             if (_emergencyThermalActive)
             {
                 _statusBarLabel.ForeColor = pal.Warning;
                 _statusBarLabel.Text = string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
                     TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit);
+                if (!_wasEmergencyThermalActiveForAlert)
+                {
+                    _wasEmergencyThermalActiveForAlert = true;
+                    NotifySafetyTrayAlertIfMinimized(
+                        "tripwire",
+                        "MiniFanControl — Thermal Tripwire Active",
+                        string.Format("APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
+                            TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit),
+                        ToolTipIcon.Warning,
+                        60);
+                }
             }
             else if (ReadOnlyFailsafeLatched)
             {

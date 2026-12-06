@@ -23,8 +23,12 @@ namespace MiniFanControl
             if (switcher == null || !switcher.Enabled || controller == null || isSuspendedOrReadOnly || isAntiCheatPaused)
                 return WorkloadSwitchAction.None;
 
+            string activeProc = !string.IsNullOrWhiteSpace(status.RtssProcessName)
+                ? status.RtssProcessName
+                : switcher.DetectRunningHeadlessWorkloadProcess();
+
             WorkloadSwitchAction action = switcher.Evaluate(
-                status.RtssProcessName,
+                activeProc,
                 status.NpuActivityPct,
                 activeApuProfile != null ? activeApuProfile.Name : "Balanced",
                 activeSysProfile != null ? activeSysProfile.Name : "Balanced",

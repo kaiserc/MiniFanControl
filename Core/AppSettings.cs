@@ -20,6 +20,11 @@ namespace MiniFanControl
         public bool SilentSleepStandby = true;
         public bool AutoPauseForAntiCheat = false;
         public bool AutoSwitchWorkloads = false;
+        public bool EnableSlewRateLimiting = false;
+        public int SlewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
+        public int SlewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
+        public bool SysIncludeDdrTemp = false;
+        public bool EnableSafetyTrayNotifications = true;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
         public bool AlwaysOnTop = false;
         public bool EnableGlobalHotkeys = true;
@@ -426,6 +431,11 @@ namespace MiniFanControl
                 else if (k == "SilentSleepStandby") { SilentSleepStandby = ParseBool(v); validEntries++; }
                 else if (k == "AutoPauseForAntiCheat") { AutoPauseForAntiCheat = ParseBool(v); validEntries++; }
                 else if (k == "AutoSwitchWorkloads") { AutoSwitchWorkloads = ParseBool(v); validEntries++; }
+                else if (k == "EnableSlewRateLimiting") { EnableSlewRateLimiting = ParseBool(v); validEntries++; }
+                else if (k == "SlewRateUpPctPerSec" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SlewRateUpPctPerSec = Math.Max(3, Math.Min(50, intVal)); validEntries++; }
+                else if (k == "SlewRateDownPctPerSec" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SlewRateDownPctPerSec = Math.Max(2, Math.Min(50, intVal)); validEntries++; }
+                else if (k == "SysIncludeDdrTemp") { SysIncludeDdrTemp = ParseBool(v); validEntries++; }
+                else if (k == "EnableSafetyTrayNotifications") { EnableSafetyTrayNotifications = ParseBool(v); validEntries++; }
                 else if (k == "WorkloadRule")
                 {
                     WorkloadRule rule = WorkloadRule.Parse(v);
@@ -557,6 +567,11 @@ namespace MiniFanControl
                 lines.Add("SilentSleepStandby=" + (SilentSleepStandby ? "1" : "0"));
                 lines.Add("AutoPauseForAntiCheat=" + (AutoPauseForAntiCheat ? "1" : "0"));
                 lines.Add("AutoSwitchWorkloads=" + (AutoSwitchWorkloads ? "1" : "0"));
+                lines.Add("EnableSlewRateLimiting=" + (EnableSlewRateLimiting ? "1" : "0"));
+                lines.Add("SlewRateUpPctPerSec=" + SlewRateUpPctPerSec.ToString(CultureInfo.InvariantCulture));
+                lines.Add("SlewRateDownPctPerSec=" + SlewRateDownPctPerSec.ToString(CultureInfo.InvariantCulture));
+                lines.Add("SysIncludeDdrTemp=" + (SysIncludeDdrTemp ? "1" : "0"));
+                lines.Add("EnableSafetyTrayNotifications=" + (EnableSafetyTrayNotifications ? "1" : "0"));
                 for (int ri = 0; ri < WorkloadRules.Count; ri++)
                 {
                     if (WorkloadRules[ri] != null && !string.IsNullOrWhiteSpace(WorkloadRules[ri].ProcessPattern))

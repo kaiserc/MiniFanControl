@@ -61,6 +61,10 @@ namespace MiniFanControl
         private long _lastWorkerSampleUtcTicks = DateTime.UtcNow.Ticks;
 
         private bool _biosAutoHandsOff = false;
+        private bool _enableSlewRateLimiting = false;
+        private int _slewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
+        private int _slewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
+        private bool _sysIncludeDdrTemp = false;
 
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
@@ -154,6 +158,70 @@ namespace MiniFanControl
         {
             get { lock (_stateLock) return _refreshIntervalMs; }
             set { lock (_stateLock) _refreshIntervalMs = Math.Max(100, Math.Min(10000, value)); }
+        }
+
+        public bool EnableSlewRateLimiting
+        {
+            get { lock (_stateLock) return _enableSlewRateLimiting; }
+            set { lock (_stateLock) _enableSlewRateLimiting = value; }
+        }
+
+        public int SlewRateUpPctPerSec
+        {
+            get { lock (_stateLock) return _slewRateUpPctPerSec; }
+            set { lock (_stateLock) _slewRateUpPctPerSec = Math.Max(3, Math.Min(50, value)); }
+        }
+
+        public int SlewRateDownPctPerSec
+        {
+            get { lock (_stateLock) return _slewRateDownPctPerSec; }
+            set { lock (_stateLock) _slewRateDownPctPerSec = Math.Max(2, Math.Min(50, value)); }
+        }
+
+        public bool SysIncludeDdrTemp
+        {
+            get { lock (_stateLock) return _sysIncludeDdrTemp; }
+            set { lock (_stateLock) _sysIncludeDdrTemp = value; }
+        }
+
+        /// <summary>
+        /// Acoustic slew-rate limiter (tripwire-exempt): smooths abrupt PWM jumps on transient load spikes
+        /// while respecting the calibrated motor stall dead-zone (never lingers between 1% and minSpinFloor-1%).
+        /// </summary>
+        public static int ApplySlewRateLimit(int currentPct, int targetPct, int maxUpPctPerSec, int maxDownPctPerSec, int intervalMs, int minSpinFloor, bool isSuperIo)
+        {
+            if (currentPct < 0) return targetPct;
+            if (targetPct == currentPct) return targetPct;
+
+            double dtSec = Math.Max(0.1, Math.Min(5.0, intervalMs / 1000.0));
+            int stepUp = Math.Max(SafetyPolicy.DutyChangeDeadbandPct, (int)Math.Round(Math.Max(3, maxUpPctPerSec) * dtSec));
+            int stepDown = Math.Max(SafetyPolicy.DutyChangeDeadbandPct, (int)Math.Round(Math.Max(2, maxDownPctPerSec) * dtSec));
+            int floor = (minSpinFloor >= 14 && minSpinFloor <= 50) ? minSpinFloor : FanCurveProfile.MIN_SPIN_PCT;
+            int stopPct = isSuperIo ? 0 : 1;
+
+            if (targetPct > currentPct)
+            {
+                if (currentPct <= stopPct && targetPct >= floor)
+                {
+                    // Jump out of Zero-RPM cleanly to at least calibrated spin floor (avoid motor stall zone)
+                    return Math.Min(targetPct, Math.Max(floor, currentPct + stepUp));
+                }
+                return Math.Min(targetPct, currentPct + stepUp);
+            }
+            else
+            {
+                int next = Math.Max(targetPct, currentPct - stepDown);
+                if (targetPct <= stopPct && next < floor)
+                {
+                    // Stepping down into Zero-RPM: drop cleanly to stopPct instead of stalling in dead-zone
+                    return stopPct;
+                }
+                if (targetPct >= floor && next < floor)
+                {
+                    return floor;
+                }
+                return next;
+            }
         }
 
         public DateTime LastWorkerSampleUtc
@@ -706,6 +774,11 @@ namespace MiniFanControl
             int biosOverride;
             int lastApuEvalTemp;
             int lastSysEvalTemp;
+            bool slewEnabled;
+            int slewUp;
+            int slewDown;
+            int pollMs;
+            bool sysIncludeDdr;
 
             lock (_stateLock)
             {
@@ -729,6 +802,11 @@ namespace MiniFanControl
                 biosOverride = _biosPowerModeOverride;
                 lastApuEvalTemp = _lastApuEvalTemp;
                 lastSysEvalTemp = _lastSysEvalTemp;
+                slewEnabled = _enableSlewRateLimiting;
+                slewUp = _slewRateUpPctPerSec;
+                slewDown = _slewRateDownPctPerSec;
+                pollMs = _refreshIntervalMs;
+                sysIncludeDdr = _sysIncludeDdrTemp;
             }
 
             // Sensor Validity & Staleness Protection:
@@ -901,7 +979,8 @@ namespace MiniFanControl
                     sysUsesNativeEcAuto = (sysProf.BuiltInCode != 3);
                 }
 
-                if (sysUsesNativeEcAuto && (snapshot.NvmeTemp >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct))
+                bool measuredDdrHot = sysIncludeDdr && !snapshot.IsDdrEstimated && snapshot.DdrTemp >= SafetyPolicy.SysAutoOverrideDdrTempC;
+                if (sysUsesNativeEcAuto && (snapshot.NvmeTemp >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct || measuredDdrHot))
                 {
                     sysUsesNativeEcAuto = false;
                 }
@@ -924,6 +1003,10 @@ namespace MiniFanControl
             // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for APU and Sys thermal sources
             bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && effectiveApuTemp < lastApuEvalTemp && (lastApuEvalTemp - effectiveApuTemp) < SafetyPolicy.CooldownHysteresisC);
             int sysThermalSource = (snapshot.NvmeTemp > 0) ? Math.Max(effectiveApuTemp, snapshot.NvmeTemp) : effectiveApuTemp;
+            if (sysIncludeDdr && !snapshot.IsDdrEstimated && snapshot.DdrTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp <= SafetyPolicy.MaxValidSensorTempC)
+            {
+                sysThermalSource = Math.Max(sysThermalSource, snapshot.DdrTemp);
+            }
             bool withinSysCooldownHysteresis = (lastSysEvalTemp > 0 && sysThermalSource < lastSysEvalTemp && (lastSysEvalTemp - sysThermalSource) < SafetyPolicy.CooldownHysteresisC);
 
             try
@@ -966,10 +1049,14 @@ namespace MiniFanControl
                     {
                         int targetApu = apuProf.EvaluateApu(effectiveApuTemp);
                         int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
+                        if (slewEnabled && lastApuPct >= 0)
+                        {
+                            regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, pollMs, FanCurveProfile.ApuMinSpinPct, isSuperIo);
+                        }
                         // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
                         // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
                         bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
-                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || regPct == 100)
+                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastApuPct != 100))
                         {
                             bool ok = demo ? _demo.SetFan(1, regPct) : _hw.SetFan(1, regPct);
                             if (ok)
@@ -1021,9 +1108,13 @@ namespace MiniFanControl
                     {
                         int targetSys = sysProf.EvaluateSys(sysThermalSource);
                         int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
+                        if (slewEnabled && lastSysPct >= 0)
+                        {
+                            regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, pollMs, FanCurveProfile.SysMinSpinPct, isSuperIo);
+                        }
                         // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
                         bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
-                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || regPct == 100)
+                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastSysPct != 100))
                         {
                             bool ok = demo ? _demo.SetFan(2, regPct) : _hw.SetFan(2, regPct);
                             if (ok)

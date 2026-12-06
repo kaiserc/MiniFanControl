@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 namespace MiniFanControl
@@ -83,15 +84,19 @@ namespace MiniFanControl
             "ollama_llama_server.exe",
             "llama-server.exe",
             "lm studio.exe",
+            "lmstudio.exe",
             "unsloth-studio.exe",
             "unsloth.exe",
             "koboldcpp.exe",
-            "comfyui.exe"
+            "comfyui.exe",
+            "vllm.exe"
         };
 
         private readonly Func<long> _clockMs;
         private readonly int _exitCooldownMs;
         private long _idleSinceMs = -1;
+        private long _lastHeadlessScanMs = -1;
+        private string _cachedHeadlessMatch = null;
 
         public bool Enabled { get; set; }
         public List<WorkloadRule> Rules { get; private set; }
@@ -114,12 +119,88 @@ namespace MiniFanControl
         {
             if (string.IsNullOrWhiteSpace(processName)) return false;
             string n = Path.GetFileName(processName.Trim());
+            if (!n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n + ".exe";
             for (int i = 0; i < KnownAiProcesses.Length; i++)
             {
                 if (n.Equals(KnownAiProcesses[i], StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Scans a list of running process names (with or without .exe suffix) for either an
+        /// explicit user WorkloadRule match or a known headless local-LLM/AI server process
+        /// (e.g. ollama.exe, llama-server.exe, lmstudio.exe) that has no 3D/DXGI window.
+        /// </summary>
+        public string FindMatchingHeadlessProcess(IEnumerable<string> runningProcessNames)
+        {
+            if (runningProcessNames == null) return null;
+            string aiFallback = null;
+            foreach (string raw in runningProcessNames)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string normalized = raw.Trim();
+                if (!normalized.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    normalized = normalized + ".exe";
+
+                if (Rules != null)
+                {
+                    for (int i = 0; i < Rules.Count; i++)
+                    {
+                        if (Rules[i] != null && Rules[i].Matches(normalized))
+                        {
+                            return normalized;
+                        }
+                    }
+                }
+                if (aiFallback == null && IsKnownAiProcess(normalized))
+                {
+                    aiFallback = normalized;
+                }
+            }
+            return aiFallback;
+        }
+
+        /// <summary>
+        /// Throttled live process scan (default every 3000ms) for headless local-LLM/AI processes
+        /// and user-configured non-3D WorkloadRules. Properly disposes all Process handles.
+        /// </summary>
+        public string DetectRunningHeadlessWorkloadProcess(int scanIntervalMs = 3000)
+        {
+            long now = _clockMs();
+            if (_lastHeadlessScanMs >= 0)
+            {
+                long elapsed = now - _lastHeadlessScanMs;
+                if (elapsed >= 0 && elapsed < scanIntervalMs)
+                {
+                    return _cachedHeadlessMatch;
+                }
+            }
+            _lastHeadlessScanMs = now;
+            _cachedHeadlessMatch = null;
+            try
+            {
+                Process[] procs = Process.GetProcesses();
+                try
+                {
+                    string[] names = new string[procs.Length];
+                    for (int i = 0; i < procs.Length; i++)
+                    {
+                        try { names[i] = procs[i].ProcessName; } catch { }
+                    }
+                    _cachedHeadlessMatch = FindMatchingHeadlessProcess(names);
+                }
+                finally
+                {
+                    for (int i = 0; i < procs.Length; i++)
+                    {
+                        try { procs[i].Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
+            return _cachedHeadlessMatch;
         }
 
         public WorkloadSwitchAction Evaluate(
