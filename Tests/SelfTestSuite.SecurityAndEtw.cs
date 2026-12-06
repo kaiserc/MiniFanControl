@@ -389,7 +389,7 @@ namespace MiniFanControl
                 probeJsonOk = !string.IsNullOrEmpty(dumpJson)
                     && dumpJson.Contains("\"manufacturer\": \"Recoreqich\"")
                     && dumpJson.Contains("\"baseBoard\": \"Default string\"")
-                    && dumpJson.Contains("\"id\": \"unknown-safe\"")
+                    && dumpJson.Contains("\"id\": \"recoreqich-k8\"")
                     && dumpJson.Contains("\"port0x4E\"")
                     && SystemHardwareInfo.DescribeSuperIoChip(0x5570) == "ITE IT5570E"
                     && SystemHardwareInfo.DescribeSuperIoChip(0x8613) == "ITE IT8613E"
@@ -2022,9 +2022,19 @@ namespace MiniFanControl
                     bool roAfterAuto = customUnv.IsReadOnly;
 
                     // Verify SetMode returns false safely without throwing when driver isn't open
+                    // (SuppressLiveDriverOpenForTests ensures elevated dev runs never open inpoutx64/PawnIO and mutate live EC)
                     NativeInpOut.Shutdown();
-                    HardwareBackend noDrvHw = new HardwareBackend(DeviceProfile.FindProfile("gmktec-k12"));
-                    bool modeSafeFalse = !noDrvHw.SetMode(1);
+                    bool modeSafeFalse;
+                    NativeInpOut.SuppressLiveDriverOpenForTests = true;
+                    try
+                    {
+                        HardwareBackend noDrvHw = new HardwareBackend(DeviceProfile.FindProfile("gmktec-k12"));
+                        modeSafeFalse = !noDrvHw.SetMode(1);
+                    }
+                    finally
+                    {
+                        NativeInpOut.SuppressLiveDriverOpenForTests = false;
+                    }
 
                     unvInvOk = roAfterClear && !autoRes && roAfterAuto && modeSafeFalse;
                     unvInvDetail = string.Format("RoAfterClear={0}, RoAfterAuto={1}, SetModeSafe={2}",
@@ -2087,7 +2097,7 @@ namespace MiniFanControl
                     svc.SetProfileTarget(customBoth, false);
                     svc.SetProfileTarget(customBoth, true);
 
-                    // Step 1: APU=60°C, NVMe=50°C -> both fans settle at 50%
+                    // Step 1: APU=60°C (50%), NVMe=50°C (40%) -> Sys Fan tracks NVMe independently of hotter CPU!
                     svc.SetInitialStatus(new FanStatus { CpuTemp = 60, GpuTemp = 50, NvmeTemp = 50 });
                     svc.EvaluateAndApplyFanProfiles(60);
                     int apu1 = svc.LastAppliedApuPct;
@@ -2100,7 +2110,7 @@ namespace MiniFanControl
                     int apu2 = svc.LastAppliedApuPct;
                     int sys2 = svc.LastAppliedSysPct;
 
-                    splitHystOk = (apu1 == 50) && (sys1 == 50) && (apu2 == 50) && (sys2 >= 80);
+                    splitHystOk = (apu1 == 50) && (sys1 == 40) && (apu2 == 50) && (sys2 >= 80);
                     splitHystDetail = string.Format("Step1(APU={0}%,Sys={1}%), Step2(APU={2}%,Sys={3}%)", apu1, sys1, apu2, sys2);
                 }
             }

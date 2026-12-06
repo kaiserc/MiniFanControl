@@ -39,6 +39,9 @@ namespace MiniFanControl
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public int HighlightMetric { get; set; }
 
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public int SampleIntervalMs { get; set; }
+
         public bool ShowCpu = true;
         public bool ShowGpu = true;
         public bool ShowRam = true;
@@ -1009,7 +1012,8 @@ namespace MiniFanControl
                     g.DrawString(rStr, AxisFont, lblBrush, plot.Right + 3, y - rSz.Height / 2);
                 }
 
-                int totalWindowSec = Math.Max(15, (int)Math.Round(Math.Max(2, count) * 1.5));
+                double sampleSec = (SampleIntervalMs >= 100 && SampleIntervalMs <= 10000) ? (SampleIntervalMs / 1000.0) : 1.0;
+                int totalWindowSec = Math.Max(10, (int)Math.Round(Math.Max(2, count) * sampleSec));
                 for (int tStep = 0; tStep <= 4; tStep++)
                 {
                     float frac = tStep / 4f;
@@ -1150,7 +1154,8 @@ namespace MiniFanControl
                         g.DrawLine(crossPen, cx, plot.Top, cx, plot.Bottom);
                     }
 
-                    int secAgo = (int)Math.Round((count - 1 - _hoverSampleIdx) * 1.5);
+                    double hoverSampleSec = (SampleIntervalMs >= 100 && SampleIntervalMs <= 10000) ? (SampleIntervalMs / 1000.0) : 1.0;
+                    int secAgo = (int)Math.Round((count - 1 - _hoverSampleIdx) * hoverSampleSec);
                     int hCpu = _hoverSampleIdx < data.CpuHistory.Count ? data.CpuHistory[_hoverSampleIdx] : 0;
                     int hGpu = _hoverSampleIdx < data.GpuHistory.Count ? data.GpuHistory[_hoverSampleIdx] : 0;
                     int hRamTemp = (data != null && _hoverSampleIdx < data.RamTempHistory.Count) ? data.RamTempHistory[_hoverSampleIdx] : 0;

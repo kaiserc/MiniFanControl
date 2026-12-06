@@ -854,7 +854,7 @@ namespace MiniFanControl
 
             ToolStripMenuItem sysDdrMixItem = AddToolMenuItem(menu,
                 "🧬 Couple DDR5 SPD5118 Temp into Sys Fan Curve",
-                "Includes real measured DDR5 SODIMM temperatures in Sys Fan thermal control alongside APU and NVMe temps (ideal for local LLM / stacked RAM workloads).",
+                "Tracks the highest temperature across both DDR5 SO-DIMM sticks and both NVMe SSDs for Sys Fan control (falls back to APU only if neither sensor is available).",
                 (s, e) =>
                 {
                     _settings.SysIncludeDdrTemp = !_settings.SysIncludeDdrTemp;
@@ -864,8 +864,8 @@ namespace MiniFanControl
                     if (_statusBarLabel != null)
                     {
                         _statusBarLabel.Text = _settings.SysIncludeDdrTemp
-                            ? "✓ Sys Fan now couples max(APU, NVMe, measured DDR5)"
-                            : "✓ Sys Fan thermal coupling set to max(APU, NVMe)";
+                            ? "✓ Sys Fan now tracks max(RAM sticks, NVMe drives)"
+                            : "✓ Sys Fan thermal source set to max(NVMe drives) only";
                     }
                 });
             sysDdrMixItem.Checked = _settings.SysIncludeDdrTemp;
@@ -901,6 +901,11 @@ namespace MiniFanControl
                 "About MiniFanControl v" + APP_VERSION + "...",
                 "Version info, active hardware profile, driver status, and project links.",
                 (s, e) => ShowAboutDialog());
+            menu.Items.Add(new ToolStripSeparator());
+            AddToolMenuItem(menu,
+                "☕ Support MiniFanControl (Ko-fi)...",
+                "Optional donation to support open-source development & code signing (MiniFanControl is always 100% free & open source).",
+                (s, e) => OpenUrlSafe(URL_KOFI_DONATE));
             Win11VisualStyle.ApplyThemeToMenu(menu, CurrentPalette);
             return menu;
         }
@@ -1360,6 +1365,7 @@ namespace MiniFanControl
             linksItem.DropDownItems.Add("AMD Software: Adrenalin && Chipset Drivers...", null, (s, e) => OpenUrlSafe(URL_AMD_DRIVERS));
             linksItem.DropDownItems.Add(new ToolStripSeparator());
             linksItem.DropDownItems.Add("About MiniFanControl v" + APP_VERSION + "...", null, (s, e) => ShowAboutDialog());
+            linksItem.DropDownItems.Add("☕ Support MiniFanControl (Ko-fi)...", null, (s, e) => OpenUrlSafe(URL_KOFI_DONATE));
             menu.Items.Add(linksItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Reset to Auto", null, (s, e) => ApplyAutoAll());

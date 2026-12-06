@@ -288,6 +288,7 @@ namespace MiniFanControl
             SuperIoChipId = 0;
             AccessMethod = EcAccessMethod.Unknown;
             _isInitialized = false;
+            InvalidateAcpiEcPollCache();
             ResetTachometerFilterState();
             ResetSuperIoChannelLatch();
             ResetSpdBackoffState();
@@ -312,6 +313,7 @@ namespace MiniFanControl
                 SuperIoChipId = 0;
                 AccessMethod = EcAccessMethod.Unknown;
                 _isInitialized = false;
+                InvalidateAcpiEcPollCache();
                 ResetTachometerFilterState();
                 ResetSuperIoChannelLatch();
                 ResetSpdBackoffState();
@@ -365,17 +367,19 @@ namespace MiniFanControl
                 }
 
                 // 1. Probe LPC Super I/O on Port 0x2E / 0x4E (only for verified writable profiles;
-                //    Safe Read-Only Mode skips Super I/O LPC config-mode write sequences entirely)
+                //    Safe Read-Only Mode skips Super I/O LPC config-mode write sequences entirely,
+                //    and EC-controlled profiles like IT5570E never emit LDN4 base-reprogramming writes)
 
-                bool allowWrites = (Profile != null && !Profile.IsReadOnly);
+                bool allowSioProbe = (Profile != null && !Profile.IsReadOnly);
+                bool allowSioConfigWrites = (allowSioProbe && Profile.UsesSuperIoControl);
 
-                if (allowWrites)
+                if (allowSioProbe)
 
                 {
 
                     ushort cId, hBase;
 
-                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
+                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites))
 
                     {
 
@@ -395,7 +399,7 @@ namespace MiniFanControl
 
                     // 2. Probe LPC Super I/O on Port 0x4E
 
-                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
+                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites))
 
                     {
 
@@ -415,30 +419,33 @@ namespace MiniFanControl
 
                     // 3. Fallback candidate IT87 Hardware Monitor base addresses (0x58=0x90):
 
-                    ushort[] candidateBases = new ushort[] { 0x0A30, 0x0A00, 0x0A10, 0x0A20, 0x0290, 0x02A0 };
-
-                    foreach (ushort cand in candidateBases)
-
+                    if (allowSioConfigWrites)
                     {
+                        ushort[] candidateBases = new ushort[] { 0x0A30, 0x0A00, 0x0A10, 0x0A20, 0x0290, 0x02A0 };
 
-                        if (VerifyIt87HwBase(cand, allowWrites))
+                        foreach (ushort cand in candidateBases)
 
                         {
 
-                            SuperIoChipId = 0x8613;
+                            if (VerifyIt87HwBase(cand, allowSioConfigWrites))
 
-                            SuperIoBaseAddr = cand;
+                            {
 
-                            AccessMethod = EcAccessMethod.SuperIo2E;
+                                SuperIoChipId = 0x8613;
 
-                            _isInitialized = true;
+                                SuperIoBaseAddr = cand;
 
-                            DumpSuperIoDiagnostic(GetWritableDiagnosticPath("sio-diag.txt"));
+                                AccessMethod = EcAccessMethod.SuperIo2E;
 
-                            return;
+                                _isInitialized = true;
+
+                                DumpSuperIoDiagnostic(GetWritableDiagnosticPath("sio-diag.txt"));
+
+                                return;
+
+                            }
 
                         }
-
                     }
 
                 }
@@ -590,6 +597,16 @@ namespace MiniFanControl
         private byte _cachedF1h, _cachedF1l, _cachedF2h, _cachedF2l, _cachedModeVal = 0xFF, _cachedF1Ctrl, _cachedF2Ctrl;
         private byte _cachedEcVrmTemp, _cachedEcAmbientTemp, _cachedEcDdrTemp, _cachedEcDcAdc;
         private int _cachedEcCpuTemp, _cachedEcGpuTemp, _cachedSioFan1, _cachedSioFan2;
+        private readonly RefreshThrottle _acpiEcPollThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(500));
+        private readonly RefreshThrottle _acpiEcAuxRegsThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(2500));
+        internal bool EnableAcpiEcPollThrottleInSimulation { get; set; }
+        internal int AcpiEcHardwareReadCount { get; private set; }
+
+        internal void InvalidateAcpiEcPollCache()
+        {
+            _acpiEcPollThrottle.Reset();
+            _acpiEcAuxRegsThrottle.Reset();
+        }
 
         public bool AllowEtwAutoStart = true;
 
@@ -624,9 +641,42 @@ namespace MiniFanControl
             int ecCpuTemp = 0, ecGpuTemp = 0;
             int sioFan1 = 0, sioFan2 = 0;
             bool ecReadSucceeded = false;
+            bool ecFreshPortIoSample = false;
+
+            bool isAcpiPortIo = (AccessMethod == EcAccessMethod.PortIo62 || AccessMethod == EcAccessMethod.PortIo6C);
+            bool allowPortIoThrottle = (!_isSimulatedMode || EnableAcpiEcPollThrottleInSimulation);
 
             if (ecAvailable)
             {
+                // Decouple slow ACPI EC Port I/O (0x62/0x66, ~1.5ms/byte spin-wait) from high-frequency
+                // 100ms/250ms telemetry loops: EC tachometer firmware updates at ~2 Hz, so polling 0x62/0x66
+                // at 10 Hz only causes ACPI.sys contention, micro-stutters, and tach byte-collision spikes.
+                bool skipAcpiEcRead = false;
+                if (isAcpiPortIo && allowPortIoThrottle)
+                {
+                    bool ecPollDue = _acpiEcPollThrottle.TryBegin();
+                    skipAcpiEcRead = _hasCachedEcFields && !ecPollDue;
+                }
+                if (skipAcpiEcRead)
+                {
+                    ecReadSucceeded = true;
+                    f1h = _cachedF1h;
+                    f1l = _cachedF1l;
+                    f2h = _cachedF2h;
+                    f2l = _cachedF2l;
+                    modeVal = _cachedModeVal;
+                    f1Ctrl = _cachedF1Ctrl;
+                    f2Ctrl = _cachedF2Ctrl;
+                    ecVrmTemp = _cachedEcVrmTemp;
+                    ecAmbientTemp = _cachedEcAmbientTemp;
+                    ecDdrTemp = _cachedEcDdrTemp;
+                    ecDcAdc = _cachedEcDcAdc;
+                    sioFan1 = _cachedSioFan1;
+                    sioFan2 = _cachedSioFan2;
+                    ecCpuTemp = _cachedEcCpuTemp;
+                    ecGpuTemp = _cachedEcGpuTemp;
+                }
+                else
                 using (var lockScope = SimulateEcMutexContention ? default(EcLockScope) : EcBusMutex.AcquireEc(35))
                 {
                     if (!lockScope.Acquired)
@@ -731,6 +781,11 @@ namespace MiniFanControl
                         }
                         else
                         {
+                            if (isAcpiPortIo)
+                            {
+                                AcpiEcHardwareReadCount++;
+                                ecFreshPortIoSample = true;
+                            }
                             // Atomic double-read latching on 16-bit EC tachometer registers to prevent MSB/LSB rollover tearing
                             byte f1h1 = ReadRegInternal(p.RegFan1Hi);
                             byte f1l1 = ReadRegInternal(p.RegFan1Lo);
@@ -745,14 +800,29 @@ namespace MiniFanControl
                             f2l = (f2h1 == f2h2) ? f2l1 : ReadRegInternal(p.RegFan2Lo);
 
                             ecCpuTemp = ReadRegInternal(p.RegCpuTemp);
-                            ecGpuTemp = ReadRegInternal(p.RegGpuTemp);
                             modeVal = ReadRegInternal(p.RegModeStatus);
                             f1Ctrl  = ReadRegInternal(p.RegFan1Ctrl);
                             f2Ctrl  = ReadRegInternal(p.RegFan2Ctrl);
-                            if (p.RegVrmTemp > 0) ecVrmTemp = ReadRegInternal(p.RegVrmTemp);
-                            if (p.RegAmbientTemp > 0) ecAmbientTemp = ReadRegInternal(p.RegAmbientTemp);
-                            if (p.RegDdrTemp > 0) ecDdrTemp = ReadRegInternal(p.RegDdrTemp);
-                            if (p.RegDcVoltsAdc > 0) ecDcAdc = ReadRegInternal(p.RegDcVoltsAdc);
+
+                            // On slow ACPI Port I/O, sample optional/auxiliary EC sensor registers at a relaxed
+                            // 2.5s cadence (cutting each EC burst from 15 reads to 10 reads) while keeping MMIO full-rate.
+                            bool readAuxRegs = !isAcpiPortIo || !allowPortIoThrottle || !_hasCachedEcFields || _acpiEcAuxRegsThrottle.TryBegin();
+                            if (readAuxRegs)
+                            {
+                                if (p.RegGpuTemp > 0) ecGpuTemp = ReadRegInternal(p.RegGpuTemp);
+                                if (p.RegVrmTemp > 0) ecVrmTemp = ReadRegInternal(p.RegVrmTemp);
+                                if (p.RegAmbientTemp > 0) ecAmbientTemp = ReadRegInternal(p.RegAmbientTemp);
+                                if (p.RegDdrTemp > 0) ecDdrTemp = ReadRegInternal(p.RegDdrTemp);
+                                if (p.RegDcVoltsAdc > 0) ecDcAdc = ReadRegInternal(p.RegDcVoltsAdc);
+                            }
+                            else
+                            {
+                                ecGpuTemp = _cachedEcGpuTemp;
+                                ecVrmTemp = _cachedEcVrmTemp;
+                                ecAmbientTemp = _cachedEcAmbientTemp;
+                                ecDdrTemp = _cachedEcDdrTemp;
+                                ecDcAdc = _cachedEcDcAdc;
+                            }
                         }
 
                         _hasCachedEcFields = true;
@@ -883,6 +953,20 @@ namespace MiniFanControl
             int f1Ec = DecodeTachometerRpm(f1h, f1l);
 
             int f2Ec = DecodeTachometerRpm(f2h, f2l);
+
+            if (isAcpiPortIo && !_isSimulatedMode)
+            {
+                if (ecFreshPortIoSample)
+                {
+                    f1Ec = FilterEcTachometerRpm(1, f1Ec);
+                    f2Ec = FilterEcTachometerRpm(2, f2Ec);
+                }
+                else
+                {
+                    f1Ec = GetLastFilteredEcTachometerRpm(1, f1Ec);
+                    f2Ec = GetLastFilteredEcTachometerRpm(2, f2Ec);
+                }
+            }
 
             int resolvedSio1 = 0;
 
@@ -1198,6 +1282,7 @@ namespace MiniFanControl
                 if (!lockScope.Acquired) return false;
                 CaptureInitialEcBiosStateIfNeeded();
                 WriteRegInternal(p.RegModeCmd, cmdByte);
+                InvalidateAcpiEcPollCache();
                 byte readBack = ReadRegInternal(p.RegModeCmd);
                 byte statusBack = ReadRegInternal(p.RegModeStatus);
                 return (readBack == cmdByte || statusBack == code);
@@ -1304,6 +1389,7 @@ namespace MiniFanControl
                     // EC-based fan control (MMIO 0xFE0B0400 or ACPI Port I/O 0x62/0x66)
                     CaptureInitialEcBiosStateIfNeeded();
                     WriteRegInternal(reg, val);
+                    InvalidateAcpiEcPollCache();
                     byte readBack = ReadRegInternal(reg);
                     if (readBack != val)
                     {
@@ -1355,6 +1441,7 @@ namespace MiniFanControl
                     else
                     {
                         bool ecOk = RestoreNativeEcAuto(authority);
+                        InvalidateAcpiEcPollCache();
                         if (ecOk)
                         {
                             LastAutoRestoreMode = AutoRestoreMode.NativeBiosAuto;

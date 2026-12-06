@@ -389,7 +389,7 @@ namespace MiniFanControl
                 string ramValTxt = st.DdrTemp > 0
                     ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.DdrTemp, _useFahrenheit), tUnit)
                     : (st.RamPowerWatts > 0 ? string.Format("~{0:F1}W", st.RamPowerWatts) : ("--" + tUnit));
-                Color ramHeroFg = st.DdrTemp > 0 ? ResolveThermalHeroColor(st.DdrTemp, 52, 62, tempFg, pal) : tempFg;
+                Color ramHeroFg = st.DdrTemp > 0 ? ResolveThermalHeroColor(st.DdrTemp, SafetyPolicy.SysAutoOverrideDdrTempC, 75, tempFg, pal) : tempFg;
                 string ramPeakTxt = "";
                 if (st.DdrTemp > 0 && _sessionStats.SampleCount > 0 && _sessionStats.MaxDdrTemp > 0)
                 {

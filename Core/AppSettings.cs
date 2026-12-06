@@ -23,7 +23,7 @@ namespace MiniFanControl
         public bool EnableSlewRateLimiting = false;
         public int SlewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
         public int SlewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
-        public bool SysIncludeDdrTemp = false;
+        public bool SysIncludeDdrTemp = true;
         public bool EnableSafetyTrayNotifications = true;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
         public bool AlwaysOnTop = false;

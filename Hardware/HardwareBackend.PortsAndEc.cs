@@ -15,6 +15,13 @@ namespace MiniFanControl
 
         private static readonly List<int> _fan2FilterWindow = new List<int>();
 
+        private static readonly List<int> _ecFan1FilterWindow = new List<int>();
+
+        private static readonly List<int> _ecFan2FilterWindow = new List<int>();
+
+        private static int _lastFilteredEcFan1Rpm = 0;
+        private static int _lastFilteredEcFan2Rpm = 0;
+
         private static readonly object _filterLock = new object();
 
         private static int _lastValidFan1Rpm = 0;
@@ -36,6 +43,47 @@ namespace MiniFanControl
                 _fan2SpikeStreak = 0;
                 _fan1FilterWindow.Clear();
                 _fan2FilterWindow.Clear();
+                _ecFan1FilterWindow.Clear();
+                _ecFan2FilterWindow.Clear();
+                _lastFilteredEcFan1Rpm = 0;
+                _lastFilteredEcFan2Rpm = 0;
+            }
+        }
+
+        /// <summary>
+        /// 3-sample median filter for ACPI EC Port I/O (0x62/0x66) tachometer readings.
+        /// Eliminates single-sample ACPI.sys bus-collision spikes (e.g. 1007 -> 1667 -> 1007 RPM)
+        /// while clearing immediately on 0 RPM so stalls and intentional stops are never masked.
+        /// </summary>
+        public static int FilterEcTachometerRpm(int fanIndex, int rawRpm)
+        {
+            lock (_filterLock)
+            {
+                List<int> window = (fanIndex == 1) ? _ecFan1FilterWindow : _ecFan2FilterWindow;
+                if (rawRpm <= 0)
+                {
+                    window.Clear();
+                    if (fanIndex == 1) _lastFilteredEcFan1Rpm = 0;
+                    else _lastFilteredEcFan2Rpm = 0;
+                    return 0;
+                }
+                window.Add(rawRpm);
+                if (window.Count > 3) window.RemoveAt(0);
+                var sorted = new List<int>(window);
+                sorted.Sort();
+                int median = sorted[sorted.Count / 2];
+                if (fanIndex == 1) _lastFilteredEcFan1Rpm = median;
+                else _lastFilteredEcFan2Rpm = median;
+                return median;
+            }
+        }
+
+        internal static int GetLastFilteredEcTachometerRpm(int fanIndex, int fallbackRpm)
+        {
+            lock (_filterLock)
+            {
+                int last = (fanIndex == 1) ? _lastFilteredEcFan1Rpm : _lastFilteredEcFan2Rpm;
+                return (last > 0 && fallbackRpm > 0) ? last : fallbackRpm;
             }
         }
 
@@ -441,6 +489,7 @@ namespace MiniFanControl
                     return WriteSuperIoHwReg(reg, val, authority);
                 }
                 WriteRegInternal(reg, val);
+                InvalidateAcpiEcPollCache();
                 byte readBack = ReadRegInternal(reg);
                 return (readBack == val);
             }

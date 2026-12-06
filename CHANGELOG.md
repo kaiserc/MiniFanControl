@@ -6,6 +6,21 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-06
+
+### ⚡ Zero-Stutter Telemetry, KTHIN K8 Support & Dedicated RAM/NVMe Sys Fan Control
+- **Device-Independent Stutter Elimination (`Hardware/SystemStorageMemorySensor.cs`, `Hardware/Ddr5SpdSensor.cs`, `Hardware/RadeonSettingsSensor.cs`, `Hardware/HardwareBackend*.cs`, `Core/FanControllerService.cs`, `Ui/Win11VisualStyle.cs`, `Ui/MainForm*.cs`, `Ui/TelemetryTileControl.cs`)**:
+  - Moved NVMe SMART IOCTLs (which could stall `stornvme.sys` for ~500 ms every 3 s on APST wake), DDR5 SMBus PIIX4 reads, and Radeon settings refreshes off the `HardwareWorker` loop onto single-flight background `ThreadPool` refreshes with 10 s SMART log throttling — reducing live worker-thread latency from `529.5 ms` → `0.0 ms` for NVMe/SPD/Radeon.
+  - Added a 500 ms ACPI EC (`0x62/0x66`) poll throttle with instant write invalidation, a 3-sample median tachometer spike filter (rejecting single-sample ACPI bus-collision spikes while tracking real ramps and clearing immediately on `0 RPM`), and deadline-aware worker pacing (Tests #155–#156).
+  - Made `Win11VisualStyle.StyleModernButton` / `StylePillButton` strictly idempotent (eliminating ~140 Win32 button invalidations/sec at 10 Hz), guarded per-tick label/curve/AccessibleName mutations with equality checks, and throttled `Shell_NotifyIconW` tray tooltip IPC to 3 s (skipping hidden tray icons).
+- **Verified KTHIN K8 (`recoreqich-k8`) Hardware Profile (`Core/DeviceProfile.cs`, `Hardware/HardwareBackend.cs`, `HARDWARE_VALIDATION.md`)**:
+  - Added bench-verified native IT5570E EC (`0x31`–`0x38`, `0x70`) dual-fan and BIOS Power Mode support for the **KTHIN K8** (`Recoreqich K8`, AMD Ryzen AI 9 HX PRO 370 / Radeon 890M), keeping unverified `Recoreqich`/`KTHIN` models fail-closed in `unknown-safe`.
+- **Dedicated Sys Fan `max(RAM Stick 1/2, NVMe 1/2)` Thermal Tracking & DDR5 Tile Thresholds (`Core/FanControllerService.cs`, `Core/AppSettings.cs`, `Hardware/SystemStorageMemorySensor.cs`, `Ui/MainForm*.cs`)**:
+  - Added `FanControllerService.ResolveSysThermalSource()` so the System Fan (Fan 2: RAM/NVMe cooler) independently tracks the highest valid measured temperature across **both DDR5 SO-DIMM sticks** and **all NVMe drives** (enabled by default via `SysIncludeDdrTemp=true`), falling back to APU temperature only if neither sensor is available while keeping the `≥ 90 °C` emergency CPU tripwire armed (Test #157).
+  - Updated the Sys Fan curve crosshair and tile readout to display the live winning source (`• RAM xx°C` or `• NVMe xx°C`), and raised DDR5 RAM tile hero warning/danger thresholds from `52 °C / 62 °C` to realistic SO-DIMM limits (**`65 °C` amber / `75 °C` red**, aligned with `SafetyPolicy.SysAutoOverrideDdrTempC`).
+- **Optional Ko-fi Support Link & Release Docs (`Ui/MainForm.cs`, `Ui/MainForm.MenusAndTray.cs`, `SECURITY.md`, `ROADMAP.md`)**:
+  - Added an optional `☕ Support MiniFanControl (Ko-fi)...` link at the bottom of `Tools & Drivers`, added `NativeInpOut.SuppressLiveDriverOpenForTests` so elevated test runs never touch live hardware during Test #109, and updated `SECURITY.md`/`ROADMAP.md` to reflect unsigned CI SLSA-attested releases while SignPath Foundation reapplication is pending.
+
 ### 🛡️ Safety & Concurrency Hardening
 - **Crash Handler Controller Stop & Latch (`Program.cs`, `Core/FanControllerService.cs`, `Ui/MainForm.cs`)**: `Application.ThreadException` and `AppDomain.UnhandledException` now stop, inhibit, and latch the active `FanControllerService` read-only *before* restoring BIOS Auto — eliminating post-crash curve overwrites and respecting `--demo` mode (Test #138).
 - **EC Mutex Contention Fallthrough & Sensor Staleness Policy (`Core/FanStatus.cs`, `Hardware/HardwareBackend.cs`, `Core/FanControllerService.cs`)**: On `Global\Access_EC` contention, `GetStatus()` reuses only cached EC registers and falls through to refresh SMN/ADL/NVML silicon temps; added sample freshness timestamps, lowered valid sensor floor to `5 °C` (supporting cold rooms while rejecting `0`/negative open-circuit noise), prevented `0 °C` invalid readings from evaluating curves as cold, added sustained sensor-loss BIOS Auto restoration, and added throttled recovery + alerts on mid-session driver loss (Tests #139–#140).

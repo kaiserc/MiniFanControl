@@ -218,6 +218,8 @@ namespace MiniFanControl
 
             DeviceProfile pRecoreqichK8 = SystemHardwareInfo.MatchProfile("K8", "Default string", "AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M", "Recoreqich");
 
+            DeviceProfile pUnverifiedKthin = SystemHardwareInfo.MatchProfile("KTHIN", "Default string", "AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M", "Recoreqich");
+
             DeviceProfile pUnverifiedHx370 = SystemHardwareInfo.MatchProfile("SER9", "Default string", "AMD Ryzen AI 9 HX 370", "Beelink");
 
             DeviceProfile pSzqftx8845 = SystemHardwareInfo.MatchProfile("ARB39-SC", "SZQFTX", "AMD Ryzen 7 8845HS");
@@ -230,13 +232,14 @@ namespace MiniFanControl
                 && pK8.Id == "gmktec-k8-k11" && pK8Fallback.Id == "gmktec-k8-k11"
                 && pHx370.Id == "ryzen-hx370-ec" && pTopc.Id == "ryzen-hx370-ec"
                 && pAdreamer.Id == "adreamer-ariesbox10"
-                && pRecoreqichK8.Id == "unknown-safe" && pUnverifiedHx370.Id == "unknown-safe"
+                && pRecoreqichK8.Id == "recoreqich-k8" && pRecoreqichK8.AllowsActiveWriteControl && pRecoreqichK8.HasDualFans
+                && pUnverifiedKthin.Id == "unknown-safe" && pUnverifiedHx370.Id == "unknown-safe"
                 && pSzqftx8845.Id == "unknown-safe" && pTianbeiH255.Id == "unknown-safe" && pTopcPhx7940.Id == "unknown-safe",
 
-                "Multi-Model Ryzen Mini-PC Profile Matching (K12 / K8 Plus / EVO-X1 / TS-12C / AriesBox 10 / Vendor-Scoped Fail-Closed)",
+                "Multi-Model Ryzen Mini-PC Profile Matching (K12 / K8 Plus / EVO-X1 / TS-12C / KTHIN K8 / AriesBox 10 / Fail-Closed)",
 
-                string.Format("K12={0}, K12Dmi={1}, K8={2}, K8Fb={3}, EVO-X1={4}, TS-12C={5}, AriesBox={6}, RecoreqichK8={7}, UnvHX370={8}, SZQFTX={9}, TianBei={10}, TOPCPHX={11}",
-                    pK12.Id, pK12Dmi.Id, pK8.Id, pK8Fallback.Id, pHx370.Id, pTopc.Id, pAdreamer.Id, pRecoreqichK8.Id, pUnverifiedHx370.Id, pSzqftx8845.Id, pTianbeiH255.Id, pTopcPhx7940.Id));
+                string.Format("K12={0}, K12Dmi={1}, K8={2}, K8Fb={3}, EVO-X1={4}, TS-12C={5}, AriesBox={6}, RecoreqichK8={7}, UnvKthin={8}, UnvHX370={9}, SZQFTX={10}, TianBei={11}, TOPCPHX={12}",
+                    pK12.Id, pK12Dmi.Id, pK8.Id, pK8Fallback.Id, pHx370.Id, pTopc.Id, pAdreamer.Id, pRecoreqichK8.Id, pUnverifiedKthin.Id, pUnverifiedHx370.Id, pSzqftx8845.Id, pTianbeiH255.Id, pTopcPhx7940.Id));
 
 
 
@@ -1403,7 +1406,7 @@ namespace MiniFanControl
             }
 
             Check(matrixAllPassed,
-                "Multi-Profile Hardware Validation Matrix (6 Hardware Profiles)",
+                "Multi-Profile Hardware Validation Matrix (7 Hardware Profiles)",
                 matrixLog.ToString());
 
         }

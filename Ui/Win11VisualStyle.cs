@@ -395,19 +395,27 @@ namespace MiniFanControl
             }
         }
 
+        private static bool ColorsEqual(Color a, Color b)
+        {
+            return a.IsEmpty == b.IsEmpty && a.ToArgb() == b.ToArgb();
+        }
+
         /// <summary>
         /// Applies crisp Win11-style hairline border and hover/pressed feedback to a flat WinForms button.
+        /// Idempotent: skips property writes when appearance already matches to prevent 10 Hz repaint storms.
         /// </summary>
         public static void StyleModernButton(Button btn, Color bg, Color fg, Color border, bool isDark)
         {
             if (btn == null) return;
-            btn.FlatStyle = FlatStyle.Flat;
-            btn.BackColor = bg;
-            btn.ForeColor = fg;
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = border;
-            btn.FlatAppearance.MouseOverBackColor = Blend(bg, isDark ? Color.White : Color.Black, isDark ? 0.11f : 0.06f);
-            btn.FlatAppearance.MouseDownBackColor = Blend(bg, isDark ? Color.White : Color.Black, isDark ? 0.19f : 0.12f);
+            if (btn.FlatStyle != FlatStyle.Flat) btn.FlatStyle = FlatStyle.Flat;
+            if (!ColorsEqual(btn.BackColor, bg)) btn.BackColor = bg;
+            if (!ColorsEqual(btn.ForeColor, fg)) btn.ForeColor = fg;
+            if (btn.FlatAppearance.BorderSize != 1) btn.FlatAppearance.BorderSize = 1;
+            if (!ColorsEqual(btn.FlatAppearance.BorderColor, border)) btn.FlatAppearance.BorderColor = border;
+            Color hoverBg = Blend(bg, isDark ? Color.White : Color.Black, isDark ? 0.11f : 0.06f);
+            Color downBg = Blend(bg, isDark ? Color.White : Color.Black, isDark ? 0.19f : 0.12f);
+            if (!ColorsEqual(btn.FlatAppearance.MouseOverBackColor, hoverBg)) btn.FlatAppearance.MouseOverBackColor = hoverBg;
+            if (!ColorsEqual(btn.FlatAppearance.MouseDownBackColor, downBg)) btn.FlatAppearance.MouseDownBackColor = downBg;
         }
 
         /// <summary>
@@ -418,11 +426,13 @@ namespace MiniFanControl
             if (btn == null || palette == null) return;
             if (palette.IsHighContrast)
             {
-                btn.FlatStyle = FlatStyle.Flat;
-                btn.BackColor = active ? SystemColors.Highlight : SystemColors.Control;
-                btn.ForeColor = active ? SystemColors.HighlightText : SystemColors.ControlText;
-                btn.FlatAppearance.BorderSize = 1;
-                btn.FlatAppearance.BorderColor = SystemColors.WindowFrame;
+                Color hcBg = active ? SystemColors.Highlight : SystemColors.Control;
+                Color hcFg = active ? SystemColors.HighlightText : SystemColors.ControlText;
+                if (btn.FlatStyle != FlatStyle.Flat) btn.FlatStyle = FlatStyle.Flat;
+                if (!ColorsEqual(btn.BackColor, hcBg)) btn.BackColor = hcBg;
+                if (!ColorsEqual(btn.ForeColor, hcFg)) btn.ForeColor = hcFg;
+                if (btn.FlatAppearance.BorderSize != 1) btn.FlatAppearance.BorderSize = 1;
+                if (!ColorsEqual(btn.FlatAppearance.BorderColor, SystemColors.WindowFrame)) btn.FlatAppearance.BorderColor = SystemColors.WindowFrame;
                 return;
             }
 

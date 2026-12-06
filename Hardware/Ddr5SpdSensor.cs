@@ -35,29 +35,34 @@ namespace MiniFanControl
         private static DateTime _cachedSpd2Utc = DateTime.MinValue;
         private static int _spd1ConsecutiveMisses = 0;
         private static int _spd2ConsecutiveMisses = 0;
+        private static readonly object _spdStateLock = new object();
+        private static int _spdRefreshInFlight = 0;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint GetSystemFirmwareTable(uint ProviderSignature, uint TableId, IntPtr pBuffer, uint BufferSize);
 
         public static void ResetBackoffState()
         {
-            _smbusBaseProbed = false;
-            _amdSmbusBase = 0;
-            _discoveredAddrs = null;
-            _cachedSpd1 = 0;
-            _cachedSpd2 = 0;
-            _cachedSpd1Ok = false;
-            _cachedSpd2Ok = false;
-            _cachedSpd1Utc = DateTime.MinValue;
-            _cachedSpd2Utc = DateTime.MinValue;
-            _spd1ConsecutiveMisses = 0;
-            _spd2ConsecutiveMisses = 0;
-            _spdDiscoveryThrottle.Interval = TimeSpan.FromSeconds(30);
-            _spdDiscoveryThrottle.Reset();
-            _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
-            _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
-            _spdThrottleStick0.Reset();
-            _spdThrottleStick1.Reset();
+            lock (_spdStateLock)
+            {
+                _smbusBaseProbed = false;
+                _amdSmbusBase = 0;
+                _discoveredAddrs = null;
+                _cachedSpd1 = 0;
+                _cachedSpd2 = 0;
+                _cachedSpd1Ok = false;
+                _cachedSpd2Ok = false;
+                _cachedSpd1Utc = DateTime.MinValue;
+                _cachedSpd2Utc = DateTime.MinValue;
+                _spd1ConsecutiveMisses = 0;
+                _spd2ConsecutiveMisses = 0;
+                _spdDiscoveryThrottle.Interval = TimeSpan.FromSeconds(30);
+                _spdDiscoveryThrottle.Reset();
+                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
+                _spdThrottleStick0.Reset();
+                _spdThrottleStick1.Reset();
+            }
         }
 
         /// <summary>
@@ -390,132 +395,215 @@ namespace MiniFanControl
 
         public static void SampleDualSticks(bool allowSmbusProbe, out int spd1, out bool spd1Ok, out int spd2, out bool spd2Ok)
         {
-            bool usePawnIo = allowSmbusProbe && IsPawnIoSmbusAvailable();
-            ushort smbusBase = allowSmbusProbe ? (usePawnIo ? (ushort)0x0B00 : GetAmdSmbusBase()) : (ushort)0;
-
-            if (usePawnIo || smbusBase != 0)
+            // Non-blocking snapshot return (<0.01ms): SMBus PIIX4 word reads use 1ms polling sleeps and
+            // can stall HardwareWorker for 10-50ms under bus contention. Dispatch refreshes asynchronously.
+            if (allowSmbusProbe)
             {
-                // Discover exact active SPD5118 slave addresses (e.g. 0x50+0x51, 0x50+0x52, or 0x50+0x54)
-                if ((_discoveredAddrs == null || _discoveredAddrs.Length == 0) && _spdDiscoveryThrottle.TryBegin())
+                bool needsDiscovery;
+                int addrCount;
+                lock (_spdStateLock)
                 {
-                    byte[] probed = DiscoverSpd5118Addresses(smbusBase, usePawnIo);
-                    if (probed != null && probed.Length > 0)
-                    {
-                        _discoveredAddrs = probed;
-                    }
+                    addrCount = (_discoveredAddrs != null) ? _discoveredAddrs.Length : 0;
+                    needsDiscovery = (addrCount == 0);
                 }
 
-                if (_discoveredAddrs != null && _discoveredAddrs.Length > 0)
+                bool shouldRun = false;
+                if (needsDiscovery)
                 {
-                    if (_discoveredAddrs.Length == 1)
+                    shouldRun = _spdDiscoveryThrottle.TryBegin();
+                }
+                else if (addrCount == 1)
+                {
+                    shouldRun = _spdThrottleStick0.TryBegin();
+                }
+                else if (addrCount == 2)
+                {
+                    bool due0 = _spdThrottleStick0.TryBegin();
+                    bool due1 = _spdThrottleStick1.TryBegin();
+                    if (due0 || due1)
                     {
-                        if (_spdThrottleStick0.TryBegin())
+                        bool capDue0 = due0;
+                        bool capDue1 = due1;
+                        if (PawnIoDriver.SimulatedAvailable)
                         {
-                            int s1;
-                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[0], out s1))
-                            {
-                                _cachedSpd1 = s1;
-                                _cachedSpd1Ok = true;
-                                _cachedSpd1Utc = DateTime.UtcNow;
-                                _spd1ConsecutiveMisses = 0;
-                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
-                            }
-                            else
-                            {
-                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
-                            }
+                            RefreshDualSticksBackground(capDue0, capDue1);
                         }
-                        _cachedSpd2Ok = false;
-                        _cachedSpd2 = 0;
+                        else if (Interlocked.CompareExchange(ref _spdRefreshInFlight, 1, 0) == 0)
+                        {
+                            ThreadPool.QueueUserWorkItem(_ =>
+                            {
+                                try { RefreshDualSticksBackground(capDue0, capDue1); }
+                                catch { }
+                                finally { Interlocked.Exchange(ref _spdRefreshInFlight, 0); }
+                            });
+                        }
                     }
-                    else if (_discoveredAddrs.Length == 2)
-                    {
-                        if (_spdThrottleStick0.TryBegin())
-                        {
-                            int s1;
-                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[0], out s1))
-                            {
-                                _cachedSpd1 = s1;
-                                _cachedSpd1Ok = true;
-                                _cachedSpd1Utc = DateTime.UtcNow;
-                                _spd1ConsecutiveMisses = 0;
-                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
-                            }
-                            else
-                            {
-                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
-                            }
-                        }
+                    shouldRun = false;
+                }
+                else
+                {
+                    shouldRun = _spdThrottleStick0.TryBegin();
+                }
 
-                        if (_spdThrottleStick1.TryBegin())
-                        {
-                            int s2;
-                            if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[1], out s2))
-                            {
-                                _cachedSpd2 = s2;
-                                _cachedSpd2Ok = true;
-                                _cachedSpd2Utc = DateTime.UtcNow;
-                                _spd2ConsecutiveMisses = 0;
-                                _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
-                            }
-                            else
-                            {
-                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
-                            }
-                        }
-                    }
-                    else
+                if (shouldRun)
+                {
+                    if (PawnIoDriver.SimulatedAvailable)
                     {
-                        // 3-4 DIMM desktop board: report coolest stick as spd1 and hottest stick as spd2 for true ΔT spread
-                        if (_spdThrottleStick0.TryBegin())
+                        RefreshDualSticksBackground(true, true);
+                    }
+                    else if (Interlocked.CompareExchange(ref _spdRefreshInFlight, 1, 0) == 0)
+                    {
+                        ThreadPool.QueueUserWorkItem(_ =>
                         {
-                            int minT = int.MaxValue;
-                            int maxT = 0;
-                            int okCount = 0;
-                            for (int i = 0; i < _discoveredAddrs.Length; i++)
-                            {
-                                int t;
-                                if (ReadSpdHubTemp(smbusBase, usePawnIo, _discoveredAddrs[i], out t))
-                                {
-                                    okCount++;
-                                    if (t < minT) minT = t;
-                                    if (t > maxT) maxT = t;
-                                }
-                            }
-                            if (okCount >= 2)
-                            {
-                                _cachedSpd1 = minT;
-                                _cachedSpd2 = maxT;
-                                _cachedSpd1Ok = true;
-                                _cachedSpd2Ok = true;
-                                _cachedSpd1Utc = DateTime.UtcNow;
-                                _cachedSpd2Utc = _cachedSpd1Utc;
-                                _spd1ConsecutiveMisses = 0;
-                                _spd2ConsecutiveMisses = 0;
-                                _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
-                            }
-                            else if (okCount == 1)
-                            {
-                                _cachedSpd1 = maxT;
-                                _cachedSpd1Ok = true;
-                                _cachedSpd1Utc = DateTime.UtcNow;
-                                _spd1ConsecutiveMisses = 0;
-                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
-                            }
-                            else
-                            {
-                                HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
-                                HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
-                            }
-                        }
+                            try { RefreshDualSticksBackground(true, true); }
+                            catch { }
+                            finally { Interlocked.Exchange(ref _spdRefreshInFlight, 0); }
+                        });
                     }
                 }
             }
 
-            spd1 = _cachedSpd1;
-            spd2 = _cachedSpd2;
-            spd1Ok = _cachedSpd1Ok;
-            spd2Ok = _cachedSpd2Ok;
+            lock (_spdStateLock)
+            {
+                spd1 = _cachedSpd1;
+                spd2 = _cachedSpd2;
+                spd1Ok = _cachedSpd1Ok;
+                spd2Ok = _cachedSpd2Ok;
+            }
+        }
+
+        private static void RefreshDualSticksBackground(bool pollStick0, bool pollStick1)
+        {
+            bool usePawnIo = IsPawnIoSmbusAvailable();
+            ushort smbusBase = usePawnIo ? (ushort)0x0B00 : GetAmdSmbusBase();
+            if (!usePawnIo && smbusBase == 0) return;
+
+            byte[] addrs;
+            lock (_spdStateLock) { addrs = _discoveredAddrs; }
+
+            if (addrs == null || addrs.Length == 0)
+            {
+                byte[] probed = DiscoverSpd5118Addresses(smbusBase, usePawnIo);
+                if (probed != null && probed.Length > 0)
+                {
+                    lock (_spdStateLock) { _discoveredAddrs = probed; }
+                    addrs = probed;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
+            if (addrs.Length == 1)
+            {
+                int s1;
+                bool ok1 = ReadSpdHubTemp(smbusBase, usePawnIo, addrs[0], out s1);
+                lock (_spdStateLock)
+                {
+                    if (ok1)
+                    {
+                        _cachedSpd1 = s1;
+                        _cachedSpd1Ok = true;
+                        _cachedSpd1Utc = DateTime.UtcNow;
+                        _spd1ConsecutiveMisses = 0;
+                        _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                    }
+                    else
+                    {
+                        HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                    }
+                    _cachedSpd2Ok = false;
+                    _cachedSpd2 = 0;
+                }
+            }
+            else if (addrs.Length == 2)
+            {
+                if (pollStick0)
+                {
+                    int s1;
+                    bool ok1 = ReadSpdHubTemp(smbusBase, usePawnIo, addrs[0], out s1);
+                    lock (_spdStateLock)
+                    {
+                        if (ok1)
+                        {
+                            _cachedSpd1 = s1;
+                            _cachedSpd1Ok = true;
+                            _cachedSpd1Utc = DateTime.UtcNow;
+                            _spd1ConsecutiveMisses = 0;
+                            _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                        }
+                        else
+                        {
+                            HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                        }
+                    }
+                }
+                if (pollStick1)
+                {
+                    int s2;
+                    bool ok2 = ReadSpdHubTemp(smbusBase, usePawnIo, addrs[1], out s2);
+                    lock (_spdStateLock)
+                    {
+                        if (ok2)
+                        {
+                            _cachedSpd2 = s2;
+                            _cachedSpd2Ok = true;
+                            _cachedSpd2Utc = DateTime.UtcNow;
+                            _spd2ConsecutiveMisses = 0;
+                            _spdThrottleStick1.Interval = TimeSpan.FromMilliseconds(1500);
+                        }
+                        else
+                        {
+                            HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                int minT = int.MaxValue;
+                int maxT = 0;
+                int okCount = 0;
+                for (int i = 0; i < addrs.Length; i++)
+                {
+                    int t;
+                    if (ReadSpdHubTemp(smbusBase, usePawnIo, addrs[i], out t))
+                    {
+                        okCount++;
+                        if (t < minT) minT = t;
+                        if (t > maxT) maxT = t;
+                    }
+                }
+                lock (_spdStateLock)
+                {
+                    if (okCount >= 2)
+                    {
+                        _cachedSpd1 = minT;
+                        _cachedSpd2 = maxT;
+                        _cachedSpd1Ok = true;
+                        _cachedSpd2Ok = true;
+                        _cachedSpd1Utc = DateTime.UtcNow;
+                        _cachedSpd2Utc = _cachedSpd1Utc;
+                        _spd1ConsecutiveMisses = 0;
+                        _spd2ConsecutiveMisses = 0;
+                        _spdThrottleStick0.Interval = TimeSpan.FromMilliseconds(1500);
+                    }
+                    else if (okCount == 1)
+                    {
+                        _cachedSpd1 = maxT;
+                        _cachedSpd1Ok = true;
+                        _cachedSpd1Utc = DateTime.UtcNow;
+                        _spd1ConsecutiveMisses = 0;
+                        HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                    }
+                    else
+                    {
+                        HandleStickMiss(ref _cachedSpd1Ok, _cachedSpd1Utc, ref _spd1ConsecutiveMisses, _spdThrottleStick0);
+                        HandleStickMiss(ref _cachedSpd2Ok, _cachedSpd2Utc, ref _spd2ConsecutiveMisses, _spdThrottleStick1);
+                    }
+                }
+            }
         }
 
         private static void HandleStickMiss(ref bool cachedOk, DateTime lastOkUtc, ref int consecutiveMisses, RefreshThrottle throttle)

@@ -195,6 +195,7 @@ namespace MiniFanControl
         public static bool IsDriverHashVerified { get; private set; }
         public static string ActiveDriverSha256 { get; private set; }
         public static string LastDriverIntegrityError { get; private set; }
+        internal static bool SuppressLiveDriverOpenForTests = false;
 
         /// <summary>
         /// Single fail-closed choke point for all x86 I/O port reads and writes.
@@ -437,6 +438,7 @@ namespace MiniFanControl
         {
             HardenDllSearchPath();
             if (ActiveDriver != HardwareDriverEngine.None) return true;
+            if (SuppressLiveDriverOpenForTests && !PawnIoDriver.SimulatedAvailable) return false;
 
             lock (_driverLock)
             {

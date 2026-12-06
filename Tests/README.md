@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (154/154 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (157/157 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,13 +7,13 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 154 automated self-tests (standalone Windows build)
+# Run all 157 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
 dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
 
-# Run the 6-profile hardware validation matrix
+# Run the 7-profile hardware validation matrix
 .\minifan-helper.exe hw-matrix
 
 # Run the demo-mode GDI/USER handle, thread & managed heap soak gate
@@ -26,7 +26,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 154-Test Catalog
+## Full 157-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -171,7 +171,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate & Per-Game OSD (`#138–#154`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#157`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -189,3 +189,6 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 152. **Demo-Mode Resource Soak Gate**: Runs 60 iterations of `SoakTestRunner.RunDemoSoak` exercising telemetry, curves, Digital Foundry graphs, OSD updates, and tray icon rendering, asserting flat GDI/USER handles, threads, and managed heap.
 153. **Per-Game OSD Presets (`WorkloadRule` 4-Field Serialization, Auto-Switch & Baseline Restore)**: Verifies 4-field `process|apu|sys|osdPreset` round-trip, 3-field backward compatibility, automatic OSD preset switch on game launch, and faithful baseline OSD restoration on exit.
 154. **Shipped Community Translation Packs (`lang/*.json` Validation & External Load)**: Verifies all 6 shipped packs (`de`, `fr`, `es`, `zh`, `ja`, `ko`) pass `Loc.ValidateLanguageFiles` with 0 errors and load cleanly via `Loc.LoadCustomJson`.
+155. **ACPI EC Port I/O 500 ms Poll Throttle & 3-Sample Median Tachometer Spike Filter**: Verifies `PortIo62`/`PortIo6C` reuses cached EC reads within 500 ms, invalidates immediately on writes, rejects single-sample bus-collision tach spikes (`1007 → 1667 → 1007`), tracks genuine ramps on the second elevated sample, and clears immediately on `0 RPM`.
+156. **Device-Independent Stutter Elimination (Async NVMe/Radeon Polling & Idempotent Button Styling)**: Verifies burst calls to `SystemStorageMemorySensor.Sample()` and `RadeonSettingsSensor.Sample()` return non-blockingly and confirms `Win11VisualStyle.StylePillButton()` triggers zero spurious property mutations on repeated identical calls.
+157. **Sys Fan Dedicated `max(RAM Stick 1/2, NVMe 1/2)` Thermal Tracking (Independent of CPU Load)**: Verifies `FanControllerService.ResolveSysThermalSource()` tracks the hottest measured reading across both DDR5 sticks and both NVMe drives independently of CPU load, ignores estimated DDR values, falls back to APU only if neither sensor is available, and applies distinct APU vs. Sys duties end-to-end.

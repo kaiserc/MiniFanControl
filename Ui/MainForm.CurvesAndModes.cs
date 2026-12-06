@@ -304,15 +304,19 @@ namespace MiniFanControl
 
             if (IsReadOnlyMonitoringMode)
             {
-                _tabApuCurveBtn.Text = "● APU Fan: Read-Only";
-                _tabSysCurveBtn.Text = "● Sys Fan: Read-Only";
+                const string roApu = "● APU Fan: Read-Only";
+                const string roSys = "● Sys Fan: Read-Only";
+                if (_tabApuCurveBtn.Text != roApu) _tabApuCurveBtn.Text = roApu;
+                if (_tabSysCurveBtn.Text != roSys) _tabSysCurveBtn.Text = roSys;
             }
             else
             {
                 string apuTag = _apuManualOverride ? "Manual" : ShortModeTag(_apuProfile, "Balanced");
                 string sysTag = _sysManualOverride ? "Manual" : ShortModeTag(_sysProfile, "Balanced");
-                _tabApuCurveBtn.Text = string.Format("● APU Fan: {0}", apuTag);
-                _tabSysCurveBtn.Text = string.Format("● Sys Fan: {0}", sysTag);
+                string apuTxt = string.Format("● APU Fan: {0}", apuTag);
+                string sysTxt = string.Format("● Sys Fan: {0}", sysTag);
+                if (_tabApuCurveBtn.Text != apuTxt) _tabApuCurveBtn.Text = apuTxt;
+                if (_tabSysCurveBtn.Text != sysTxt) _tabSysCurveBtn.Text = sysTxt;
             }
             if (_tabLiveGraphBtn != null)
             {
@@ -323,12 +327,14 @@ namespace MiniFanControl
                     : (_highlightedMetric == 4 ? " (APU)"
                     : (_highlightedMetric == 5 ? " (Sys)"
                     : (_highlightedMetric == 1 ? " (CPU)" : ""))))));
-                _tabLiveGraphBtn.Text = _showingLiveTelemetry ? ("● Live" + hlTag) : "● Live Trend";
+                string liveTxt = _showingLiveTelemetry ? ("● Live" + hlTag) : "● Live Trend";
+                if (_tabLiveGraphBtn.Text != liveTxt) _tabLiveGraphBtn.Text = liveTxt;
             }
             if (_tabPerfGraphBtn != null)
             {
                 int curFps = _lastStatus.RtssFps;
-                _tabPerfGraphBtn.Text = (curFps > 0) ? string.Format("● Perf: {0}", curFps) : Loc.T("Tab_LivePerf", "● Live Perf");
+                string perfTxt = (curFps > 0) ? string.Format("● Perf: {0}", curFps) : Loc.T("Tab_LivePerf", "● Live Perf");
+                if (_tabPerfGraphBtn.Text != perfTxt) _tabPerfGraphBtn.Text = perfTxt;
             }
 
             ThemePalette pal = CurrentPalette;
@@ -396,27 +402,26 @@ namespace MiniFanControl
         private void UpdateCurveHint()
         {
             if (_curveHintLabel == null || _curveCanvas == null) return;
+            string nextHint;
             if (_showingOsdConfig)
             {
                 if (!_demoMode && !_lastStatus.RadeonFeaturesAvailable)
-                    _curveHintLabel.Text = "OSD Overlay Studio — ℹ No AMD display driver detected: Radeon iGPU sensors & OSD feature pills are unavailable";
+                    nextHint = "OSD Overlay Studio — ℹ No AMD display driver detected: Radeon iGPU sensors & OSD feature pills are unavailable";
                 else if (!_demoMode && _lastStatus.RadeonFeaturesAvailable && !_lastStatus.RadeonAdrenalinInstalled)
-                    _curveHintLabel.Text = "OSD Overlay Studio — ℹ AMD Minimal/Driver-Only install: FreeSync & iGPU sensors work, but RIS/AFMF/per-game FSR pills need Adrenalin";
+                    nextHint = "OSD Overlay Studio — ℹ AMD Minimal/Driver-Only install: FreeSync & iGPU sensors work, but RIS/AFMF/per-game FSR pills need Adrenalin";
                 else
-                    _curveHintLabel.Text = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
-                return;
+                    nextHint = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
             }
-            if (_showingPerfGraph)
+            else if (_showingPerfGraph)
             {
                 int curFps = _lastStatus.RtssFps;
                 double curFt = _lastStatus.RtssFrametimeMs > 0 ? _lastStatus.RtssFrametimeMs : (curFps > 0 ? (1000.0 / curFps) : 0.0);
                 string game = CapFrameXOverlayForm.FormatGameName(_lastStatus.RtssProcessName);
                 string gameTag = !string.IsNullOrEmpty(game) ? ("🎮 " + game) : (_lastStatus.RtssRunning ? "RTSS Active (Desktop / Idle)" : "RTSS Standby");
-                _curveHintLabel.Text = string.Format("Live Performance Analysis — {0} • {1} FPS • {2:0.0} ms frametime — hover to scrub timeline, right-click to export PNG",
+                nextHint = string.Format("Live Performance Analysis — {0} • {1} FPS • {2:0.0} ms frametime — hover to scrub timeline, right-click to export PNG",
                     gameTag, curFps > 0 ? curFps.ToString() : "--", curFt);
-                return;
             }
-            if (_showingLiveTelemetry)
+            else if (_showingLiveTelemetry)
             {
                 string hlName = _highlightedMetric == 2 ? "iGPU Temp"
                     : (_highlightedMetric == 7 ? "RAM"
@@ -426,24 +431,26 @@ namespace MiniFanControl
                     : (_highlightedMetric == 9 ? "Chassis Ambient Temp"
                     : (_highlightedMetric == 4 ? "APU Fan Speed"
                     : (_highlightedMetric == 5 ? "System Fan Speed" : "CPU Temp")))))));
-                _curveHintLabel.Text = string.Format("Spotlighting {0} — click pills to toggle • Shift+click to solo • Space/P = Pause • right-click for PNG export", hlName);
-                return;
+                nextHint = string.Format("Spotlighting {0} — click pills to toggle • Shift+click to solo • Space/P = Pause • right-click for PNG export", hlName);
             }
-            if (_biosAutoControlActive)
+            else if (_biosAutoControlActive)
             {
-                _curveHintLabel.Text = "BIOS Auto active — motherboard BIOS is controlling fans (click any mode, custom curve, or slider to resume MiniFanControl)";
-                return;
-            }
-            FanCurveProfile prof = GetSelectedTabProfile();
-            string whichFan = _curveCanvas.EditSysFan ? "Sys Fan" : "APU Fan";
-            if (prof.IsBuiltIn)
-            {
-                _curveHintLabel.Text = string.Format("{0}: '{1}' — drag points to customize (Shift = 5°/5% snap • PgUp/PgDn + Arrows = nudge)", whichFan, prof.Name);
+                nextHint = "BIOS Auto active — motherboard BIOS is controlling fans (click any mode, custom curve, or slider to resume MiniFanControl)";
             }
             else
             {
-                _curveHintLabel.Text = string.Format("Editing {0} curve '{1}' — Shift = 5°/5% snap • Ctrl+Z = undo • PgUp/PgDn + Arrows = nudge", whichFan, prof.Name);
+                FanCurveProfile prof = GetSelectedTabProfile();
+                string whichFan = _curveCanvas.EditSysFan ? "Sys Fan" : "APU Fan";
+                if (prof.IsBuiltIn)
+                {
+                    nextHint = string.Format("{0}: '{1}' — drag points to customize (Shift = 5°/5% snap • PgUp/PgDn + Arrows = nudge)", whichFan, prof.Name);
+                }
+                else
+                {
+                    nextHint = string.Format("Editing {0} curve '{1}' — Shift = 5°/5% snap • Ctrl+Z = undo • PgUp/PgDn + Arrows = nudge", whichFan, prof.Name);
+                }
             }
+            if (_curveHintLabel.Text != nextHint) _curveHintLabel.Text = nextHint;
         }
 
         private void UpdateCalibrationBadge()

@@ -83,6 +83,21 @@ namespace MiniFanControl
             },
             new DeviceProfile
             {
+                Id = "recoreqich-k8",
+                DisplayName = "KTHIN K8 / Recoreqich K8 (Ryzen AI 9 HX PRO 370 / Radeon 890M)",
+                ChipsetNotes = "ITE IT5570E EC v1.09 @ ACPI 0x62/0x66 (LPC 0x4E) • Dual Fans (APU DCR7 + Sys DCR2) • BIOS Mode 0x31/0x32",
+                RegGpuTemp = 0x00,
+                RegVrmTemp = 0x00,
+                RegAmbientTemp = 0x00,
+                RegDdrTemp = 0x00,
+                RegDcVoltsAdc = 0x00,
+                HasDualFans = true,
+                IsReadOnly = false,
+                IsVerified = true,
+                UsesSuperIoControl = false
+            },
+            new DeviceProfile
+            {
                 Id = "adreamer-ariesbox10",
                 DisplayName = "ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS — Safe Read-Only)",
                 ChipsetNotes = "ITE IT5570E EC @ LPC 0x4E (BIOS 104: ACPI 0x32..0x38 unmapped; Read-Only until I2EC fan registers verified)",
@@ -681,7 +696,17 @@ namespace MiniFanControl
         public static DeviceProfile MatchProfile(string productName, string baseBoard, string cpuName, string manufacturer)
         {
             string combined = ((manufacturer ?? "") + " " + (productName ?? "") + " " + (baseBoard ?? "") + " " + (cpuName ?? "")).ToUpperInvariant();
-            // Safety blocklist ALWAYS takes precedence before any custom profile lookup
+            string prodUpper = (productName ?? "").Trim().ToUpperInvariant();
+            string mfgUpper = (manufacturer ?? "").Trim().ToUpperInvariant();
+
+            // Verified KTHIN K8 / Recoreqich K8 (ITE IT5570E EC v1.09 @ ACPI 0x62/0x66: 0x31..0x38, 0x70 verified)
+            bool isVerifiedRecoreqichK8 = (mfgUpper.Contains("RECOREQICH") && (prodUpper == "K8" || prodUpper.StartsWith("K8 ") || prodUpper.Contains("KTHIN K8")))
+                || combined.Contains("KTHIN K8")
+                || combined.Contains("KTHIN_K8");
+            if (isVerifiedRecoreqichK8)
+                return DeviceProfile.FindProfile("recoreqich-k8");
+
+            // Safety blocklist ALWAYS takes precedence before any custom profile lookup for unverified variants
             if (combined.Contains("RECOREQICH") || combined.Contains("KTHIN") || combined.Contains("HX PRO 370"))
                 return DeviceProfile.FindProfile("unknown-safe");
 
@@ -994,7 +1019,8 @@ namespace MiniFanControl
                 sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan1 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan1Hi, MatchedProfile.RegFan1Lo, regs[MatchedProfile.RegFan1Hi], regs[MatchedProfile.RegFan1Lo], (regs[MatchedProfile.RegFan1Hi] << 8) | regs[MatchedProfile.RegFan1Lo]);
                 sb.AppendFormat("  [0x{0:X2}..{1:X2}] Fan2 RPM: 0x{2:X2}{3:X2} ({4} raw)\r\n", MatchedProfile.RegFan2Hi, MatchedProfile.RegFan2Lo, regs[MatchedProfile.RegFan2Hi], regs[MatchedProfile.RegFan2Lo], (regs[MatchedProfile.RegFan2Hi] << 8) | regs[MatchedProfile.RegFan2Lo]);
                 sb.AppendFormat("  [0x{0:X2}] CPU Temp    : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegCpuTemp, regs[MatchedProfile.RegCpuTemp]);
-                sb.AppendFormat("  [0x{0:X2}] dGPU Temp   : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegGpuTemp, regs[MatchedProfile.RegGpuTemp]);
+                if (MatchedProfile.RegGpuTemp > 0)
+                    sb.AppendFormat("  [0x{0:X2}] dGPU Temp   : 0x{1:X2} ({1} °C)\r\n", MatchedProfile.RegGpuTemp, regs[MatchedProfile.RegGpuTemp]);
                 if (HasEcSmartFanEntry(regs, 0xA0))
                 {
                     sb.AppendFormat("  [0xA0..A5] BIOS Fan 1 Smart Curve: {0}\r\n", FormatEcSmartFanEntry(regs, 0xA0));

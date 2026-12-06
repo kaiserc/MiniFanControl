@@ -97,10 +97,11 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.5.0";
+        public const string APP_VERSION         = "1.6.0";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
+        public const string URL_KOFI_DONATE     = "https://ko-fi.com/kaiser76";
 
         private const int DEFAULT_REFRESH_MS = 1000;
         private const int FAST_REFRESH_MS   = 400;
@@ -215,6 +216,7 @@ namespace MiniFanControl
         private int _lastCpuIconKey = int.MinValue;
         private int _lastGpuIconKey = int.MinValue;
         private readonly RefreshThrottle _trayUpdateThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(1000));
+        private readonly RefreshThrottle _trayTooltipThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(3000));
 
         private DateTime _rampUntil = DateTime.MinValue;
 
@@ -1661,31 +1663,45 @@ namespace MiniFanControl
             _statusBarLabel.Text = "⚠️ Driver/Hardware probe notice (see banner)";
         }
 
+        private static void SetLabelIfChanged(Label lbl, string text)
+        {
+            if (lbl != null && lbl.Text != text) lbl.Text = text;
+        }
+
+        private static void SetLabelIfChanged(Label lbl, string text, Color foreColor)
+        {
+            if (lbl == null) return;
+            if (lbl.ForeColor.ToArgb() != foreColor.ToArgb()) lbl.ForeColor = foreColor;
+            if (lbl.Text != text) lbl.Text = text;
+        }
+
         private void ApplyStatusToUi(FanStatus st)
         {
             if (!string.IsNullOrEmpty(_lastHardwareWriteError))
             {
-                _errorBanner.Text = string.Format("⚠️ Hardware Write Verification Failed: {0} (Failures: {1}, Retrying...)", _lastHardwareWriteError, _consecutiveWriteFailures);
-                _errorBanner.Visible = true;
-                _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-                _statusBarLabel.Text = string.Format("⚠️ Hardware write rejected ({0} retries)", _consecutiveWriteFailures);
+                string errText = string.Format("⚠️ Hardware Write Verification Failed: {0} (Failures: {1}, Retrying...)", _lastHardwareWriteError, _consecutiveWriteFailures);
+                SetLabelIfChanged(_errorBanner, errText);
+                if (!_errorBanner.Visible) _errorBanner.Visible = true;
+                SetLabelIfChanged(_statusBarLabel, string.Format("⚠️ Hardware write rejected ({0} retries)", _consecutiveWriteFailures), _isDarkMode ? ErrorFgDark : ErrorFgLight);
             }
             else
             {
-                _errorBanner.Visible = false;
+                if (_errorBanner.Visible) _errorBanner.Visible = false;
             }
             _sessionStats.Record(st);
 
             bool isRamping = DateTime.UtcNow < _rampUntil;
 
             string gpuLbl = st.GpuShortLabel;
-            // Throttle synchronous Shell_NotifyIconW IPC (tray icons & tooltips) to <= 1 Hz so
+            // Throttle synchronous Shell_NotifyIconW IPC (tray icons <= 1 Hz, tooltip text <= 0.33 Hz) so
             // high-frequency 100ms polling never blocks the UI thread waiting on explorer.exe under GPU/AI load.
             if (_trayUpdateThrottle.TryBegin())
             {
                 UpdateTrayIcons(st.CpuTemp, st.GpuTemp);
-
-                if (_cpuTrayIcon != null)
+            }
+            if (_trayTooltipThrottle.TryBegin())
+            {
+                if (_cpuTrayIcon != null && _cpuTrayIcon.Visible)
                 {
                     string tipUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
                     string tip = string.Format("CPU: {0}{4} ({5}: {1}{4})\nAPU: {2} RPM | Sys: {3} RPM",
@@ -1696,7 +1712,7 @@ namespace MiniFanControl
                     if (_cpuTrayIcon.Text != tip) _cpuTrayIcon.Text = tip;
                 }
 
-                if (_gpuTrayIcon != null)
+                if (_gpuTrayIcon != null && _gpuTrayIcon.Visible)
                 {
                     string tipUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
                     string tip = string.Format("{5}: {0}{4} (CPU: {1}{4})\nAPU: {2} RPM | Sys: {3} RPM",
@@ -1770,11 +1786,21 @@ namespace MiniFanControl
             }
 
             int apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
+            string apuSrc = (st.GpuTemp > st.CpuTemp) ? "iGPU" : "CPU";
+            string sysSrc;
+            int sysThermalSource = FanControllerService.ResolveSysThermalSource(st, apuTemp, _settings.SysIncludeDdrTemp, out sysSrc);
             if (_curveCanvas != null)
             {
-                int sysThermalSource = (st.NvmeTemp > 0) ? Math.Max(apuTemp, st.NvmeTemp) : apuTemp;
-                string apuSrc = (st.GpuTemp > st.CpuTemp) ? "iGPU" : "CPU";
-                string sysSrc = (st.NvmeTemp > apuTemp) ? "NVMe" : apuSrc;
+                bool curveChanged =
+                    !ReferenceEquals(_curveCanvas.ApuProfile, _apuProfile) ||
+                    !ReferenceEquals(_curveCanvas.SysProfile, _sysProfile) ||
+                    _curveCanvas.CurrentApuTemp != apuTemp ||
+                    _curveCanvas.CurrentSysTemp != sysThermalSource ||
+                    _curveCanvas.CurrentApuSource != apuSrc ||
+                    _curveCanvas.CurrentSysSource != sysSrc ||
+                    _curveCanvas.CurrentFan1Rpm != st.Fan1Rpm ||
+                    _curveCanvas.CurrentFan2Rpm != st.Fan2Rpm ||
+                    _curveCanvas.UseFahrenheit != _useFahrenheit;
                 _curveCanvas.ApuProfile = _apuProfile;
                 _curveCanvas.SysProfile = _sysProfile;
                 _curveCanvas.CurrentApuTemp = apuTemp;
@@ -1783,20 +1809,17 @@ namespace MiniFanControl
                 _curveCanvas.CurrentSysSource = sysSrc;
                 _curveCanvas.CurrentFan1Rpm = st.Fan1Rpm;
                 _curveCanvas.CurrentFan2Rpm = st.Fan2Rpm;
-                if (!_showingLiveTelemetry && !_showingPerfGraph && !_showingOsdConfig)
+                _curveCanvas.UseFahrenheit = _useFahrenheit;
+                if (curveChanged && !_showingLiveTelemetry && !_showingPerfGraph && !_showingOsdConfig)
                     _curveCanvas.Invalidate();
             }
             if (_liveCanvas != null)
             {
+                _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
                 _liveCanvas.UseFahrenheit = _useFahrenheit;
                 _liveCanvas.Status = st;
                 if (_liveCanvas.Visible)
                     _liveCanvas.Invalidate();
-            }
-            if (_curveCanvas != null && _curveCanvas.UseFahrenheit != _useFahrenheit)
-            {
-                _curveCanvas.UseFahrenheit = _useFahrenheit;
-                _curveCanvas.Invalidate();
             }
             if (_perfCanvas != null)
             {
@@ -1823,13 +1846,13 @@ namespace MiniFanControl
             bool readOnlyMonitor = IsReadOnlyMonitoringMode;
 
             if (readOnlyMonitor)
-                _modeLabel.Text = "Read-Only Monitoring (Motherboard Auto)";
+                SetLabelIfChanged(_modeLabel, "Read-Only Monitoring (Motherboard Auto)");
             else if (biosAutoActive)
-                _modeLabel.Text = "BIOS Auto (Motherboard Fan Control)";
+                SetLabelIfChanged(_modeLabel, "BIOS Auto (Motherboard Fan Control)");
             else if (!_hasDualFans || apuModeName == sysModeName)
-                _modeLabel.Text = apuModeName;
+                SetLabelIfChanged(_modeLabel, apuModeName);
             else
-                _modeLabel.Text = string.Format("{0} / {1}", apuModeName, sysModeName);
+                SetLabelIfChanged(_modeLabel, string.Format("{0} / {1}", apuModeName, sysModeName));
 
             UpdateCurveTabStyles();
             UpdateModeButtonStyles(biosAutoActive ? -1 : st.ModeCode);
@@ -1840,67 +1863,57 @@ namespace MiniFanControl
 
             if (readOnlyMonitor)
             {
-                _pct1Label.Text = "Read-Only";
-                _pct1Label.ForeColor = dimText;
+                SetLabelIfChanged(_pct1Label, "Read-Only", dimText);
             }
             else if (_emergencyThermalActive)
             {
-                _pct1Label.Text = "100% (Throttling)";
-                _pct1Label.ForeColor = pal.Warning;
+                SetLabelIfChanged(_pct1Label, "100% (Throttling)", pal.Warning);
             }
             else if (biosAutoActive)
             {
-                _pct1Label.Text = "BIOS Auto";
-                _pct1Label.ForeColor = autoColor;
+                SetLabelIfChanged(_pct1Label, "BIOS Auto", autoColor);
             }
             else if (_apuManualOverride)
             {
-                _pct1Label.Text = string.Format("{0}% (Man)", st.Fan1Pct);
-                _pct1Label.ForeColor = manColor;
+                SetLabelIfChanged(_pct1Label, string.Format("{0}% (Man)", st.Fan1Pct), manColor);
             }
             else
             {
                 int apuEval = _apuProfile != null ? _apuProfile.EvaluateApu(apuTemp) : st.Fan1Pct;
                 string apuTag = ShortModeTag(_apuProfile, apuModeName);
-                _pct1Label.Text = (st.Fan1Manual == 0) ? string.Format("Auto ({0})", apuTag) : string.Format("{0}% ({1})", apuEval, apuTag);
-                _pct1Label.ForeColor = autoColor;
+                string pct1Txt = (st.Fan1Manual == 0) ? string.Format("Auto ({0})", apuTag) : string.Format("{0}% ({1})", apuEval, apuTag);
+                SetLabelIfChanged(_pct1Label, pct1Txt, autoColor);
             }
 
             if (!_hasDualFans)
             {
-                _pct2Label.Text = "Disabled";
-                _pct2Label.ForeColor = dimText;
+                SetLabelIfChanged(_pct2Label, "Disabled", dimText);
             }
             else if (readOnlyMonitor)
             {
-                _pct2Label.Text = "Read-Only";
-                _pct2Label.ForeColor = dimText;
+                SetLabelIfChanged(_pct2Label, "Read-Only", dimText);
             }
             else if (_emergencyThermalActive)
             {
-                _pct2Label.Text = "100% (Throttling)";
-                _pct2Label.ForeColor = pal.Warning;
+                SetLabelIfChanged(_pct2Label, "100% (Throttling)", pal.Warning);
             }
             else if (biosAutoActive)
             {
-                _pct2Label.Text = "BIOS Auto";
-                _pct2Label.ForeColor = autoColor;
+                SetLabelIfChanged(_pct2Label, "BIOS Auto", autoColor);
             }
             else if (_sysManualOverride)
             {
-                _pct2Label.Text = string.Format("{0}% (Man)", st.Fan2Pct);
-                _pct2Label.ForeColor = manColor;
+                SetLabelIfChanged(_pct2Label, string.Format("{0}% (Man)", st.Fan2Pct), manColor);
             }
             else
             {
-                int sysThermalSource = (st.NvmeTemp > 0) ? Math.Max(apuTemp, st.NvmeTemp) : apuTemp;
                 int sysEval = _sysProfile != null ? _sysProfile.EvaluateSys(sysThermalSource) : st.Fan2Pct;
-                string nvmeTag = (st.NvmeTemp > apuTemp && st.NvmeTemp >= 50)
-                    ? string.Format(" • NVMe {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.NvmeTemp, _useFahrenheit), tUnit)
+                string srcTag = (sysSrc == "RAM" || sysSrc == "NVMe")
+                    ? string.Format(" • {0} {1}{2}", sysSrc, TelemetrySessionStats.ToDisplayTemp(sysThermalSource, _useFahrenheit), tUnit)
                     : "";
                 string sysTag = ShortModeTag(_sysProfile, sysModeName);
-                _pct2Label.Text = (st.Fan2Manual == 0) ? string.Format("Auto ({0}{1})", sysTag, nvmeTag) : string.Format("{0}% ({1}{2})", sysEval, sysTag, nvmeTag);
-                _pct2Label.ForeColor = autoColor;
+                string pct2Txt = (st.Fan2Manual == 0) ? string.Format("Auto ({0}{1})", sysTag, srcTag) : string.Format("{0}% ({1}{2})", sysEval, sysTag, srcTag);
+                SetLabelIfChanged(_pct2Label, pct2Txt, autoColor);
             }
 
             UpdateTelemetryTiles(st, tUnit, gpuLbl, readOnlyMonitor, biosAutoActive, apuModeName, sysModeName, pal, tempFg, dimText, warnRose);
@@ -1911,9 +1924,9 @@ namespace MiniFanControl
             }
             if (_emergencyThermalActive)
             {
-                _statusBarLabel.ForeColor = pal.Warning;
-                _statusBarLabel.Text = string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
-                    TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%", TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit),
+                    pal.Warning);
                 if (!_wasEmergencyThermalActiveForAlert)
                 {
                     _wasEmergencyThermalActiveForAlert = true;
@@ -1928,35 +1941,41 @@ namespace MiniFanControl
             }
             else if (ReadOnlyFailsafeLatched)
             {
-                _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-                _statusBarLabel.Text = string.Format("🛡️ FAILSAFE READ-ONLY (BIOS Auto restored)  |  {0:HH:mm:ss}", DateTime.Now);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("🛡️ FAILSAFE READ-ONLY (BIOS Auto restored)  |  {0:HH:mm:ss}", DateTime.Now),
+                    _isDarkMode ? ErrorFgDark : ErrorFgLight);
             }
             else if (!string.IsNullOrEmpty(_lastHardwareWriteError))
             {
-                _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-                _statusBarLabel.Text = string.Format("⚠️ Hardware write rejected ({0} retries)  |  {1:HH:mm:ss}", _consecutiveWriteFailures, DateTime.Now);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("⚠️ Hardware write rejected ({0} retries)  |  {1:HH:mm:ss}", _consecutiveWriteFailures, DateTime.Now),
+                    _isDarkMode ? ErrorFgDark : ErrorFgLight);
             }
             else if (readOnlyMonitor)
             {
-                _statusBarLabel.ForeColor = dimText;
-                _statusBarLabel.Text = string.Format("👁️ SAFE READ-ONLY MONITORING (Unverified Hardware — Fan writes disabled)  |  {0:HH:mm:ss}", DateTime.Now);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("👁️ SAFE READ-ONLY MONITORING (Unverified Hardware — Fan writes disabled)  |  {0:HH:mm:ss}", DateTime.Now),
+                    dimText);
             }
             else if (DateTime.UtcNow < _rampUntil)
             {
                 double rem = Math.Max(0.1, (_rampUntil - DateTime.UtcNow).TotalSeconds);
-                _statusBarLabel.ForeColor = rampColor;
-                _statusBarLabel.Text = string.Format("⏳ {0} (ramping {1:0}s…)", _pendingActionText ?? "Adjusting", Math.Ceiling(rem));
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("⏳ {0} (ramping {1:0}s…)", _pendingActionText ?? "Adjusting", Math.Ceiling(rem)),
+                    rampColor);
             }
             else if (biosAutoActive)
             {
-                _statusBarLabel.ForeColor = autoColor;
-                _statusBarLabel.Text = string.Format("✓ BIOS AUTO ACTIVE (Motherboard controlling fans)  |  {0:HH:mm:ss}", DateTime.Now);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("✓ BIOS AUTO ACTIVE (Motherboard controlling fans)  |  {0:HH:mm:ss}", DateTime.Now),
+                    autoColor);
             }
             else
             {
                 string prefix = _demoMode ? "⚡ DEMO MODE" : "✓ HARDWARE OK";
-                _statusBarLabel.ForeColor = dimText;
-                _statusBarLabel.Text = string.Format("{0}  |  {1:HH:mm:ss}", prefix, DateTime.Now);
+                SetLabelIfChanged(_statusBarLabel,
+                    string.Format("{0}  |  {1:HH:mm:ss}", prefix, DateTime.Now),
+                    dimText);
             }
         }
 

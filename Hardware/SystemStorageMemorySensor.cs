@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MiniFanControl
@@ -145,9 +146,14 @@ namespace MiniFanControl
         private static readonly DriveIoTracker _cDriveTracker = new DriveIoTracker();
 
         private static NvmeTelemetry _cachedNvme = new NvmeTelemetry { IsAvailable = false };
-        private static readonly RefreshThrottle _nvmePollThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(400));
-        private static readonly RefreshThrottle _nvmeSmartThrottle = new RefreshThrottle(TimeSpan.FromSeconds(3.0));
+        // Non-blocking background refresh: NVMe SMART Log Page 0x02 (IOCTL_STORAGE_QUERY_PROPERTY) can stall
+        // stornvme.sys for 500+ ms when waking a drive from APST or syncing the admin queue under I/O load.
+        // Decoupling NVMe IOCTLs off HardwareWorker eliminates 500ms graph/OSD/system micro-stutters.
+        private static readonly RefreshThrottle _nvmePollThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(500));
+        private static readonly RefreshThrottle _nvmeSmartThrottle = new RefreshThrottle(TimeSpan.FromSeconds(10.0));
         private static readonly object _syncLock = new object();
+        private static readonly object _cacheLock = new object();
+        private static int _nvmeRefreshInFlight = 0;
 
         // High-Precision Native CPU Usage Tracking (kernel32 GetSystemTimes)
         private static long _prevIdle = 0;
@@ -228,26 +234,48 @@ namespace MiniFanControl
             }
             catch { }
 
-            // 2. Query NVMe Storage (IOCTL_STORAGE_QUERY_PROPERTY & IOCTL_DISK_PERFORMANCE)
+            // 2. Query NVMe Storage non-blockingly (IOCTL_STORAGE_QUERY_PROPERTY & IOCTL_DISK_PERFORMANCE)
+            // Always returns the latest cached NVMe snapshot immediately (<0.05ms) and schedules a single-flight
+            // ThreadPool refresh when due so stornvme.sys APST/SMART stalls never freeze HardwareWorker or UI/OSD.
             try
             {
-                lock (_syncLock)
+                lock (_cacheLock)
                 {
-                    SampleNvme(ref nvme);
+                    nvme = _cachedNvme;
+                }
+                if (_nvmePollThrottle.TryBegin() && Interlocked.CompareExchange(ref _nvmeRefreshInFlight, 1, 0) == 0)
+                {
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            NvmeTelemetry fresh = default(NvmeTelemetry);
+                            lock (_syncLock)
+                            {
+                                SampleNvmeInternal(ref fresh);
+                            }
+                            if (fresh.IsAvailable)
+                            {
+                                lock (_cacheLock)
+                                {
+                                    _cachedNvme = fresh;
+                                }
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            Interlocked.Exchange(ref _nvmeRefreshInFlight, 0);
+                        }
+                    });
                 }
             }
             catch { }
         }
 
-        private static void SampleNvme(ref NvmeTelemetry nvme)
+        private static void SampleNvmeInternal(ref NvmeTelemetry nvme)
         {
             DateTime now = DateTime.UtcNow;
-            if (!_nvmePollThrottle.TryBegin() && _cachedNvme.IsAvailable)
-            {
-                nvme = _cachedNvme;
-                return;
-            }
-
             bool querySmartNow = _nvmeSmartThrottle.TryBegin();
             List<NvmeDiskInfo> activeDisks = new List<NvmeDiskInfo>(4);
 
@@ -363,7 +391,7 @@ namespace MiniFanControl
 
             if (activeDisks.Count == 0)
             {
-                nvme = _cachedNvme;
+                lock (_cacheLock) { nvme = _cachedNvme; }
                 return;
             }
 
@@ -401,14 +429,20 @@ namespace MiniFanControl
                 nvme.Drive2ReadRateMBs = sec.ReadRateMBs;
                 nvme.Drive2WriteRateMBs = sec.WriteRateMBs;
 
-                // For composite thermal tracking: report the higher of the two drives so fans respond appropriately
-                if (sec.CompositeTemp > nvme.CompositeTemp)
+                // For composite thermal tracking: report the highest temperature across all detected NVMe drives
+                for (int k = 1; k < activeDisks.Count; k++)
                 {
-                    nvme.CompositeTemp = sec.CompositeTemp;
+                    if (activeDisks[k].CompositeTemp > nvme.CompositeTemp)
+                    {
+                        nvme.CompositeTemp = activeDisks[k].CompositeTemp;
+                    }
                 }
             }
 
-            _cachedNvme = nvme;
+            lock (_cacheLock)
+            {
+                _cachedNvme = nvme;
+            }
         }
 
         private static void ProbeStaticDeviceInfo(SafeFileHandle h, ref string outModel, ref string outSerial)

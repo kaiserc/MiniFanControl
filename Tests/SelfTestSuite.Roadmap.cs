@@ -2265,6 +2265,186 @@ namespace MiniFanControl
             Check(langPacksOk,
                 "Shipped Community Translation Packs (lang/*.json Validation & External Load)",
                 langPacksDetail);
+
+            // 155. ACPI EC Port I/O 500ms Poll Throttle (Stutter Fix) & 3-Sample Median Tach Spike Filter
+            bool acpiThrottleOk = false;
+            string acpiThrottleDetail = "";
+            try
+            {
+                // A. Verify PortIo62 poll throttling reuses cached EC values within 500ms & invalidates on write
+                HardwareBackend ecHw = new HardwareBackend(DeviceProfile.FindProfile("gmktec-k12").Clone());
+                ecHw.EnableSimulationMode();
+                ecHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                ecHw.EnableAcpiEcPollThrottleInSimulation = true;
+                ecHw.WriteReg(0x35, 0x07);
+                ecHw.WriteReg(0x36, 0xD0); // 2000 RPM
+                ecHw.WriteReg(0x70, 52);   // 52 C
+
+                FanStatus s1 = ecHw.GetStatus();
+                int readsAfter1 = ecHw.AcpiEcHardwareReadCount;
+                FanStatus s2 = ecHw.GetStatus();
+                FanStatus s3 = ecHw.GetStatus();
+                int readsAfter3 = ecHw.AcpiEcHardwareReadCount;
+
+                // Write invalidates throttle immediately so next GetStatus reads fresh EC state
+                ecHw.SetFan(1, 55);
+                FanStatus s4 = ecHw.GetStatus();
+                int readsAfterWrite = ecHw.AcpiEcHardwareReadCount;
+
+                bool throttleWorked = (readsAfter1 == 1) && (readsAfter3 == 1) && (readsAfterWrite == 2)
+                    && (s1.Fan1Rpm == 2000) && (s2.Fan1Rpm == 2000) && (s3.Fan1Rpm == 2000)
+                    && (s4.Fan1Pct == 55) && s2.EcReadSucceeded;
+
+                // B. Verify 3-sample median filter rejects single-sample ACPI bus-collision spikes (1007 -> 1667 -> 1007)
+                HardwareBackend.ResetTachometerFilterState();
+                int m1 = HardwareBackend.FilterEcTachometerRpm(2, 1007);
+                int m2 = HardwareBackend.FilterEcTachometerRpm(2, 1007);
+                int mSpike = HardwareBackend.FilterEcTachometerRpm(2, 1667);
+                int mRec = HardwareBackend.FilterEcTachometerRpm(2, 1007);
+                int mRec2 = HardwareBackend.FilterEcTachometerRpm(2, 1007);
+                // Genuine sustained ramp tracks immediately on second elevated sample
+                int mRamp1 = HardwareBackend.FilterEcTachometerRpm(2, 1667);
+                int mRamp2 = HardwareBackend.FilterEcTachometerRpm(2, 1670);
+                // 0 RPM clears median window immediately so stalls/stops are never masked
+                int mZero = HardwareBackend.FilterEcTachometerRpm(2, 0);
+                HardwareBackend.ResetTachometerFilterState();
+
+                bool medianWorked = (m1 == 1007 && m2 == 1007 && mSpike == 1007 && mRec == 1007 && mRec2 == 1007
+                    && mRamp1 == 1007 && mRamp2 == 1667 && mZero == 0);
+
+                acpiThrottleOk = throttleWorked && medianWorked;
+                acpiThrottleDetail = string.Format("Reads(1/3/PostWrite)={0}/{1}/{2}, Spike={3}, Ramp={4}, Zero={5}",
+                    readsAfter1, readsAfter3, readsAfterWrite, mSpike, mRamp2, mZero);
+            }
+            catch (Exception ex) { acpiThrottleDetail = ex.Message; }
+            Check(acpiThrottleOk,
+                "ACPI EC Port I/O 500ms Poll Throttle & 3-Sample Median Tachometer Spike Filter",
+                acpiThrottleDetail);
+
+            // 156. Device-Independent Stutter Elimination (Async NVMe/Radeon Refreshes & Idempotent UI Styling)
+            bool stutterFixOk = false;
+            string stutterFixDetail = "";
+            try
+            {
+                // A. SystemStorageMemorySensor.Sample() must return immediately (async NVMe SMART IOCTL off worker thread)
+                var swNvme = System.Diagnostics.Stopwatch.StartNew();
+                NvmeTelemetry nvmeSnap;
+                MemoryTelemetry memSnap;
+                for (int i = 0; i < 10; i++)
+                {
+                    SystemStorageMemorySensor.Sample(out nvmeSnap, out memSnap);
+                }
+                swNvme.Stop();
+                bool nvmeNonBlocking = swNvme.ElapsedMilliseconds < 100;
+
+                // B. RadeonSettingsSensor.Sample() subsequent calls must never block caller
+                RadeonSettingsSensor.Sample(null);
+                var swRad = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 10; i++)
+                {
+                    RadeonSettingsSensor.Sample(null);
+                }
+                swRad.Stop();
+                bool radNonBlocking = swRad.ElapsedMilliseconds < 100;
+
+                // C. Win11VisualStyle.StylePillButton / StyleModernButton must be idempotent (0 spurious repaints)
+                int styleMutations = 0;
+                using (System.Windows.Forms.Button testBtn = new System.Windows.Forms.Button())
+                {
+                    ThemePalette darkPal = ThemePalette.Resolve(ThemePreference.Dark, true);
+                    Win11VisualStyle.StylePillButton(testBtn, darkPal, true);
+                    testBtn.BackColorChanged += (s, e) => styleMutations++;
+                    testBtn.ForeColorChanged += (s, e) => styleMutations++;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        Win11VisualStyle.StylePillButton(testBtn, darkPal, true);
+                    }
+                    // Switch to inactive once -> should fire mutation, then 20 repeats -> 0 further mutations
+                    Win11VisualStyle.StylePillButton(testBtn, darkPal, false);
+                    int afterSwitch = styleMutations;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        Win11VisualStyle.StylePillButton(testBtn, darkPal, false);
+                    }
+                    bool styleIdempotent = (afterSwitch > 0) && (styleMutations == afterSwitch);
+
+                    stutterFixOk = nvmeNonBlocking && radNonBlocking && styleIdempotent;
+                    stutterFixDetail = string.Format("Nvme10x={0}ms, Rad10x={1}ms, StyleMutations(Switch/Repeats)={2}/{3}",
+                        swNvme.ElapsedMilliseconds, swRad.ElapsedMilliseconds, afterSwitch, styleMutations - afterSwitch);
+                }
+            }
+            catch (Exception ex) { stutterFixDetail = ex.Message; }
+            Check(stutterFixOk,
+                "Device-Independent Stutter Elimination (Async NVMe/Radeon Polling & Idempotent Button Styling)",
+                stutterFixDetail);
+
+            // 157. Sys Fan Dedicated max(RAM Stick 1/2, NVMe 1/2) Thermal Tracking (Independent of CPU Load)
+            bool sysRamNvmeOk = false;
+            string sysRamNvmeDetail = "";
+            try
+            {
+                string src;
+                // A. Hot CPU (82C) must NOT inflate Sys Fan when RAM (48/56C) and NVMe (52/61C) are cooler -> NVMe2 61C wins
+                FanStatus stNvme2Hot = new FanStatus { CpuTemp = 82, GpuTemp = 65, DdrTemp1 = 48, DdrTemp2 = 56, DdrTemp = 56, IsDdrEstimated = false, NvmeTemp = 52, Nvme2Temp = 61 };
+                int tNvme2 = FanControllerService.ResolveSysThermalSource(stNvme2Hot, 82, true, out src);
+                bool caseNvme2 = (tNvme2 == 61 && src == "NVMe");
+
+                // B. Hot RAM Stick 2 (68C) beats both NVMe drives (55/50C) and ignores CPU (82C) -> RAM 68C wins
+                FanStatus stRam2Hot = new FanStatus { CpuTemp = 82, GpuTemp = 60, DdrTemp1 = 54, DdrTemp2 = 68, DdrTemp = 68, IsDdrEstimated = false, NvmeTemp = 55, Nvme2Temp = 50 };
+                int tRam2 = FanControllerService.ResolveSysThermalSource(stRam2Hot, 82, true, out src);
+                bool caseRam2 = (tRam2 == 68 && src == "RAM");
+
+                // C. Hot RAM Stick 1 (66C) beats Stick 2 (59C) and NVMe (60/58C) -> RAM 66C wins
+                FanStatus stRam1Hot = new FanStatus { CpuTemp = 75, DdrTemp1 = 66, DdrTemp2 = 59, DdrTemp = 66, IsDdrEstimated = false, NvmeTemp = 60, Nvme2Temp = 58 };
+                int tRam1 = FanControllerService.ResolveSysThermalSource(stRam1Hot, 75, true, out src);
+                bool caseRam1 = (tRam1 == 66 && src == "RAM");
+
+                // D. Estimated DDR (78C) is ignored -> falls back to measured NVMe (54C), never CPU (80C)
+                FanStatus stEstDdr = new FanStatus { CpuTemp = 80, DdrTemp1 = 78, DdrTemp = 78, IsDdrEstimated = true, NvmeTemp = 54, Nvme2Temp = 49 };
+                int tEstDdr = FanControllerService.ResolveSysThermalSource(stEstDdr, 80, true, out src);
+                bool caseEstIgnored = (tEstDdr == 54 && src == "NVMe");
+
+                // E. Neither RAM nor NVMe available -> safely falls back to APU temp
+                FanStatus stNone = new FanStatus { CpuTemp = 62, GpuTemp = 58, DdrTemp = 0, NvmeTemp = 0, Nvme2Temp = 0 };
+                int tFallback = FanControllerService.ResolveSysThermalSource(stNone, 62, true, out src);
+                bool caseFallback = (tFallback == 62 && src == "CPU");
+
+                // F. End-to-end FanControllerService applies distinct APU (80C->90%) vs Sys (60C->50%) duties
+                DemoBackend splitDemo = new DemoBackend();
+                CurvePoint[] pts = new CurvePoint[] { new CurvePoint(40, 30), new CurvePoint(60, 50), new CurvePoint(80, 90) };
+                FanCurveProfile curve = new FanCurveProfile("SplitRamNvme", false, -1, pts, pts);
+                FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                using (FanControllerService svc = new FanControllerService(null, splitDemo, builtIns, true))
+                {
+                    svc.HasDualFans = true;
+                    svc.SetProfileTarget(curve, false);
+                    svc.SetProfileTarget(curve, true);
+                    svc.SetInitialStatus(new FanStatus
+                    {
+                        SampledUtc = DateTime.UtcNow,
+                        HasValidCpuTemp = true,
+                        CpuTemp = 80,
+                        DdrTemp1 = 46,
+                        DdrTemp2 = 57,
+                        DdrTemp = 57,
+                        IsDdrEstimated = false,
+                        NvmeTemp = 60,
+                        Nvme2Temp = 50
+                    });
+                    svc.EvaluateAndApplyFanProfiles(80, true);
+                    int apuDuty = svc.LastAppliedApuPct;
+                    int sysDuty = svc.LastAppliedSysPct;
+                    bool e2eOk = (apuDuty == 90) && (sysDuty == 50) && svc.SysIncludeDdrTemp;
+
+                    sysRamNvmeOk = caseNvme2 && caseRam2 && caseRam1 && caseEstIgnored && caseFallback && e2eOk;
+                    sysRamNvmeDetail = string.Format("Nvme2={0}C, Ram2={1}C, Ram1={2}C, EstIgn={3}C, Fb={4}C, E2E(APU={5}%,Sys={6}%)",
+                        tNvme2, tRam2, tRam1, tEstDdr, tFallback, apuDuty, sysDuty);
+                }
+            }
+            catch (Exception ex) { sysRamNvmeDetail = ex.Message; }
+            Check(sysRamNvmeOk,
+                "Sys Fan Dedicated max(RAM Stick 1/2, NVMe 1/2) Thermal Tracking (Independent of CPU Load)",
+                sysRamNvmeDetail);
         }
     }
 }

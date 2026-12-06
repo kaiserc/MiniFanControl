@@ -149,9 +149,10 @@ namespace MiniFanControl
             _detailText2 = detailText2 ?? "";
             _subColor = subColor;
             _detail2Color = detail2Color;
-            if (!string.IsNullOrEmpty(accessibleName))
+            if (!string.IsNullOrEmpty(accessibleName) && AccessibleName != accessibleName)
                 AccessibleName = accessibleName;
-            Invalidate();
+            if (Visible)
+                Invalidate();
         }
 
         public void ClearDetails()

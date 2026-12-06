@@ -42,7 +42,7 @@ MiniFanControl operates close to hardware and follows a **fail-closed, least-pri
 
 ## Code Signing Policy
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(configured for official GitHub Releases once SignPath Foundation onboarding is active)*.
+> **Current Status:** Official GitHub Releases are currently published **unsigned** with `SHA256SUMS.txt` and verifiable **GitHub SLSA Build Provenance Attestations** (`actions/attest-build-provenance`). CI Authenticode signing hooks for [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) are already wired into [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and ready to activate once the project meets SignPath Foundation's community-visibility threshold for reapplication (or when an Open Source Authenticode certificate is provisioned).
 
 ### Team Roles & Governance
 

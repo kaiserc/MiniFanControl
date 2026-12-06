@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 
 namespace MiniFanControl
@@ -64,7 +65,7 @@ namespace MiniFanControl
         private bool _enableSlewRateLimiting = false;
         private int _slewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
         private int _slewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
-        private bool _sysIncludeDdrTemp = false;
+        private bool _sysIncludeDdrTemp = true;
 
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
@@ -176,6 +177,47 @@ namespace MiniFanControl
         {
             get { lock (_stateLock) return _slewRateDownPctPerSec; }
             set { lock (_stateLock) _slewRateDownPctPerSec = Math.Max(2, Math.Min(50, value)); }
+        }
+
+        /// <summary>
+        /// Resolves the Sys Fan (Fan 2: RAM / NVMe compartment cooler) thermal source:
+        /// selects the highest valid measured temperature across both DDR5 RAM sticks (when includeDdr is enabled
+        /// and readings are measured, not estimated) and both NVMe SSDs.
+        /// Falls back to fallbackApuTemp only when neither measured RAM nor NVMe sensors are available.
+        /// </summary>
+        public static int ResolveSysThermalSource(FanStatus snapshot, int fallbackApuTemp, bool includeDdr, out string sourceLabel)
+        {
+            int maxNvme = 0;
+            int maxDdr = 0;
+
+            if (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC)
+                maxNvme = snapshot.NvmeTemp;
+            if (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC && snapshot.Nvme2Temp > maxNvme)
+                maxNvme = snapshot.Nvme2Temp;
+
+            if (includeDdr && !snapshot.IsDdrEstimated)
+            {
+                if (snapshot.DdrTemp1 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp1 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp1 > maxDdr)
+                    maxDdr = snapshot.DdrTemp1;
+                if (snapshot.DdrTemp2 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp2 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp2 > maxDdr)
+                    maxDdr = snapshot.DdrTemp2;
+                if (snapshot.DdrTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp > maxDdr)
+                    maxDdr = snapshot.DdrTemp;
+            }
+
+            if (maxDdr > 0 || maxNvme > 0)
+            {
+                if (maxDdr > maxNvme)
+                {
+                    sourceLabel = "RAM";
+                    return maxDdr;
+                }
+                sourceLabel = "NVMe";
+                return maxNvme;
+            }
+
+            sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? "iGPU" : "CPU";
+            return fallbackApuTemp;
         }
 
         public bool SysIncludeDdrTemp
@@ -979,8 +1021,21 @@ namespace MiniFanControl
                     sysUsesNativeEcAuto = (sysProf.BuiltInCode != 3);
                 }
 
-                bool measuredDdrHot = sysIncludeDdr && !snapshot.IsDdrEstimated && snapshot.DdrTemp >= SafetyPolicy.SysAutoOverrideDdrTempC;
-                if (sysUsesNativeEcAuto && (snapshot.NvmeTemp >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct || measuredDdrHot))
+                int maxNvmeForAuto = Math.Max(
+                    (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.NvmeTemp : 0,
+                    (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.Nvme2Temp : 0);
+                int maxDdrForAuto = 0;
+                if (sysIncludeDdr && !snapshot.IsDdrEstimated)
+                {
+                    if (snapshot.DdrTemp1 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp1 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp1 > maxDdrForAuto)
+                        maxDdrForAuto = snapshot.DdrTemp1;
+                    if (snapshot.DdrTemp2 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp2 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp2 > maxDdrForAuto)
+                        maxDdrForAuto = snapshot.DdrTemp2;
+                    if (snapshot.DdrTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp > maxDdrForAuto)
+                        maxDdrForAuto = snapshot.DdrTemp;
+                }
+                bool measuredDdrHot = maxDdrForAuto >= SafetyPolicy.SysAutoOverrideDdrTempC;
+                if (sysUsesNativeEcAuto && (maxNvmeForAuto >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct || measuredDdrHot))
                 {
                     sysUsesNativeEcAuto = false;
                 }
@@ -1000,13 +1055,11 @@ namespace MiniFanControl
             }
             int effectiveApuTemp = apuTemp + npuBoost;
 
-            // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for APU and Sys thermal sources
+            // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for APU and Sys thermal sources.
+            // Sys Fan tracks the hottest measured RAM stick or NVMe SSD (falling back to APU only if neither sensor exists).
             bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && effectiveApuTemp < lastApuEvalTemp && (lastApuEvalTemp - effectiveApuTemp) < SafetyPolicy.CooldownHysteresisC);
-            int sysThermalSource = (snapshot.NvmeTemp > 0) ? Math.Max(effectiveApuTemp, snapshot.NvmeTemp) : effectiveApuTemp;
-            if (sysIncludeDdr && !snapshot.IsDdrEstimated && snapshot.DdrTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp <= SafetyPolicy.MaxValidSensorTempC)
-            {
-                sysThermalSource = Math.Max(sysThermalSource, snapshot.DdrTemp);
-            }
+            string sysThermalSourceLabel;
+            int sysThermalSource = ResolveSysThermalSource(snapshot, effectiveApuTemp, sysIncludeDdr, out sysThermalSourceLabel);
             bool withinSysCooldownHysteresis = (lastSysEvalTemp > 0 && sysThermalSource < lastSysEvalTemp && (lastSysEvalTemp - sysThermalSource) < SafetyPolicy.CooldownHysteresisC);
 
             try
@@ -1363,6 +1416,7 @@ namespace MiniFanControl
             while (_hwThreadRunning)
             {
                 DateTime nowLoopUtc = DateTime.UtcNow;
+                long iterStartTicks = Stopwatch.GetTimestamp();
                 if (!_hwWorkerPaused)
                 {
                     try
@@ -1452,7 +1506,11 @@ namespace MiniFanControl
                     rampUntil = _rampUntil;
                 }
                 if (DateTime.UtcNow < rampUntil) waitMs = Math.Min(waitMs, 250);
-                _hwWakeEvent.WaitOne(waitMs);
+                // Deadline-aware pacing: subtract iteration execution time so slow EC/ADL reads
+                // do not stretch the configured cadence (e.g. 100ms stays ~100ms instead of 100+24ms).
+                int elapsedMs = (int)Math.Max(0.0, (Stopwatch.GetTimestamp() - iterStartTicks) * 1000.0 / Stopwatch.Frequency);
+                int sleepMs = Math.Max(15, waitMs - elapsedMs);
+                _hwWakeEvent.WaitOne(sleepMs);
             }
         }
 

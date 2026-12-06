@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace MiniFanControl
@@ -91,12 +92,15 @@ namespace MiniFanControl
         private static string _cachedProcessName = null;
         private static readonly object _lock = new object();
         private static string _discoveredAdapterKey = null;
+        private static bool _hasInitialSample = false;
+        private static int _refreshInFlight = 0;
 
         public static void InvalidateCache()
         {
             lock (_lock)
             {
                 _lastSampleTime = DateTime.MinValue;
+                _hasInitialSample = false;
             }
         }
 
@@ -107,15 +111,51 @@ namespace MiniFanControl
 
         public static RadeonSettingsTelemetry Sample(string activeProcessName)
         {
+            RadeonSettingsTelemetry snapshot;
+            bool needSync = false;
+            bool needAsync = false;
+
             lock (_lock)
             {
                 DateTime now = DateTime.UtcNow;
                 bool sameProc = string.Equals(_cachedProcessName ?? "", activeProcessName ?? "", StringComparison.OrdinalIgnoreCase);
-                if (sameProc && (now - _lastSampleTime).TotalMilliseconds < 2000 && _cached.IsAvailable)
+                snapshot = _cached;
+                if (!_hasInitialSample)
                 {
-                    return _cached;
+                    needSync = true;
                 }
-                _lastSampleTime = now;
+                else if (!sameProc || (now - _lastSampleTime).TotalMilliseconds >= 2500)
+                {
+                    _lastSampleTime = now;
+                    _cachedProcessName = activeProcessName;
+                    needAsync = true;
+                }
+            }
+
+            if (needSync)
+            {
+                return SampleInternal(activeProcessName);
+            }
+
+            if (needAsync && Interlocked.CompareExchange(ref _refreshInFlight, 1, 0) == 0)
+            {
+                string procCopy = activeProcessName;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { SampleInternal(procCopy); }
+                    catch { }
+                    finally { Interlocked.Exchange(ref _refreshInFlight, 0); }
+                });
+            }
+
+            return snapshot;
+        }
+
+        private static RadeonSettingsTelemetry SampleInternal(string activeProcessName)
+        {
+            lock (_lock)
+            {
+                _lastSampleTime = DateTime.UtcNow;
                 _cachedProcessName = activeProcessName;
 
                 RadeonSettingsTelemetry t = new RadeonSettingsTelemetry();
@@ -264,6 +304,7 @@ namespace MiniFanControl
                 }
 
                 _cached = t;
+                _hasInitialSample = true;
                 return t;
             }
         }
