@@ -594,6 +594,11 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `Theme` | Integer | `0` | `0` = System Auto, `1` = Dark, `2` = Light, `3` = AMD Radeon Crimson, `4` = Afterburner, `5` = Xmas Edition (White/Black/Red) |
 | `ShowCpuTray` / `ShowGpuTray` | Integer | `1` | Show live CPU / iGPU temperature badge icons in Windows system tray |
 | `AutoPauseForAntiCheat` | Integer | `0` | Opt-in EAC / BattlEye / Vanguard auto-pause & ordered BIOS-Auto handoff |
+| `EnableSlewRateLimiting` | Integer | `0` | Opt-in smooth acoustic slew-rate limiting (emergency ≥90°C tripwire always exempt) |
+| `SlewRateUpPctPerSec` / `SlewRateDownPctPerSec` | Integer | `15` / `8` | Max PWM ramp-up (`3..50`) and ramp-down (`2..50`) rate in %/sec when slew-rate limiting is enabled |
+| `SysIncludeDdrTemp` | Integer | `0` | Opt-in Sys Fan coupling with real measured DDR5 SPD5118 temperatures (`max(APU, NVMe, DDR5)`) |
+| `EnableSafetyTrayNotifications` | Integer | `1` | Rate-limited system tray safety alerts for tripwire, failsafe latch, sensor loss, fan stall & calibration when minimized |
+| `ConfigSchemaVersion` | Integer | `2` | Written automatically by `Save()`; custom curves persist as strict versioned `CustomProfileJson=` entries with automatic `.bak` corruption recovery |
 | `AllowLegacyWinRing0` | Integer | `0` | Explicit security opt-in (`1`) to permit legacy WinRing0 fallback (blocked by default due to CVE-2020-14979) |
 
 ### In-Game OSD HUD & Graphs

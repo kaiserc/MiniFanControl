@@ -41,6 +41,7 @@ jobs:
           dotnet build MiniFanControl.csproj -c Release -f net10.0-windows
           dotnet build Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
           Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe
+          Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe hw-matrix
 
   standalone-build-and-test:
     name: Standalone .NET 4.8 CSC Build & Automated Self-Tests
@@ -57,11 +58,12 @@ jobs:
           set CI=true
           call build-windows.bat
 
-      - name: Validate Community Localization & External Profile JSON Files
+      - name: Validate Community Localization, Profiles & Resource Soak Gate
         shell: cmd
         run: |
           minifan-helper.exe validate-lang
           minifan-helper.exe validate-profiles
+          minifan-helper.exe soak --seconds 10
 
       - name: Upload Unsigned Core Binaries (for SignPath)
         id: upload-unsigned-binaries

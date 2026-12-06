@@ -24,6 +24,10 @@
     <Description>MiniFanControl - Native EC &amp; Super I/O Fan Control Utility for AMD Ryzen Mini PCs</Description>
     <DefineConstants>$(DefineConstants);SDK_BUILD</DefineConstants>
     <DefineConstants Condition="'$(IncludeSelfTests)' == 'true'">$(DefineConstants);INCLUDE_SELF_TESTS</DefineConstants>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisMode>None</AnalysisMode>
+    <AnalysisModeSecurity>Recommended</AnalysisModeSecurity>
+    <AnalysisModeReliability>Minimum</AnalysisModeReliability>
     <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000</NoWarn>
   </PropertyGroup>
 
