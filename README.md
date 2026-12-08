@@ -16,8 +16,25 @@
 </p>
 
 <p align="center">
-  <img src="assets/ui-main-osd.jpg" alt="MiniFanControl Windows 11 Dashboard, DF Corner Performance View, and In-Game OSD" width="85%" />
+  <img src="assets/ui-main-wide-perf.png" alt="MiniFanControl Wide 2-Column Dashboard on GMKtec NucBox K12 — Live Hardware Telemetry, Custom Fan Curve Editor, and DF Corner Performance Monitor" width="95%" />
 </p>
+
+<details>
+<summary>📸 <b>More Screenshots (Live Trend, APU &amp; Sys Fan Curves, and OSD Studio on GMKtec NucBox K12)</b></summary>
+
+| Wide 2-Column Live Telemetry Trend | Single-Column Live Trend |
+| :---: | :---: |
+| <img src="assets/ui-live-telemetry.png" alt="Wide 2-Column Auto-Tuned Curve & Live Telemetry Trend" width="100%" /> | <img src="assets/ui-live-trend.png" alt="Live Multi-Sensor Telemetry Trend Graph" width="100%" /> |
+
+| APU Fan Auto-Tuned Curve (14% Anti-Stall Floor) | Sys Fan Curve (Dedicated RAM / NVMe Tracking) |
+| :---: | :---: |
+| <img src="assets/ui-fan-curve-editor.png" alt="APU Fan Curve Editor with Calibrated 14% Anti-Stall Floor" width="100%" /> | <img src="assets/ui-sys-fan-curve.png" alt="Sys Fan Curve Tracking NVMe and DDR5 Temperatures" width="100%" /> |
+
+| Live Performance &amp; DF Corner Analysis | Dedicated OSD Overlay Studio |
+| :---: | :---: |
+| <img src="assets/ui-digital-foundry-perf.png" alt="Live Performance Analysis with DF Corner Frametime Graph" width="100%" /> | <img src="assets/ui-osd-studio.png" alt="OSD Overlay Studio with Presets and Metric Toggles" width="100%" /> |
+
+</details>
 
 **MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified on **GMKtec NucBox K12 (Ryzen 7 H 255)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus hands-on read-only telemetry on the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and shared-platform profiles for **GMKtec NucBox K8 Plus / K11** and **EVO-X1**).
 

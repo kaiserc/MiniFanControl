@@ -264,7 +264,11 @@ Directly below the primary gauge boxes, MiniFanControl renders a high-density ha
 ### Built-In Thermal Modes & Custom Fan Curves
 
 <p align="center">
-  <img src="assets/ui-fan-curve-editor.png" alt="MiniFanControl Custom Fan Curve Editor & Calibration Floor" width="90%" />
+  <img src="assets/ui-fan-curve-editor.png" alt="MiniFanControl APU Fan Curve Editor & Calibrated Anti-Stall Floor" width="90%" />
+</p>
+
+<p align="center">
+  <img src="assets/ui-sys-fan-curve.png" alt="MiniFanControl Sys Fan Curve Tracking Dedicated NVMe and DDR5 RAM Temperatures" width="90%" />
 </p>
 
 Mini PC cooling architectures can be controlled via built-in BIOS modes or custom software-evaluated curves:
