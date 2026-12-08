@@ -604,11 +604,12 @@ namespace MiniFanControl
             _headerLogoBox = new PictureBox
             {
                 Location = new Point(10, 4),
-                Size = new Size(56, 56),
+                Size = new Size(84, 84),
                 SizeMode = PictureBoxSizeMode.Zoom,
-                Image = AppLogoRenderer.RenderConcept(1, 256),
+                Image = AppLogoRenderer.RenderConceptWithoutImpeller(1, 84),
                 Cursor = Cursors.Hand
             };
+            _headerLogoBox.Paint += OnHeaderLogoPaint;
             _headerLogoBox.Click += (s, e) => ShowAboutDialog();
             Controls.Add(_headerLogoBox);
             _uiToolTip.SetToolTip(_headerLogoBox,
@@ -621,9 +622,9 @@ namespace MiniFanControl
             _hwBadgeLabel = new Label
             {
                 Text = topHeaderTitle,
-                Font = new Font("Segoe UI", 11.0f, FontStyle.Bold),
-                Location = new Point(74, 10),
-                Size = new Size(358, 22),
+                Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+                Location = new Point(102, 16),
+                Size = new Size(678, 24),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand,
                 UseMnemonic = false
@@ -638,9 +639,9 @@ namespace MiniFanControl
             _hwSubLabel = new Label
             {
                 Text = string.Format("EC: {0} • {1}", _sysInfo.MatchedProfile.DisplayName, initialDrv),
-                Font = new Font("Segoe UI", 7.75f, FontStyle.Regular),
-                Location = new Point(74, 34),
-                Size = new Size(358, 18),
+                Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
+                Location = new Point(102, 49),
+                Size = new Size(632, 20),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand,
                 UseMnemonic = false
@@ -651,59 +652,7 @@ namespace MiniFanControl
                 string.Format("EC Map: {0}\r\nActive Driver: {1}\r\nSync: Global\\Access_EC Mutex • 64-bit\r\nClick for Hardware & Multi-Model Details",
                     _sysInfo.MatchedProfile.DisplayName, initialDrv));
 
-            // Explicit Power Mode Switcher — BIOS EC 0x31/0x32 on EC boards, or native Windows Power Mode on Super I/O boards
-            bool readOnlyMonitor = IsReadOnlyMonitoringMode;
-            bool usesWinPower = (!readOnlyMonitor && !_demoMode && _hw != null && _hw.IsSuperIoControlled && WindowsPowerMode.IsSupported());
-            bool showBiosPowerBar = !readOnlyMonitor && (_demoMode || _hw == null || !_hw.IsSuperIoControlled || usesWinPower);
-            if (!showBiosPowerBar)
-            {
-                _hwBadgeLabel.Size = new Size(706, 22);
-                _hwSubLabel.Size = new Size(706, 18);
-            }
-            string biosPowerTip = GetPowerBarTooltip(usesWinPower);
-            _biosPowerLabel = new Label
-            {
-                Text = usesWinPower ? "Power:" : "BIOS:",
-                Font = new Font("Segoe UI", 8.0f, FontStyle.Bold),
-                Location = new Point(436, 20),
-                Size = new Size(58, 18),
-                TextAlign = ContentAlignment.MiddleRight,
-                Visible = showBiosPowerBar,
-                UseMnemonic = false
-            };
-            Controls.Add(_biosPowerLabel);
-            _biosPowerLabel.BringToFront();
-            _uiToolTip.SetToolTip(_biosPowerLabel, biosPowerTip);
-
-            int[] biosOrder = new int[] { 2, 0, 1 }; // Visual order: Silent | Balanced | Perf
-            string[] biosLabels = new string[] { "⚖ Balanced", "⚡ Perf", "🌙 Silent" };
-            int[] biosWidths = new int[] { 102, 82, 88 };
-            int biosX = 498;
-            for (int k = 0; k < biosOrder.Length; k++)
-            {
-                int code = biosOrder[k];
-                int w = biosWidths[code];
-                Button b = new Button
-                {
-                    Text = biosLabels[code],
-                    FlatStyle = FlatStyle.Flat,
-                    Font = BiosModeFontRegular,
-                    Location = new Point(biosX, 15),
-                    Size = new Size(w, 28),
-                    Padding = new Padding(0),
-                    Cursor = Cursors.Hand,
-                    Visible = showBiosPowerBar,
-                    UseMnemonic = false
-                };
-                b.FlatAppearance.BorderSize = 0;
-                b.Click += (s, e) => ApplyBiosPowerMode(code);
-                Controls.Add(b);
-                b.BringToFront();
-                _uiToolTip.SetToolTip(b, biosPowerTip);
-                _biosModeButtons[code] = b;
-                biosX += w + 4;
-            }
-
+            // Row 1 Right (y = 12): Tools & Drivers + Theme Selector
             RebuildDriversMenu();
 
             _driversMenuBtn = new Button
@@ -711,7 +660,7 @@ namespace MiniFanControl
                 Text = "Tools && Drivers ▾",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
-                Location = new Point(788, 15),
+                Location = new Point(788, 12),
                 Size = new Size(136, 28),
                 Cursor = Cursors.Hand
             };
@@ -730,7 +679,7 @@ namespace MiniFanControl
                 Text = GetThemeButtonLabel(),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.0f, FontStyle.Bold),
-                Location = new Point(930, 15),
+                Location = new Point(930, 12),
                 Size = new Size(156, 28),
                 Cursor = Cursors.Hand
             };
@@ -740,8 +689,60 @@ namespace MiniFanControl
             _themeToggleBtn.BringToFront();
             _uiToolTip.SetToolTip(_themeToggleBtn, "Pick UI theme (System, Dark, AMD Radeon, Afterburner, Light, Xmas Edition)");
 
-            // 1. Hardware & Live Telemetry Section (top = 64, card = 84..338, height = 254) — 2x4 Metric Grid
-            Panel statusCard = CreateSectionCard("System Telemetry & Live Hardware Sensors", 64, 254);
+            // Row 2 Right (y = 46): Explicit Power Mode Switcher — BIOS EC 0x31/0x32 on EC boards, or native Windows Power Mode on Super I/O boards
+            bool readOnlyMonitor = IsReadOnlyMonitoringMode;
+            bool usesWinPower = (!readOnlyMonitor && !_demoMode && _hw != null && _hw.IsSuperIoControlled && WindowsPowerMode.IsSupported());
+            bool showBiosPowerBar = !readOnlyMonitor && (_demoMode || _hw == null || !_hw.IsSuperIoControlled || usesWinPower);
+            if (!showBiosPowerBar)
+            {
+                _hwSubLabel.Size = new Size(678, 20);
+            }
+            string biosPowerTip = GetPowerBarTooltip(usesWinPower);
+            _biosPowerLabel = new Label
+            {
+                Text = usesWinPower ? "Power:" : "BIOS:",
+                Font = new Font("Segoe UI", 8.0f, FontStyle.Bold),
+                Location = new Point(740, 51),
+                Size = new Size(54, 18),
+                TextAlign = ContentAlignment.MiddleRight,
+                Visible = showBiosPowerBar,
+                UseMnemonic = false
+            };
+            Controls.Add(_biosPowerLabel);
+            _biosPowerLabel.BringToFront();
+            _uiToolTip.SetToolTip(_biosPowerLabel, biosPowerTip);
+
+            int[] biosOrder = new int[] { 2, 0, 1 }; // Visual order: Silent | Balanced | Perf
+            string[] biosLabels = new string[] { "⚖ Balanced", "⚡ Perf", "🌙 Silent" };
+            int[] biosWidths = new int[] { 104, 88, 88 };
+            int biosX = 798;
+            for (int k = 0; k < biosOrder.Length; k++)
+            {
+                int code = biosOrder[k];
+                int w = biosWidths[code];
+                Button b = new Button
+                {
+                    Text = biosLabels[code],
+                    FlatStyle = FlatStyle.Flat,
+                    Font = BiosModeFontRegular,
+                    Location = new Point(biosX, 46),
+                    Size = new Size(w, 28),
+                    Padding = new Padding(0),
+                    Cursor = Cursors.Hand,
+                    Visible = showBiosPowerBar,
+                    UseMnemonic = false
+                };
+                b.FlatAppearance.BorderSize = 0;
+                b.Click += (s, e) => ApplyBiosPowerMode(code);
+                Controls.Add(b);
+                b.BringToFront();
+                _uiToolTip.SetToolTip(b, biosPowerTip);
+                _biosModeButtons[code] = b;
+                biosX += w + 4;
+            }
+
+            // 1. Hardware & Live Telemetry Section (top = 90, card = 110..364, height = 254) — 2x4 Metric Grid
+            Panel statusCard = CreateSectionCard("System Telemetry & Live Hardware Sensors", 90, 254);
 
             const int boxW = 257;
             const int boxH = 108;
@@ -854,8 +855,8 @@ namespace MiniFanControl
             };
             statusCard.Controls.Add(_pct2Label);
 
-            // 2. Modes & Fan Curve Section (top = 344, card = 364..730, height = 366; expands to 476 when Manual Fan hidden)
-            Panel modeCard = CreateSectionCard("Modes, Fan Curves & Live Telemetry Graph", 344, 366);
+            // 2. Modes & Fan Curve Section (top = 370, card = 390..756, height = 366; expands to 476 when Manual Fan hidden)
+            Panel modeCard = CreateSectionCard("Modes, Fan Curves & Live Telemetry Graph", 370, 366);
             _modeCardPanel = modeCard;
 
             // Row 1 (y=8): Tab Selector Row — flush-aligned across x=8..1064 (5 × 208px with 4px gaps)
@@ -1620,7 +1621,7 @@ namespace MiniFanControl
 
             // Middle zone ends 6px above Options header
             int middleBottom = optHeaderY - 6;
-            const int modeCardTop = 364;
+            const int modeCardTop = 390;
 
             // Manual Fan Control section (header = 20px, card = 84px) anchored above Options
             int fanHeaderY = middleBottom - 104;

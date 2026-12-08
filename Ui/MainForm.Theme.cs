@@ -201,10 +201,12 @@ namespace MiniFanControl
 
             if (_headerLogoBox != null)
             {
-                _headerLogoBox.BackColor = surface;
+                _headerLogoBox.BackColor = bg;
+                _headerLogoConceptId = isXmas ? 6 : (isRadeon ? 4 : (IsAb ? 5 : 1));
                 Image oldImg = _headerLogoBox.Image;
-                _headerLogoBox.Image = AppLogoRenderer.RenderConcept(isXmas ? 6 : (isRadeon ? 4 : (IsAb ? 5 : 1)), 192);
+                _headerLogoBox.Image = AppLogoRenderer.RenderConceptWithoutImpeller(_headerLogoConceptId, Math.Max(84, _headerLogoBox.Width));
                 if (oldImg != null) oldImg.Dispose();
+                _headerLogoBox.Invalidate();
             }
 
             if (_hwBadgeLabel != null)

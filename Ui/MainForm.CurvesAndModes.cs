@@ -555,11 +555,12 @@ namespace MiniFanControl
             bool readOnlyMonitor = IsReadOnlyMonitoringMode;
             bool usesWinPower = !readOnlyMonitor && IsUsingWindowsPowerMode();
             bool shouldShow = !readOnlyMonitor && (_demoMode || _hw == null || !_hw.IsSuperIoControlled || usesWinPower);
-            int headerLabelW = shouldShow ? 358 : 706;
-            if (_hwBadgeLabel != null && _hwBadgeLabel.Width != headerLabelW)
-                _hwBadgeLabel.Size = new Size(headerLabelW, _hwBadgeLabel.Height);
-            if (_hwSubLabel != null && _hwSubLabel.Width != headerLabelW)
-                _hwSubLabel.Size = new Size(headerLabelW, _hwSubLabel.Height);
+            int titleLabelW = 678;
+            int subLabelW = shouldShow ? 632 : 678;
+            if (_hwBadgeLabel != null && _hwBadgeLabel.Width != titleLabelW)
+                _hwBadgeLabel.Size = new Size(titleLabelW, _hwBadgeLabel.Height);
+            if (_hwSubLabel != null && _hwSubLabel.Width != subLabelW)
+                _hwSubLabel.Size = new Size(subLabelW, _hwSubLabel.Height);
 
             if (_biosPowerLabel.Visible != shouldShow || _lastPowerBarIsWinMode != usesWinPower)
             {

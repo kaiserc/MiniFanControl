@@ -6,15 +6,15 @@ This specification establishes the physical hardware verification methodology, r
 
 ## 🏛️ Supported Hardware Profiles Matrix
 
-| Profile ID | Target Mini PC Models | Silicon / APU | Architecture & Controller | EC Registers | Super I/O Base & Polarity | Thermal Auto Failsafe | Validation Status |
-|---|---|---|---|---|---|---|---|
-| **`gmktec-k12`** | GMKtec NucBox K12 | AMD Ryzen 7 H 255 / 8845HS | Native ITE IT5570E EC (`0xFE0B0400` / ACPI `0x62/0x66`) | `0x31`–`0x38`, `0x70`, `0xA0`–`0xAB` (EC v2.02+) | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware (BIOS 1.07 & 2.07)** |
-| **`gmktec-k8-k11`** | GMKtec NucBox K8 Plus / K11 | AMD Ryzen 7 8845HS / 8945HS | Native ITE IT5570E EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware** |
-| **`ryzen-hx370-ec`** | GMKtec EVO-X1, TOPC TS-12C | AMD Ryzen AI 9 HX 370 | Dual: ITE IT8613E Super I/O + IT5570E EC | `0x31`–`0x38`, `0x70` | Super I/O @ `0x0A30` (Inverted PWM `255 - (pct * 255) / 100`) | Safe Super I/O Fallback + EC Auto | **Verified on Hardware** |
-| **`recoreqich-k8`** | KTHIN K8 (`Recoreqich K8`) | AMD Ryzen AI 9 HX PRO 370 | Native ITE IT5570E EC (ACPI `0x62/0x66`, EC v1.09) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Verified on Hardware (BIOS 1.09)** |
-| **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | ITE IT5570E EC (`LPC 0x4E`; ACPI `0x32`–`0x38` unmapped on BIOS 104) | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (I2EC Pending)** |
-| **`generic-it5570e`** | Generic Zen 4 / Zen 5 Mini PC | AMD Ryzen APU (Phoenix/Hawk/Strix) | Standard AMI Aptio V EC (`0xFE0B0400`) | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Manual Opt-In Profile** |
-| **`unknown-safe`** | Unrecognized / New Motherboards | Any x86 APU / CPU | Read-Only Safe Fail-Closed Default | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Enforced Fail-Closed** |
+| Profile ID | Target Mini PC Models | Silicon / APU | Architecture & Controller | Fans | EC Registers | Super I/O Base & Polarity | Thermal Auto Failsafe | Validation Status |
+|---|---|---|---|---|---|---|---|---|
+| **`gmktec-k12`** | GMKtec NucBox K12 | AMD Ryzen 7 H 255 | Native ITE IT5570E EC (`0xFE0B0400` / ACPI `0x62/0x66`) | Dual | `0x31`–`0x38`, `0x70`, `0xA0`–`0xAB` (EC v2.02+) | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Hands-On Verified on Hardware (BIOS 1.07 & 2.07 / EC v2.02)** |
+| **`ryzen-hx370-ec`** | TOPC TS-12C *(verified)*; GMKtec EVO-X1 *(shared-platform profile)* | AMD Ryzen AI 9 HX 370 | Dual: ITE IT8613E Super I/O + IT5570E EC | Dual | `0x31`–`0x38`, `0x70` | Super I/O @ `0x0A30` (Inverted PWM `255 - (pct * 255) / 100`) | Safe Super I/O Fallback + EC Auto | **TOPC TS-12C: Hands-On Verified on Hardware**; **EVO-X1: Shared-Platform Profile (Awaiting Physical Unit Verification)** |
+| **`recoreqich-k8`** | KTHIN K8 (`Recoreqich K8`) | AMD Ryzen AI 9 HX PRO 370 | Native ITE IT5570E EC (ACPI `0x62/0x66`, EC v1.09) | Dual | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Hands-On Verified on Hardware (BIOS 1.09)** |
+| **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | ITE IT5570E EC (`LPC 0x4E`; ACPI `0x32`–`0x38` unmapped on BIOS 104) | Single (1 Fan) | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Hands-On Tested — Safe Read-Only (I2EC Pending)** |
+| **`gmktec-k8-k11`** | GMKtec NucBox K8 Plus / K11 | AMD Ryzen 7 8845HS / 8945HS | Native ITE IT5570E EC (`0xFE0B0400`) | Dual | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Shared-Platform Profile (Awaiting Physical Unit Verification)** |
+| **`generic-it5570e`** | Generic Zen 4 / Zen 5 Mini PC | AMD Ryzen APU (Phoenix/Hawk/Strix) | Standard AMI Aptio V EC (`0xFE0B0400`) | Auto | `0x31`–`0x38`, `0x70` | Native EC (`SuperIoBase = 0`) | Native BIOS EC Auto (`0x00`) | **Manual Opt-In Profile** |
+| **`unknown-safe`** | Unrecognized / New Motherboards | Any x86 APU / CPU | Read-Only Safe Fail-Closed Default | — | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Enforced Fail-Closed** |
 
 ---
 
@@ -23,7 +23,7 @@ This specification establishes the physical hardware verification methodology, r
 MiniFanControl enforces four mandatory bench tests before certifying hardware support for any Mini PC motherboard:
 
 ### 1. Register Read-Back & Inverted PWM Polarity Verification
-- **IT8613E Super I/O PWM Inversion**: Unlike standard desktop boards where 0 = Off and 255 = 100%, AMD Zen 4/5 Mini PCs using IT8613E Super I/O (such as TOPC TS-12C / GMKtec EVO-X1) utilize **inverted PWM polarity** (configured by register `0x14 = 0xC7`):
+- **IT8613E Super I/O PWM Inversion**: Unlike standard desktop boards where 0 = Off and 255 = 100%, AMD Zen 4/5 Mini PCs using IT8613E Super I/O (bench-verified on TOPC TS-12C; shared-platform profile for GMKtec EVO-X1) utilize **inverted PWM polarity** (configured by register `0x14 = 0xC7`):
   - **Inverted Duty Mapping**: `duty = (pct <= 0) ? 255 : 255 - ((pct * 255) / 100)`
     - `0% PWM` translates to hardware duty `255` (0xFF, motor stopped / zero-RPM quiet idle).
     - `100% PWM` translates to hardware duty `0` (0x00, full-throttle emergency cooling).

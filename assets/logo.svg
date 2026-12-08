@@ -1,169 +1,129 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <!-- Filter: Ambient Drop Shadow -->
-    <filter id="chassisShadow" x="-10%" y="-10%" width="130%" height="130%">
-      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="0.65" />
-    </filter>
-
-    <!-- Filter: Turbine Center Glow -->
-    <filter id="hubGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="8" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
-
-    <!-- Gradients -->
-    <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1E293B" />
-      <stop offset="50%" stop-color="#0F172A" />
-      <stop offset="100%" stop-color="#070A10" />
+    <linearGradient id="wallGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="8%" stop-color="#334155" />
+      <stop offset="18%" stop-color="#1E293B" />
+      <stop offset="50%" stop-color="#151E30" />
+      <stop offset="82%" stop-color="#1E293B" />
+      <stop offset="92%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#0F172A" />
     </linearGradient>
-
-    <linearGradient id="lidGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2D3A4F" />
-      <stop offset="40%" stop-color="#161F30" />
-      <stop offset="100%" stop-color="#0B0F19" />
+    <linearGradient id="underLidShadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#020617" stop-opacity="0.72" />
+      <stop offset="28%" stop-color="#020617" stop-opacity="0.15" />
+      <stop offset="80%" stop-color="#020617" stop-opacity="0" />
+      <stop offset="100%" stop-color="#020617" stop-opacity="0.55" />
     </linearGradient>
-
-    <linearGradient id="recessGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#030712" />
-      <stop offset="100%" stop-color="#111827" />
-    </linearGradient>
-
-    <linearGradient id="bladeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bezelGrad" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="60%" stop-color="#0284C7" />
-      <stop offset="100%" stop-color="#0369A1" />
+      <stop offset="55%" stop-color="#0EA5E9" />
+      <stop offset="100%" stop-color="#0284C7" />
     </linearGradient>
-
-    <linearGradient id="bladeSpecular" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.9" />
-      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.1" />
+    <linearGradient id="fanBladeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" />
+      <stop offset="50%" stop-color="#7DD3FC" />
+      <stop offset="100%" stop-color="#38BDF8" />
     </linearGradient>
-
-    <linearGradient id="gaugeGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="35%" stop-color="#34D399" />
-      <stop offset="70%" stop-color="#FBBF24" />
-      <stop offset="100%" stop-color="#F43F5E" />
-    </linearGradient>
-
-    <linearGradient id="amdGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#EF4444" />
+    <linearGradient id="crimsonPillGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F94828" />
+      <stop offset="48%" stop-color="#DC2626" />
       <stop offset="100%" stop-color="#991B1B" />
     </linearGradient>
-
-    <radialGradient id="hubCenterGrad" cx="35%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#64748B" />
-      <stop offset="40%" stop-color="#334155" />
-      <stop offset="100%" stop-color="#0F172A" />
-    </radialGradient>
+    <linearGradient id="curveFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02" />
+    </linearGradient>
+    <clipPath id="bodyClip">
+      <rect x="26" y="18" width="460" height="460" rx="84" />
+    </clipPath>
   </defs>
 
-  <!-- 1. Ambient Drop Shadow -->
-  <rect x="42" y="390" width="428" height="96" rx="42" fill="#000000" opacity="0.45" />
+  <!-- Subtle Desk Contact Shadow & Rubber Feet -->
+  <ellipse cx="256" cy="486" rx="205" ry="15" fill="#000000" opacity="0.45" />
+  <rect x="86" y="472" width="52" height="14" rx="5" fill="#020617" />
+  <rect x="374" y="472" width="52" height="14" rx="5" fill="#020617" />
 
-  <!-- 2. 3D Lower Chassis Body / Front Face -->
-  <g filter="url(#chassisShadow)">
-    <rect x="30" y="280" width="452" height="186" rx="80" fill="url(#bodyGrad)" stroke="#475569" stroke-width="5" />
+  <!-- Single Solid 3D Mini PC Chassis Shell -->
+  <g clip-path="url(#bodyClip)">
+    <rect x="26" y="18" width="460" height="460" fill="url(#wallGrad)" />
+    <rect x="26" y="346" width="460" height="132" fill="url(#underLidShadow)" />
+    <path d="M 30 400 L 30 394 A 80 80 0 0 0 110 474 L 402 474 A 80 80 0 0 0 482 394 L 482 400" fill="none" stroke="#64748B" stroke-width="2" stroke-opacity="0.45" />
+    <rect x="26" y="24" width="460" height="364" rx="84" fill="#020617" opacity="0.65" />
+    <rect x="26" y="18" width="460" height="362" rx="84" fill="url(#bezelGrad)" />
+    <rect x="39" y="31" width="434" height="336" rx="72" fill="#1E293B" />
+    <rect x="51" y="43" width="410" height="312" rx="62" fill="#0B1120" />
   </g>
 
-  <!-- 3. Front I/O Panel Details -->
-  <!-- Power Button (Left) -->
-  <circle cx="112" cy="422" r="22" fill="#EF4444" opacity="0.3" filter="url(#hubGlow)" />
-  <circle cx="112" cy="422" r="14" fill="#F97316" stroke="#FFFFFF" stroke-width="2.5" />
-  <path d="M 112 414 L 112 422 M 106 418 A 8 8 0 1 0 118 418" stroke="#FFFFFF" stroke-width="2" fill="none" stroke-linecap="round" />
+  <!-- Continuous Unified Outer Chassis Contour -->
+  <rect x="26" y="18" width="460" height="460" rx="84" fill="none" stroke="#64748B" stroke-width="4" stroke-opacity="0.65" />
+  <rect x="28" y="20" width="456" height="358" rx="82" fill="none" stroke="#7DD3FC" stroke-width="2" stroke-opacity="0.55" />
 
-  <!-- USB 3.2 Type-A Ports -->
-  <rect x="175" y="413" width="46" height="18" rx="4" fill="#0284C7" stroke="#64748B" stroke-width="2" />
-  <rect x="178" y="416" width="40" height="7" fill="#0F172A" />
-
-  <rect x="238" y="413" width="46" height="18" rx="4" fill="#0284C7" stroke="#64748B" stroke-width="2" />
-  <rect x="241" y="416" width="40" height="7" fill="#0F172A" />
-
-  <!-- USB Type-C 40Gbps Port -->
-  <rect x="304" y="415" width="34" height="14" rx="7" fill="#0B0F19" stroke="#94A3B8" stroke-width="2" />
-  <rect x="311" y="420" width="20" height="4" rx="2" fill="#38BDF8" />
-
-  <!-- 3.5mm Audio & Status LED -->
-  <circle cx="360" cy="422" r="7" fill="#0F172A" stroke="#64748B" stroke-width="1.8" />
-  <circle cx="385" cy="422" r="3.5" fill="#34D399" />
-  <circle cx="385" cy="422" r="8" fill="#34D399" opacity="0.35" />
-
-  <!-- 4. Top Deck Lid (Mini PC Top Cover) -->
-  <rect x="30" y="34" width="452" height="365" rx="76" fill="url(#lidGrad)" stroke="#64748B" stroke-width="5" />
-  <rect x="38" y="42" width="436" height="349" rx="68" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-opacity="0.3" />
-
-  <!-- 5. Recessed Fan Bay Deck -->
-  <circle cx="256" cy="208" r="148" fill="url(#recessGrad)" stroke="#1E293B" stroke-width="6" />
-  <circle cx="256" cy="208" r="147" fill="none" stroke="#000000" stroke-width="3" stroke-opacity="0.7" />
-
-  <!-- 6. 270-Degree Thermal Gauge Arc -->
-  <!-- Background Gauge Track -->
-  <circle cx="256" cy="208" r="132" fill="none" stroke="#1E293B" stroke-width="12" stroke-linecap="round"
-          stroke-dasharray="622" stroke-dashoffset="155" transform="rotate(135 256 208)" />
-
-  <!-- Live Colored Thermal Arc -->
-  <circle cx="256" cy="208" r="132" fill="none" stroke="url(#gaugeGrad)" stroke-width="12" stroke-linecap="round"
-          stroke-dasharray="622" stroke-dashoffset="240" transform="rotate(135 256 208)" filter="url(#hubGlow)" />
-
-  <!-- Gauge Arc Tick Indicators -->
-  <g stroke="#94A3B8" stroke-width="2" stroke-opacity="0.6">
-    <line x1="256" y1="62" x2="256" y2="70" />
-    <line x1="152" y1="104" x2="158" y2="110" />
-    <line x1="360" y1="104" x2="354" y2="110" />
+  <!-- Front I/O Panel -->
+  <g transform="translate(0, 8)">
+    <circle cx="114" cy="422" r="22" fill="#991B1B" opacity="0.45" />
+    <circle cx="114" cy="422" r="17.5" fill="#FFFFFF" />
+    <circle cx="114" cy="422" r="13" fill="#F97316" />
+    <rect x="168" y="410" width="52" height="23" rx="4" fill="#070B14" stroke="#64748B" stroke-width="3.5" />
+    <rect x="176" y="418" width="36" height="7" rx="1.5" fill="#0EA5E9" />
+    <rect x="234" y="410" width="52" height="23" rx="4" fill="#070B14" stroke="#64748B" stroke-width="3.5" />
+    <rect x="242" y="418" width="36" height="7" rx="1.5" fill="#0EA5E9" />
+    <rect x="304" y="411" width="40" height="21" rx="10.5" fill="#070B14" stroke="#64748B" stroke-width="3.5" />
+    <rect x="313" y="419.5" width="22" height="4" rx="2" fill="#38BDF8" opacity="0.7" />
+    <rect x="364" y="409" width="6" height="25" rx="3" fill="#070B14" stroke="#334155" stroke-width="1" />
+    <rect x="379" y="409" width="6" height="25" rx="3" fill="#070B14" stroke="#334155" stroke-width="1" />
+    <rect x="394" y="409" width="6" height="25" rx="3" fill="#070B14" stroke="#334155" stroke-width="1" />
+    <rect x="409" y="409" width="6" height="25" rx="3" fill="#070B14" stroke="#334155" stroke-width="1" />
   </g>
 
-  <!-- 7. 6-Blade Aerodynamic Turbine Fan -->
-  <g id="fanBlades">
-    <!-- Blade 1 (0 deg) -->
-    <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-    <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
+  <!-- Gauge Ticks & 3-Zone Telemetry Arc -->
+  <g stroke="#64748B" stroke-width="6">
+    <line x1="256" y1="58" x2="256" y2="74" />
+    <line x1="170" y1="94" x2="181" y2="105" />
+    <line x1="342" y1="94" x2="331" y2="105" />
+    <line x1="134" y1="180" x2="150" y2="180" />
+    <line x1="378" y1="180" x2="362" y2="180" />
+    <line x1="170" y1="266" x2="181" y2="255" />
+    <line x1="342" y1="266" x2="331" y2="255" />
+  </g>
+  <path d="M 167 269 A 126 126 0 0 1 167 91" fill="none" stroke="#38BDF8" stroke-width="23" stroke-linecap="butt" />
+  <path d="M 167 91 A 126 126 0 0 1 345 91" fill="none" stroke="#34D399" stroke-width="23" stroke-linecap="butt" />
+  <path d="M 345 91 A 126 126 0 0 1 345 269" fill="none" stroke="#F97316" stroke-width="23" stroke-linecap="butt" />
+  <circle cx="167" cy="269" r="11.5" fill="#38BDF8" />
+  <circle cx="345" cy="269" r="11.5" fill="#F97316" />
 
-    <!-- Blade 2 (60 deg) -->
-    <g transform="rotate(60 256 208)">
-      <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-      <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
+  <!-- Fan Ring & Spinning Blades -->
+  <circle cx="256" cy="180" r="85" fill="#0B1120" stroke="#64748B" stroke-width="9.5" />
+  <g transform="translate(256, 180)">
+    <g>
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s" repeatCount="indefinite" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" transform="rotate(60)" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" transform="rotate(120)" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" transform="rotate(180)" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" transform="rotate(240)" />
+      <path d="M -8 -17 C -19 -44 -4 -71 23 -67 C 31 -42 17 -19 4 -11 Z" fill="url(#fanBladeGrad)" transform="rotate(300)" />
     </g>
-
-    <!-- Blade 3 (120 deg) -->
-    <g transform="rotate(120 256 208)">
-      <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-      <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
-    </g>
-
-    <!-- Blade 4 (180 deg) -->
-    <g transform="rotate(180 256 208)">
-      <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-      <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
-    </g>
-
-    <!-- Blade 5 (240 deg) -->
-    <g transform="rotate(240 256 208)">
-      <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-      <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
-    </g>
-
-    <!-- Blade 6 (300 deg) -->
-    <g transform="rotate(300 256 208)">
-      <path d="M 256 208 Q 236 120 256 94 Q 284 100 274 196 Z" fill="url(#bladeGrad)" stroke="#0284C7" stroke-width="1.5" />
-      <path d="M 256 208 Q 242 135 256 100" fill="none" stroke="url(#bladeSpecular)" stroke-width="3" stroke-linecap="round" />
-    </g>
+    <circle cx="0" cy="0" r="23" fill="#1E293B" stroke="#E2E8F0" stroke-width="7" />
   </g>
 
-  <!-- 8. Center Fan Hub -->
-  <circle cx="256" cy="208" r="42" fill="url(#hubCenterGrad)" stroke="#64748B" stroke-width="4" filter="url(#hubGlow)" />
-  <circle cx="256" cy="208" r="32" fill="#0B0F19" stroke="#38BDF8" stroke-width="2" />
-  <!-- Center Rotor Pin -->
-  <circle cx="256" cy="208" r="12" fill="#38BDF8" opacity="0.8" />
-  <circle cx="252" cy="204" r="4" fill="#FFFFFF" opacity="0.8" />
-
-  <!-- 9. Metallic AMD Badge Underneath the Fan -->
-  <g transform="translate(196, 335)">
-    <rect x="0" y="0" width="120" height="34" rx="8" fill="url(#amdGrad)" stroke="#F87171" stroke-width="2" />
-    <!-- AMD Arrow Logo Mark -->
-    <path d="M 16 11 L 28 11 L 28 23 L 23 23 L 23 16 L 16 16 Z" fill="#FFFFFF" />
-    <path d="M 12 15 L 18 15 L 18 21 L 12 21 Z" fill="#FFFFFF" />
-    <!-- AMD Typography -->
-    <text x="36" y="24" font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="900" fill="#FFFFFF" letter-spacing="2">AMD</text>
+  <!-- Full-Crimson MFC Pill with Smooth 5-Point Fan Curve -->
+  <g transform="translate(102, 270)">
+    <rect x="0" y="0" width="308" height="84" rx="26" fill="url(#crimsonPillGrad)" stroke="#E2E8F0" stroke-width="7.5" />
+    <rect x="6" y="5" width="296" height="30" rx="18" fill="#FFFFFF" opacity="0.09" />
+    <rect x="14" y="12" width="114" height="60" rx="13" fill="#450A0A" fill-opacity="0.38" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5" />
+    <g stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1">
+      <line x1="22" y1="27" x2="120" y2="27" />
+      <line x1="22" y1="42" x2="120" y2="42" />
+      <line x1="22" y1="57" x2="120" y2="57" />
+    </g>
+    <path d="M 24 58 C 33 58 39 56.5 46 54 C 55 51 62 44 71 38 C 80 32 87 26.5 96 23.5 C 103 21.5 110 21 118 21 L 118 64 L 24 64 Z" fill="url(#curveFillGrad)" />
+    <path d="M 24 58 C 33 58 39 56.5 46 54 C 55 51 62 44 71 38 C 80 32 87 26.5 96 23.5 C 103 21.5 110 21 118 21" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="24" cy="58" r="4.2" fill="#FFFFFF" stroke="#991B1B" stroke-width="1.5" />
+    <circle cx="46" cy="54" r="4.2" fill="#FFFFFF" stroke="#991B1B" stroke-width="1.5" />
+    <circle cx="71" cy="38" r="4.2" fill="#FFFFFF" stroke="#991B1B" stroke-width="1.5" />
+    <circle cx="96" cy="23.5" r="4.2" fill="#FFFFFF" stroke="#991B1B" stroke-width="1.5" />
+    <circle cx="118" cy="21" r="4.2" fill="#FFFFFF" stroke="#991B1B" stroke-width="1.5" />
+    <text x="148" y="59" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="47" font-weight="900" fill="#FFFFFF" letter-spacing="2.5">MFC</text>
   </g>
 </svg>

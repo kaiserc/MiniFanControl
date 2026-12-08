@@ -41,7 +41,7 @@ Welcome to the comprehensive user guide and hardware tuning reference for **Mini
 
 Standard desktop fan control utilities (such as *Fan Control* or motherboard vendor suites) look for desktop Super I/O chips (e.g. Nuvoton NCT6798D or ITE IT8688E) communicating over standard LPC I/O ports. 
 
-AMD Ryzen Mini PCs—such as the **GMKtec NucBox K12**, **K8 Plus**, **K11**, **EVO-X1**, and **Ryzen AI 9 HX 370** systems—are architected like modern laptops. They utilize an **ITE IT5570E Embedded Controller (EC)** mapped directly at physical memory space `0xFE0B0400`. Because desktop utilities cannot communicate with this proprietary EC interface, Mini PC owners were historically trapped between noisy BIOS fan profiles or fixed RPM settings.
+AMD Ryzen Mini PCs—such as the hands-on verified **GMKtec NucBox K12**, **TOPC TS-12C**, and **KTHIN K8** (as well as shared-platform profiles for **GMKtec NucBox K8 Plus / K11** and **EVO-X1**)—are architected like modern laptops. They utilize an **ITE IT5570E Embedded Controller (EC)** (e.g., at `0xFE0B0400` / ACPI `0x62/0x66`) or an **ITE IT8613E** Super I/O bridge. Because desktop utilities cannot communicate cleanly with these Mini PC EC/Super I/O layouts, Mini PC owners were historically trapped between noisy BIOS fan profiles or fixed RPM settings.
 
 **MiniFanControl** bridges this gap:
 - Communicates directly with the Embedded Controller registers via kernel port I/O.
@@ -507,25 +507,27 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 MiniFanControl features built-in multi-architecture hardware detection across several AMD Ryzen Mini PC generations:
 
 ### Pre-Configured Hardware Profiles
-1. **Ryzen AI 9 HX 370 Mini PCs (GMKtec EVO-X1 / TOPC TS-12C)**:
+1. **GMKtec NucBox K12 (Ryzen 7 H 255 / Radeon 780M) — Hands-On Verified**:
+   - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC at `0xFE0B0400` / ACPI Port `0x62`/`0x66` (verified on BIOS 1.07 & 2.07 / EC v2.02, Dual Fans).
+
+2. **TOPC TS-12C — Hands-On Verified** *(plus **GMKtec EVO-X1** shared-platform profile, awaiting physical unit verification)* **(Ryzen AI 9 HX 370)**:
    - Architecture: AMD Zen 5 (12 cores / 24 threads) + RDNA 3.5 Radeon 890M.
-   - Controller: ITE IT8613E LPC Super I/O at Port `0x2E` / base `0x0A30` + EC registers.
-   - Dual Fans: Fan 3 mapped to primary APU blower; Fan 2 mapped to Sys / DDR5 RAM blower.
+   - Controller: ITE IT8613E LPC Super I/O at Port `0x2E` / base `0x0A30` + EC registers (Dual Fans).
    - Telemetry: AMD SMN `0x00059800` (Zen 5 Tctl silicon register) + AMD ADL2 / PMLOG.
 
-2. **ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS)**:
-   - Architecture: AMD Zen 4 (8 cores / 16 threads) + RDNA 3 Radeon 780M.
+3. **KTHIN K8 / Recoreqich K8 (Ryzen AI 9 HX PRO 370 / Radeon 890M) — Hands-On Verified**:
+   - Architecture: AMD Zen 5 + ITE IT5570E EC v1.09 at ACPI `0x62`/`0x66` (BIOS 1.09, Dual Fans: APU DCR7 + Sys DCR2).
+
+4. **ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS) — Hands-On Tested (Single Fan, Safe Read-Only)**:
+   - Architecture: AMD Zen 4 (8 cores / 16 threads) + RDNA 3 Radeon 780M (single-fan chassis).
    - Controller: ITE IT5570E EC (detected at LPC `0x4E`; BIOS `104` does not map fan control on ACPI EC `0x32`–`0x38`, so MiniFanControl enforces Safe Read-Only monitoring until I2EC registers are verified via `minifan-helper.exe it5570-scan --diff`).
    - Telemetry: EC `0x70` CPU temp + AMD SMN `0x00059800` (Zen 4 Tctl) + AMD ADL2 Radeon 780M telemetry.
 
-3. **GMKtec NucBox K12 (Ryzen 7 H 255 / 8845HS / Radeon 780M)**:
-   - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC at `0xFE0B0400` / ACPI Port `0x62`/`0x66`.
+5. **GMKtec NucBox K8 Plus / K11 (Ryzen 8845HS / 8945HS) — Shared-Platform Profile (Awaiting Physical Unit Verification)**:
+   - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC (pre-configured based on expected shared K12 EC platform).
 
-4. **GMKtec NucBox K8 Plus / K11 (Ryzen 8845HS / 8945HS)**:
-   - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC.
-
-5. **Generic AMD Ryzen Mini PC (ITE IT5570E / AMI Aptio V)**:
-   - Fallback target for any AMI Aptio V based Ryzen Mini PC.
+6. **Generic AMD Ryzen Mini PC (ITE IT5570E / AMI Aptio V)**:
+   - Manual opt-in fallback target for AMI Aptio V based Ryzen Mini PCs (unrecognized systems default to Safe Read-Only Telemetry Mode).
 
 ### Testing on a New Mini PC
 To run MiniFanControl on a new machine:

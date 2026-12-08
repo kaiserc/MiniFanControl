@@ -11,14 +11,14 @@
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/kaiser76)
 
 <p align="center">
-  <img src="assets/banner.png" alt="MiniFanControl Banner" width="100%" />
+  <img src="assets/banner.svg" alt="MiniFanControl Banner" width="100%" />
 </p>
 
 <p align="center">
   <img src="assets/ui-main-osd.jpg" alt="MiniFanControl Windows 11 Dashboard, DF Corner Performance View, and In-Game OSD" width="85%" />
 </p>
 
-**MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (GMKtec EVO-X1, TOPC TS-12C, KTHIN K8, GMKtec NucBox K12 / K8 Plus / K11, ADREAMER AriesBox 10, and other Zen 4 / Zen 5 Mini PCs).
+**MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified on **GMKtec NucBox K12 (Ryzen 7 H 255)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus hands-on read-only telemetry on the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and shared-platform profiles for **GMKtec NucBox K8 Plus / K11** and **EVO-X1**).
 
 Desktop fan utilities typically cannot control Ryzen Mini PCs because they use laptop-style **ITE IT5570E Embedded Controllers** or **ITE IT8613E** LPC Super I/O bridges with dual stacked blowers. MiniFanControl talks natively to both through **HVCI-safe EV-signed [PawnIO](https://pawnio.eu)** while enforcing fail-closed hardware protection.
 
@@ -32,19 +32,20 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 4. **Calibrate & Auto-Tune (2-Step Setup):**
    - Run **3-Pass Fan Calibration** to discover your blower's exact physical minimum spin-up PWM floor (e.g., `22%` / ~750 RPM instead of a generic `30%` / ~1400 RPM) so fans never stall.
    - Click **`✨ Auto-Tune`** to synthesize a calibrated 5-point curve that automatically adapts to your `Silent` / `Balanced` / `Perf` BIOS TDP mode.
-5. **Optional Low-RAM Background Service Mode (`~3.5 MB` RAM / `0%` CPU):** Enable **Tools & Drivers ▾ → Background Service Mode (Low RAM)** (or select it in the installer) to keep curves running silently without keeping the GUI open.
+5. **Optional Low-RAM Background Service Mode (`~1.8–5 MB` RAM / `~0.1%` CPU):** Enable **Tools & Drivers ▾ → Background Service Mode (Low RAM)** (or select it in the installer) to keep curves running silently without keeping the GUI open.
 
 ---
 
 ## Hardware Compatibility Matrix
 
-| System Model / Platform | Processor | Controller | Dual Fans | Control Mode |
+| System Model / Platform | Processor | Controller | Fans | Control Mode & Verification Status |
 | :--- | :--- | :--- | :---: | :--- |
-| **GMKtec EVO-X1 / TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Yes | **Verified Native (Dual PWM)** |
-| **KTHIN K8 (Recoreqich K8)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC (`0x62/0x66`) | ✅ Yes | **Verified Native (Dual EC)** |
-| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 / 8845HS (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` | ✅ Yes | **Verified Native (Dual EC)** |
-| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Yes | **Verified Native (Dual EC)** |
-| **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | — | **Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
+| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` / ACPI `0x62/0x66` | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.07 & 2.07 / EC v2.02 |
+| **TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O (`0x0A30`) + EC | ✅ Dual | **Hands-On Verified Native (Dual PWM)** |
+| **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.09 |
+| **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested — Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
+| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
+| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
 | **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Opt-In / EC Diff Scanner** (Read-Only Default) |
 | **Unrecognized / Desktop PC** | Any unverified CPU / Motherboard | Unverified | — | **Safe Read-Only Telemetry Mode** |
 
@@ -55,7 +56,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 ## Key Features
 
 - **Independent Dual-Fan Curves, Acoustic Slew-Rate & Stall Protection:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs**, with APU fallback), 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), 3-pass stall-floor calibration with ≥88°C thermal abort, runtime fan-stall detection, and 4 protected reference curves (`🔒`).
-- **Low-RAM Windows Service, Headless AI Switching & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~3–5 MB RAM with automatic GUI ↔ Service handoff and live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), minimized safety tray alerts, plus S0ix time-jump detection and `0xFF` Super I/O read-back self-healing after sleep/wake.
+- **Low-RAM Windows Service, Headless AI Switching & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8–5 MB RAM (`~0.1%` CPU) with automatic GUI ↔ Service handoff and live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), minimized safety tray alerts, plus S0ix time-jump detection and `0xFF` Super I/O read-back self-healing after sleep/wake.
 - **Deep Native Silicon & Storage Telemetry:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, and live Adrenalin 26.x feature pills (`FreeSync`, `FSR`, `AFMF`, `Anti-Lag`, `RSR`, `RIS`).
 - **Hook-Free In-Game OSD & Digital Foundry Graphs:** Zero-injection RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency** tracking, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid color coding & badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, 4 scale tiers (`100%`–`185% 4K`), horizontal/vertical layouts, and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection for anti-cheat safety and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen.)*
 - **6 Built-In Themes:** System Auto, Dark, Light, AMD Radeon Crimson, MSI Afterburner, and **Xmas Edition** (Snow-White / Jet-Black / Crimson with snowflake watermarks).
@@ -109,7 +110,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 .\minifan-helper.exe service-status         # Inspect service state
 .\minifan-helper.exe daemon                 # Run foreground headless fan loop
 
-# Diagnostics, hardware reports, 154-point self-test suite & resource soak gate
+# Diagnostics, hardware reports, 157-point self-test suite & resource soak gate
 .\minifan-helper.exe dump --json
 .\minifan-helper.exe submit-report
 .\minifan-helper.exe latency
@@ -129,7 +130,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 | Document | Contents |
 | :--- | :--- |
 | [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, OSD Studio, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
-| [**154-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 154 safety, driver, mutex, calibration, parser, soak, per-game OSD, i18n, and service-mode tests |
+| [**157-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 157 safety, driver, mutex, calibration, parser, soak, per-game OSD, i18n, and service-mode tests |
 | [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 6-profile register matrix, oscilloscope protocols, and IT8613E PWM polarity specs |
 | [**Public Roadmap (`ROADMAP.md`)**](ROADMAP.md) | Completed milestones, upcoming release priorities, and planned hardware/distribution work |
 | [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) & [**Release Notes (`RELEASE_NOTES.md`)**](RELEASE_NOTES.md) | Release history and architectural hardening log |

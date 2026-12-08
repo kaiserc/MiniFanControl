@@ -439,6 +439,10 @@ namespace MiniFanControl
         private Label _statusBarLabel;
 
         private System.Windows.Forms.Timer _refreshTimer;
+        private System.Windows.Forms.Timer _logoSpinTimer;
+        private float _logoFanAngleDeg = 0f;
+        private int _lastHeaderFanRpm = 0;
+        private int _headerLogoConceptId = 1;
         private NotifyIcon _cpuTrayIcon;
         private NotifyIcon _gpuTrayIcon;
         private ToolTip _uiToolTip;
@@ -523,7 +527,7 @@ namespace MiniFanControl
             MaximizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
             Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 1024);
-            const int idealClientH = 1216; // Fits all OSD Studio metrics without inner scroll & full 648px Live/Perf graphs
+            const int idealClientH = 1242; // Fits 84px header logo, all OSD Studio metrics without inner scroll & full 648px Live/Perf graphs
             const int minNoScrollH = 760;  // Dynamic vertical layout adapts down to 760px with zero outer scrollbar
             int desiredH = Math.Min(idealClientH, Math.Max(640, wa.Height - 40));
             int extraScrollW = (desiredH < minNoScrollH) ? (SystemInformation.VerticalScrollBarWidth + 4) : 0;
@@ -608,6 +612,31 @@ namespace MiniFanControl
                     }
                 };
                 _refreshTimer.Start();
+
+                _logoSpinTimer = new System.Windows.Forms.Timer { Interval = 40 };
+                _logoSpinTimer.Tick += (s, e) =>
+                {
+                    if (_isSystemSuspended || IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+                    if (_headerLogoBox == null || !_headerLogoBox.Visible) return;
+
+                    float stepDeg;
+                    if (_lastHeaderFanRpm > 0)
+                    {
+                        stepDeg = 2.2f + Math.Min(12.0f, (_lastHeaderFanRpm / 3000f) * 10.0f);
+                    }
+                    else if (_sessionStats.SampleCount == 0 || IsReadOnlyMonitoringMode)
+                    {
+                        stepDeg = 3.0f;
+                    }
+                    else
+                    {
+                        return; // Fan physically at 0 RPM
+                    }
+
+                    _logoFanAngleDeg = (_logoFanAngleDeg + stepDeg) % 360f;
+                    _headerLogoBox.Invalidate();
+                };
+                _logoSpinTimer.Start();
 
                 _controller.Start();
                 Program.RegisterActiveCrashRestoreHandler(() => _controller != null && _controller.EngageCrashFailsafeAndStop(1500));
@@ -1787,6 +1816,7 @@ namespace MiniFanControl
 
             int apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
             string apuSrc = (st.GpuTemp > st.CpuTemp) ? "iGPU" : "CPU";
+            _lastHeaderFanRpm = st.Fan1Rpm;
             string sysSrc;
             int sysThermalSource = FanControllerService.ResolveSysThermalSource(st, apuTemp, _settings.SysIncludeDdrTemp, out sysSrc);
             if (_curveCanvas != null)
@@ -2281,6 +2311,12 @@ namespace MiniFanControl
                 _refreshTimer.Dispose();
                 _refreshTimer = null;
             }
+            if (_logoSpinTimer != null)
+            {
+                _logoSpinTimer.Stop();
+                _logoSpinTimer.Dispose();
+                _logoSpinTimer = null;
+            }
             StopSingleInstanceWakeListener();
 
             // Safe shutdown ordering:
@@ -2401,6 +2437,19 @@ namespace MiniFanControl
                 }
                 catch { }
             }
+        }
+
+        private void OnHeaderLogoPaint(object sender, PaintEventArgs e)
+        {
+            PictureBox pb = sender as PictureBox;
+            if (pb == null) return;
+            float w = pb.ClientSize.Width;
+            float h = pb.ClientSize.Height;
+            float drawSize = Math.Min(w, h);
+            if (drawSize <= 4f) return;
+            float ox = (w - drawSize) * 0.5f;
+            float oy = (h - drawSize) * 0.5f;
+            AppLogoRenderer.DrawLogoImpellerOverlay(e.Graphics, ox, oy, drawSize, _headerLogoConceptId, _logoFanAngleDeg);
         }
 
         protected override void Dispose(bool disposing)

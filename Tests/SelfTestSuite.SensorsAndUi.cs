@@ -1252,30 +1252,30 @@ namespace MiniFanControl
                                    (mf.TestTabSysCurveBtn.Text.IndexOf("Fan", StringComparison.OrdinalIgnoreCase) >= 0);
 
                     // 3. Verify Dynamic Responsive Vertical Layout across 4K/1440p (1216px) and 1080p/Scaled (976px)
-                    mf.TestApplyWideLayoutSize(1100, 1216);
-                    // On Live Trend at 1216px: full 648px canvas & 451px OSD Studio metrics panel (zero inner scroll!)
+                    mf.TestApplyWideLayoutSize(1100, 1242);
+                    // On Live Trend at 1242px (with 84px header logo): full 648px canvas & 451px OSD Studio metrics panel (zero inner scroll!)
                     mf.TestSetGraphViewMode(true, false, 1);
                     bool liveHiddenOk = (!mf.TestManualFanControlVisible) &&
                                         (mf.TestModeCardPanel != null && mf.TestModeCardPanel.Height == 716) &&
                                         (mf.TestLiveCanvas != null && mf.TestLiveCanvas.Height == 648) &&
                                         (mf.TestOsdMetricsScrollPanel != null && mf.TestOsdMetricsScrollPanel.Height >= 450);
 
-                    // On Live Perf at 1216px: full 648px perf canvas
+                    // On Live Perf at 1242px: full 648px perf canvas
                     mf.TestSetGraphViewMode(false, true, 0);
                     bool perfHiddenOk = (!mf.TestManualFanControlVisible) &&
                                         (mf.TestModeCardPanel != null && mf.TestModeCardPanel.Height == 716) &&
                                         (mf.TestPerfCanvas != null && mf.TestPerfCanvas.Height == 648);
 
-                    // On APU Fan at 1216px: Manual Fan Control visible, modeCard contracts cleanly to 606px
+                    // On APU Fan at 1242px: Manual Fan Control visible, modeCard contracts cleanly to 606px
                     mf.TestSetGraphViewMode(false, false, 0);
                     int curCardH = mf.TestModeCardPanel != null ? mf.TestModeCardPanel.Height : 0;
                     bool fanShownOk = mf.TestManualFanControlVisible && (curCardH == 606);
 
-                    // Compact 1080p / 4K@200% responsive adaptation (976px): shrinks graphs to 408px with zero outer scroll
+                    // Compact 1080p / 4K@200% responsive adaptation (976px): shrinks graphs to 382px with zero outer scroll
                     mf.TestApplyWideLayoutSize(1100, 976);
                     mf.TestSetGraphViewMode(true, false, 1);
-                    bool compactAdaptOk = (mf.TestModeCardPanel != null && mf.TestModeCardPanel.Height == 476) &&
-                                          (mf.TestLiveCanvas != null && mf.TestLiveCanvas.Height == 408);
+                    bool compactAdaptOk = (mf.TestModeCardPanel != null && mf.TestModeCardPanel.Height == 450) &&
+                                          (mf.TestLiveCanvas != null && mf.TestLiveCanvas.Height == 382);
                     fanShownOk = fanShownOk && compactAdaptOk;
 
                     // 4. Verify CapFrameX Overlay 1440p / High-DPI Auto-Fit Scaling & Taskbar Clamping
