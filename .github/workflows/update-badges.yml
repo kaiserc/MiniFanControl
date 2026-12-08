@@ -1,0 +1,54 @@
+name: Update Live README Badges
+
+on:
+  watch:
+    types: [started]
+  release:
+    types: [published, edited]
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-live-badges
+  cancel-in-progress: true
+
+jobs:
+  update-badges:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (for generator script)
+        uses: actions/checkout@v4
+
+      - name: Generate live Stars & Downloads SVGs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/generate-live-badges.py /tmp/live-badges
+
+      - name: Publish to dedicated badges branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch origin badges
+            git checkout -B badges origin/badges
+          else
+            git checkout --orphan badges
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          cp /tmp/live-badges/stars.svg ./stars.svg
+          cp /tmp/live-badges/downloads.svg ./downloads.svg
+          git add stars.svg downloads.svg
+
+          if git diff --cached --quiet; then
+            echo "No badge changes to commit."
+          else
+            git commit -m "chore(badges): update live Stars & Downloads SVGs"
+            git push origin badges
+          fi
