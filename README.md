@@ -1,12 +1,13 @@
 # MiniFanControl — Native EC & Super I/O Fan Control for AMD Ryzen Mini PCs
 
-[![GitHub Stars](https://img.shields.io/github/stars/kaiserc/MiniFanControl?style=social)](https://github.com/kaiserc/MiniFanControl/stargazers)
-[![GitHub Downloads](https://img.shields.io/github/downloads/kaiserc/MiniFanControl/total?label=Downloads&color=blue)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Release: v1.6.0](https://img.shields.io/badge/Release-v1.6.0-blue.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![CI/CD](https://img.shields.io/badge/CI%2FCD-Windows%20x64%20(.NET%204.8%20%26%2010)-brightgreen.svg)](https://github.com/kaiserc/MiniFanControl/actions)
+[![GitHub Stars](https://img.shields.io/github/stars/kaiserc/MiniFanControl?style=flat&logo=github&label=Stars&color=eab308)](https://github.com/kaiserc/MiniFanControl/stargazers)
+[![GitHub Downloads](https://img.shields.io/github/downloads/kaiserc/MiniFanControl/total?style=flat&logo=github&label=Downloads&color=2563eb)](https://github.com/kaiserc/MiniFanControl/releases)
+[![Release: v1.6.0](https://img.shields.io/badge/Release-v1.6.0-blue)](https://github.com/kaiserc/MiniFanControl/releases)
+[![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
+[![Windows x64](https://img.shields.io/badge/Windows%20x64-.NET%204.8%20%7C%2010-0078D4)](https://github.com/kaiserc/MiniFanControl/releases)
 [![Tests: 157/157 Passing](https://img.shields.io/badge/tests-157%2F157%20passing-brightgreen)](Tests/README.md)
-[![Security: Fail-Closed](https://img.shields.io/badge/Security-Fail--Closed%20%7C%20PawnIO%20HVCI-purple.svg)](#-safety--security-architecture)
-[![Themes](https://img.shields.io/badge/Themes-Dark%20%7C%20Light%20%7C%20Radeon%20%7C%20Afterburner%20%7C%20Xmas-crimson.svg)](#key-features)
+[![Security: Fail-Closed](https://img.shields.io/badge/Security-Fail--Closed%20%7C%20PawnIO%20HVCI-purple)](#-safety--security-architecture)
+[![Themes](https://img.shields.io/badge/Themes-Dark%20%7C%20Light%20%7C%20Radeon%20%7C%20Afterburner%20%7C%20Xmas-crimson)](#key-features)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/kaiser76)
 
