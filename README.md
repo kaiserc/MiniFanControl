@@ -1,11 +1,11 @@
-# MiniFanControl — Native EC & Super I/O Fan Control for AMD Ryzen Mini PCs
+﻿# MiniFanControl â€” Native EC & Super I/O Fan Control for AMD Ryzen Mini PCs
 
 [![GitHub Stars](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/stars.svg)](https://github.com/kaiserc/MiniFanControl/stargazers)
 [![GitHub Downloads](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/downloads.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Release: v1.6.0](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
+[![Release: v1.6.1](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 157/157 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 162/162 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -16,11 +16,11 @@
 </p>
 
 <p align="center">
-  <img src="assets/ui-main-wide-perf.png" alt="MiniFanControl Wide 2-Column Dashboard on GMKtec NucBox K12 — Live Hardware Telemetry, Custom Fan Curve Editor, and DF Corner Performance Monitor" width="95%" />
+  <img src="assets/ui-main-wide-perf.png" alt="MiniFanControl Wide 2-Column Dashboard on GMKtec NucBox K12 â€” Live Hardware Telemetry, Custom Fan Curve Editor, and DF Corner Performance Monitor" width="95%" />
 </p>
 
 <details>
-<summary>📸 <b>More Screenshots (Live Trend, APU &amp; Sys Fan Curves, and OSD Studio on GMKtec NucBox K12)</b></summary>
+<summary>ðŸ“¸ <b>More Screenshots (Live Trend, APU &amp; Sys Fan Curves, and OSD Studio on GMKtec NucBox K12)</b></summary>
 
 | Wide 2-Column Live Telemetry Trend | Single-Column Live Trend |
 | :---: | :---: |
@@ -49,8 +49,8 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 3. **Run `MiniFanControl.exe`** (Run as Administrator for full fan control; launches in **Safe Read-Only Telemetry Mode** automatically if no driver is present).
 4. **Calibrate & Auto-Tune (2-Step Setup):**
    - Run **3-Pass Fan Calibration** to discover your blower's exact physical minimum spin-up PWM floor (e.g., `22%` / ~750 RPM instead of a generic `30%` / ~1400 RPM) so fans never stall.
-   - Click **`✨ Auto-Tune`** to synthesize a calibrated 5-point curve that automatically adapts to your `Silent` / `Balanced` / `Perf` BIOS TDP mode.
-5. **Optional Low-RAM Background Service Mode (`~1.8–5 MB` RAM / `~0.1%` CPU):** Enable **Tools & Drivers ▾ → Background Service Mode (Low RAM)** (or select it in the installer) to keep curves running silently without keeping the GUI open.
+   - Click **`âœ¨ Auto-Tune`** to synthesize a calibrated 5-point curve that automatically adapts to your `Silent` / `Balanced` / `Perf` BIOS TDP mode.
+5. **Optional Low-RAM Background Service Mode (`~1.8â€“5 MB` RAM / `~0.1%` CPU):** Enable **Tools & Drivers â–¾ â†’ Background Service Mode (Low RAM)** (or select it in the installer) to keep curves running silently without keeping the GUI open.
 
 ---
 
@@ -58,41 +58,41 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 
 | System Model / Platform | Processor | Controller | Fans | Control Mode & Verification Status |
 | :--- | :--- | :--- | :---: | :--- |
-| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` / ACPI `0x62/0x66` | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.07 & 2.07 / EC v2.02 |
-| **TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O (`0x0A30`) + EC | ✅ Dual | **Hands-On Verified Native (Dual PWM)** |
-| **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.09 |
-| **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested — Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
-| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
-| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
+| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` / ACPI `0x62/0x66` | âœ… Dual | **Hands-On Verified Native (Dual EC)** â€” BIOS 1.07 & 2.07 / EC v2.02 |
+| **TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O (`0x0A30`) + EC | âœ… Dual | **Hands-On Verified Native (Dual PWM)** |
+| **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | âœ… Dual | **Hands-On Verified Native (Dual EC)** â€” BIOS 1.09 |
+| **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested â€” Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
+| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | âœ… Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
+| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | âœ… Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
 | **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Opt-In / EC Diff Scanner** (Read-Only Default) |
-| **Unrecognized / Desktop PC** | Any unverified CPU / Motherboard | Unverified | — | **Safe Read-Only Telemetry Mode** |
+| **Unrecognized / Desktop PC** | Any unverified CPU / Motherboard | Unverified | â€” | **Safe Read-Only Telemetry Mode** |
 
-> Have another Ryzen Mini PC? Run `minifan-helper.exe submit-report` (or **Tools & Drivers ▾ → Submit Hardware Profile**) to generate a PII-redacted probe report and open a [Hardware Profile Request](https://github.com/kaiserc/MiniFanControl/issues/new/choose).
+> Have another Ryzen Mini PC? Run `minifan-helper.exe submit-report` (or **Tools & Drivers â–¾ â†’ Submit Hardware Profile**) to generate a PII-redacted probe report and open a [Hardware Profile Request](https://github.com/kaiserc/MiniFanControl/issues/new/choose).
 
 ---
 
 ## Key Features
 
-- **Independent Dual-Fan Curves, Acoustic Slew-Rate & Stall Protection:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs**, with APU fallback), 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), 3-pass stall-floor calibration with ≥88°C thermal abort, runtime fan-stall detection, and 4 protected reference curves (`🔒`).
-- **Low-RAM Windows Service, Headless AI Switching & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8–5 MB RAM (`~0.1%` CPU) with automatic GUI ↔ Service handoff and live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), minimized safety tray alerts, plus S0ix time-jump detection and `0xFF` Super I/O read-back self-healing after sleep/wake.
-- **Deep Native Silicon & Storage Telemetry:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, and live Adrenalin 26.x feature pills (`FreeSync`, `FSR`, `AFMF`, `Anti-Lag`, `RSR`, `RIS`).
-- **Hook-Free In-Game OSD & Digital Foundry Graphs:** Zero-injection RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency** tracking, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid color coding & badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, 4 scale tiers (`100%`–`185% 4K`), horizontal/vertical layouts, and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection for anti-cheat safety and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen.)*
+- **Independent Dual-Fan Curves, Acoustic Slew-Rate & Stall Protection:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs**, with APU fallback), 4Â°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency â‰¥90Â°C tripwire exempt), 3-pass stall-floor calibration with â‰¥88Â°C thermal abort, runtime fan-stall detection, and 4 protected reference curves (`ðŸ”’`).
+- **Low-RAM Windows Service, Headless AI Switching & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8â€“5 MB RAM (`~0.1%` CPU) with automatic GUI â†” Service handoff and live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), minimized safety tray alerts, plus S0ix time-jump detection and `0xFF` Super I/O read-back self-healing after sleep/wake.
+- **Deep Native Silicon & Storage Telemetry:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `Î”T` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, and live Adrenalin 26.x feature pills (`FreeSync`, `FSR`, `AFMF`, `Anti-Lag`, `RSR`, `RIS`).
+- **Hook-Free In-Game OSD & Digital Foundry Graphs:** Zero-injection RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency** tracking, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid color coding & badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, 4 scale tiers (`100%`â€“`185% 4K`), horizontal/vertical layouts, and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection for anti-cheat safety and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen.)*
 - **6 Built-In Themes:** System Auto, Dark, Light, AMD Radeon Crimson, MSI Afterburner, and **Xmas Edition** (Snow-White / Jet-Black / Crimson with snowflake watermarks).
 
 ### Why MiniFanControl? (vs. FanControl & NBFC)
 
 | Capability | **MiniFanControl** | **FanControl** | **NBFC / NBFC-Revived** |
 | :--- | :---: | :---: | :---: |
-| **Ryzen Mini PC Dual-Blower EC (`IT5570E`) & `IT8613E` Super I/O** | ✅ Native & Verified | ⚠️ Rarely supported on Mini PCs | ⚠️ Manual XML config |
-| **Windows 11 Memory Integrity (HVCI) Compatible (`PawnIO` EV-Signed)** | ✅ Priority-0 Default | ⚠️ Legacy `WinRing0` blocked unless PawnIO plugin | ⚠️ Legacy driver issues |
-| **3-Pass Physical Stall-Floor Calibration & Runtime Stall Detection** | ✅ Built-in (~22% quiet idle) | ⚠️ Manual spin-up test | ❌ No |
-| **True BIOS Curve / Mode Restoration + Out-of-Process Watchdog** | ✅ Monotonic watchdog + read-back | ❌ In-process only | ❌ No |
-| **HWiNFO64 / CapFrameX `Global\Access_*` Bus Mutex Coexistence** | ✅ Full 4-bus locking | ⚠️ Depends on plugin | ❌ No |
-| **DDR5 SPD5118 `ΔT`, Zen5/5c Core Grids & Hook-Free DF OSD** | ✅ Native built-in | ❌ External tools required | ❌ No |
+| **Ryzen Mini PC Dual-Blower EC (`IT5570E`) & `IT8613E` Super I/O** | âœ… Native & Verified | âš ï¸ Rarely supported on Mini PCs | âš ï¸ Manual XML config |
+| **Windows 11 Memory Integrity (HVCI) Compatible (`PawnIO` EV-Signed)** | âœ… Priority-0 Default | âš ï¸ Legacy `WinRing0` blocked unless PawnIO plugin | âš ï¸ Legacy driver issues |
+| **3-Pass Physical Stall-Floor Calibration & Runtime Stall Detection** | âœ… Built-in (~22% quiet idle) | âš ï¸ Manual spin-up test | âŒ No |
+| **True BIOS Curve / Mode Restoration + Out-of-Process Watchdog** | âœ… Monotonic watchdog + read-back | âŒ In-process only | âŒ No |
+| **HWiNFO64 / CapFrameX `Global\Access_*` Bus Mutex Coexistence** | âœ… Full 4-bus locking | âš ï¸ Depends on plugin | âŒ No |
+| **DDR5 SPD5118 `Î”T`, Zen5/5c Core Grids & Hook-Free DF OSD** | âœ… Native built-in | âŒ External tools required | âŒ No |
 
-<p align="center">
-  <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="85%" />
-</p>
+| Horizontal DF Corner In-Game OSD | Vertical Full Audit In-Game OSD (12C/24T Zen5/5c + Twin DF Graphs) |
+| :---: | :---: |
+| <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="100%" /> | <img src="assets/ingame-osd-vertical-full.jpg" alt="MiniFanControl In-Game Vertical Full Audit OSD Overlay with Zen5/Zen5c Core & Thread Grids, Dual-DIMM DDR5, Dual NVMe, and Digital Foundry Twin Graphs" width="100%" /> |
 
 ---
 
@@ -102,11 +102,11 @@ MiniFanControl is built **fail-closed** from the ground up:
 
 - **PawnIO-First (HVCI-Safe) & SHA256 Pinning:** Priority 0 uses EV-signed **PawnIO** with Authenticode-verified `PawnIOLib.dll` and **SHA256-pinned bytecode modules** (`LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`). Optional manual `inpoutx64.dll` drop-in is SHA256-pinned under a `FileShare.Read` anti-TOCTOU lock; legacy `WinRing0` (CVE-2020-14979) is **hard-gated off by default** (`AllowLegacyWinRing0=1` explicit opt-in required).
 - **Strict Port & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT) and restricts physical writes exclusively to verified EC MMIO registers.
-- **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification on crash/hang. A ≥90°C emergency tripwire forces 100% cooling even if the read-only latch is active.
+- **Out-of-Process Watchdog & â‰¥90Â°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification on crash/hang. A â‰¥90Â°C emergency tripwire forces 100% cooling even if the read-only latch is active.
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
-- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **157 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
+- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **162 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
-  gh attestation verify MiniFanControl-Setup-v1.6.0.exe --repo kaiserc/MiniFanControl
+  gh attestation verify MiniFanControl-Setup-v1.6.1.exe --repo kaiserc/MiniFanControl
   ```
 
 ---
@@ -157,7 +157,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 
 ---
 
-## ⭐ Star History
+## â­ Star History
 
 If MiniFanControl helps keep your Ryzen Mini PC cool and quiet, consider giving the repo a star!
 
@@ -165,7 +165,7 @@ If MiniFanControl helps keep your Ryzen Mini PC cool and quiet, consider giving 
 
 ---
 
-## ☕ Support & Safety Disclaimer
+## â˜• Support & Safety Disclaimer
 
 - **Support development on Ko-fi:** [ko-fi.com/kaiser76](https://ko-fi.com/kaiser76)
-- **Disclaimer:** Direct Embedded Controller and Super I/O register control is performed at your own risk. MiniFanControl enforces fail-closed profiles, stall-floor clamping, 4°C cooldown hysteresis, out-of-process watchdog supervision, read-back verification, and `Global\Access_EC` bus locking, but always verify adequate airflow when tuning custom curves.
+- **Disclaimer:** Direct Embedded Controller and Super I/O register control is performed at your own risk. MiniFanControl enforces fail-closed profiles, stall-floor clamping, 4Â°C cooldown hysteresis, out-of-process watchdog supervision, read-back verification, and `Global\Access_EC` bus locking, but always verify adequate airflow when tuning custom curves.

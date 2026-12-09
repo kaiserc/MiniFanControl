@@ -33,19 +33,31 @@ namespace MiniFanControl
 
         public static bool TryParseSemVer(string raw, out int major, out int minor, out int patch)
         {
+            string ignoredPre;
+            return TryParseSemVer(raw, out major, out minor, out patch, out ignoredPre);
+        }
+
+        public static bool TryParseSemVer(string raw, out int major, out int minor, out int patch, out string prerelease)
+        {
             major = 0;
             minor = 0;
             patch = 0;
+            prerelease = "";
             if (string.IsNullOrWhiteSpace(raw)) return false;
 
             string s = raw.Trim();
             if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase))
                 s = s.Substring(1).Trim();
 
-            int dashIdx = s.IndexOf('-');
-            if (dashIdx >= 0) s = s.Substring(0, dashIdx);
             int plusIdx = s.IndexOf('+');
             if (plusIdx >= 0) s = s.Substring(0, plusIdx);
+
+            int dashIdx = s.IndexOf('-');
+            if (dashIdx >= 0)
+            {
+                prerelease = s.Substring(dashIdx + 1).Trim();
+                s = s.Substring(0, dashIdx);
+            }
 
             string[] parts = s.Split('.');
             if (parts.Length < 2 || parts.Length > 4) return false;
@@ -59,16 +71,50 @@ namespace MiniFanControl
             return true;
         }
 
+        private static int ComparePrerelease(string curPre, string newPre)
+        {
+            bool curEmpty = string.IsNullOrEmpty(curPre);
+            bool newEmpty = string.IsNullOrEmpty(newPre);
+            if (curEmpty && newEmpty) return 0;
+            // SemVer 2.0.0 §11.3: a normal release has higher precedence than a prerelease (e.g. 1.7.0 > 1.7.0-rc.1)
+            if (curEmpty && !newEmpty) return -1;
+            if (!curEmpty && newEmpty) return 1;
+
+            string[] curIds = curPre.Split('.');
+            string[] newIds = newPre.Split('.');
+            int minLen = Math.Min(curIds.Length, newIds.Length);
+            for (int i = 0; i < minLen; i++)
+            {
+                string a = curIds[i];
+                string b = newIds[i];
+                if (string.Equals(a, b, StringComparison.Ordinal)) continue;
+
+                int aNum, bNum;
+                bool aIsNum = int.TryParse(a, NumberStyles.None, CultureInfo.InvariantCulture, out aNum);
+                bool bIsNum = int.TryParse(b, NumberStyles.None, CultureInfo.InvariantCulture, out bNum);
+
+                if (aIsNum && bIsNum)
+                    return bNum.CompareTo(aNum);
+                // SemVer 2.0.0 §11.4.3: numeric identifiers always have lower precedence than non-numeric
+                if (aIsNum && !bIsNum) return 1;
+                if (!aIsNum && bIsNum) return -1;
+                return string.CompareOrdinal(b, a);
+            }
+            return newIds.Length.CompareTo(curIds.Length);
+        }
+
         public static bool IsNewerVersion(string currentVersion, string candidateVersion)
         {
             int curMaj, curMin, curPat;
             int newMaj, newMin, newPat;
-            if (!TryParseSemVer(currentVersion, out curMaj, out curMin, out curPat)) return false;
-            if (!TryParseSemVer(candidateVersion, out newMaj, out newMin, out newPat)) return false;
+            string curPre, newPre;
+            if (!TryParseSemVer(currentVersion, out curMaj, out curMin, out curPat, out curPre)) return false;
+            if (!TryParseSemVer(candidateVersion, out newMaj, out newMin, out newPat, out newPre)) return false;
 
             if (newMaj != curMaj) return newMaj > curMaj;
             if (newMin != curMin) return newMin > curMin;
-            return newPat > curPat;
+            if (newPat != curPat) return newPat > curPat;
+            return ComparePrerelease(curPre, newPre) > 0;
         }
 
         public static string SanitizeReleaseUrl(string rawUrl)

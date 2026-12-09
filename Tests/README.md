@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (157/157 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (162/162 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 157 automated self-tests (standalone Windows build)
+# Run all 162 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -26,7 +26,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 157-Test Catalog
+## Full 162-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -171,7 +171,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#157`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#162`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -192,3 +192,8 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 155. **ACPI EC Port I/O 500 ms Poll Throttle & 3-Sample Median Tachometer Spike Filter**: Verifies `PortIo62`/`PortIo6C` reuses cached EC reads within 500 ms, invalidates immediately on writes, rejects single-sample bus-collision tach spikes (`1007 → 1667 → 1007`), tracks genuine ramps on the second elevated sample, and clears immediately on `0 RPM`.
 156. **Device-Independent Stutter Elimination (Async NVMe/Radeon Polling & Idempotent Button Styling)**: Verifies burst calls to `SystemStorageMemorySensor.Sample()` and `RadeonSettingsSensor.Sample()` return non-blockingly and confirms `Win11VisualStyle.StylePillButton()` triggers zero spurious property mutations on repeated identical calls.
 157. **Sys Fan Dedicated `max(RAM Stick 1/2, NVMe 1/2)` Thermal Tracking (Independent of CPU Load)**: Verifies `FanControllerService.ResolveSysThermalSource()` tracks the hottest measured reading across both DDR5 sticks and both NVMe drives independently of CPU load, ignores estimated DDR values, falls back to APU only if neither sensor is available, and applies distinct APU vs. Sys duties end-to-end.
+158. **Native Task Scheduler 2.0 COM Autostart & CLI Preload Guard**: Validates in-process `Schedule.Service` COM interop (`PT0S` unlimited execution time, `HighestAvailable` / `LeastPrivilege`, `LogonTrigger`), split-token admin / active desktop user guards, safe deletion of non-existent tasks, and no-driver preload gating for `autostart-install`/`-uninstall`/`-status`.
+159. **Fan Tuning 0-RPM & Idle Pre-Flight Load Advisory + Non-Blocking Dialog Geometry**: Verifies `EvaluateTuningLoadAdvisory` flags active 3D apps, elevated CPU/NVMe temps, wattage, and CPU/GPU/NPU load, confirms non-blocking cached status injection on `SetupAssistantDialog` and `FanCalibrationDialog`, and checks control bounds and 0-RPM safety banners.
+160. **WatchdogHost IPC Failsafe Event & Worker Read-Only Latch Coordination**: Verifies `FanControllerService` observes `ExternalWatchdogFailsafeCheck()`, latches read-only without colliding on EC/fans after an external watchdog BIOS Auto restore, and clears cleanly on `ClearStaleWriteErrors()`.
+161. **Strict K8 Allowlist, NVMe/DDR 30s TTL, ≥85°C Chassis Assist, Sustained Stall Hold & Stopwatch Slew**: Verifies hypothetical unverified K8 variants (`K8 Pro`, `K8 Plus`, `KTHIN K8S`) stay fail-closed in `unknown-safe`, confirms 30 s auxiliary sensor staleness fallback, verifies `≥ 85 °C` APU chassis assist (`APU - 15 °C`) on Fan 2, confirms sustained `100%` stall hold + `80%` paired-fan compensation across normal curve ticks until RPM recovers, and verifies `Stopwatch` elapsed slew timing.
+162. **External Profile Trust Boundary, Frozen Capabilities, MMIO Allowlist & SemVer Prerelease Precedence**: Verifies external `profiles/*.json` profiles cannot self-assert `isReadOnly: false` or `isVerified: true` (always frozen `CommunityExternal` + read-only), confirms `FreezeCapabilities()` blocks post-freeze capability mutation, verifies `NativeInpOut.RegisterAllowedEcMmioWindow` rejects arbitrary physical addresses outside the application-owned EC MMIO allowlist (`0xFE0B0400`, ≤ `0x100`), confirms read-only profiles never register MMIO windows in `EnsureOpen()`, and validates full SemVer 2.0.0 §11 prerelease precedence (`rc.2 > rc.1`, `beta.10 > beta.2`, `1.7.0 > 1.7.0-rc.1`).

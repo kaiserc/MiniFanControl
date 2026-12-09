@@ -95,6 +95,66 @@ namespace MiniFanControl
             return null;
         }
 
+        internal FanStatus LastStatus
+        {
+            get { return _lastStatus; }
+        }
+
+        public bool RunAutoTuneCurveInteractive(IWin32Window owner = null, bool fromSetupAssistant = false)
+        {
+            if (!_isUnitTest)
+            {
+                string loadSummary;
+                bool isHeavyLoad = FanCalibrationResult.EvaluateTuningLoadAdvisory(_lastStatus, out loadSummary);
+                bool isUncalibrated = string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate);
+                IWin32Window parentWin = owner ?? this;
+
+                if (isHeavyLoad)
+                {
+                    string extraCalTip = isUncalibrated
+                        ? "\n\nTip: Your fans are not calibrated yet (using default 30% minimum floor). Once your PC is idle, run Fan Calibration first — note that fans briefly drop to 0 RPM during calibration."
+                        : "";
+                    DialogResult dr = MessageBox.Show(
+                        parentWin,
+                        "Active workload or elevated temperature detected (" + loadSummary + ").\n\n" +
+                        "Auto-Tune synthesizes your curve around an idle thermal baseline — tuning while heavy apps or games are running can skew your idle fan speeds.\n" +
+                        "It is safer and preferred to run fan tuning when nothing heavy is running." +
+                        extraCalTip + "\n\n" +
+                        "Do you still want to generate an Auto-Tuned curve right now?",
+                        "MiniFanControl — Fan Tuning Best Run at Idle",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2);
+                    if (dr != DialogResult.Yes)
+                        return false;
+                }
+                else if (isUncalibrated && !fromSetupAssistant && !IsReadOnlyMonitoringMode)
+                {
+                    DialogResult dr = MessageBox.Show(
+                        parentWin,
+                        "Your fans have not been calibrated yet (Auto-Tune will use the generic 30% anti-stall floor).\n\n" +
+                        "Would you like to run Fan Calibration first to measure your exact quiet spin-up floor?\n" +
+                        "• Important: During calibration, fans will drop to 0 RPM for a short while — only calibrate when your PC is idle with no heavy load running.\n\n" +
+                        "Click Yes to open Fan Calibration, No to Auto-Tune now with the 30% floor, or Cancel.",
+                        "MiniFanControl — Fan Tuning & 0 RPM Calibration Notice",
+                        MessageBoxButtons.YesNoCancel,
+                        MessageBoxIcon.Information,
+                        MessageBoxDefaultButton.Button1);
+                    if (dr == DialogResult.Cancel)
+                        return false;
+                    if (dr == DialogResult.Yes)
+                    {
+                        RunGuiFanCalibration();
+                        if (string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
+                            return false;
+                    }
+                }
+            }
+
+            RunAutoTuneCurve();
+            return true;
+        }
+
         public void RunAutoTuneCurve()
         {
             string summary;
@@ -556,7 +616,7 @@ namespace MiniFanControl
             bool usesWinPower = !readOnlyMonitor && IsUsingWindowsPowerMode();
             bool shouldShow = !readOnlyMonitor && (_demoMode || _hw == null || !_hw.IsSuperIoControlled || usesWinPower);
             int titleLabelW = 678;
-            int subLabelW = shouldShow ? 632 : 678;
+            int subLabelW = shouldShow ? 620 : 678;
             if (_hwBadgeLabel != null && _hwBadgeLabel.Width != titleLabelW)
                 _hwBadgeLabel.Size = new Size(titleLabelW, _hwBadgeLabel.Height);
             if (_hwSubLabel != null && _hwSubLabel.Width != subLabelW)

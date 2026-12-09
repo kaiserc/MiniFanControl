@@ -22,6 +22,7 @@ minifan-helper.exe
 *.old.exe
 *.old*.exe
 *.pdb
+*.rsp
 
 # Optional legacy driver drop-ins (not tracked; PawnIO is Priority 0)
 inpoutx64.dll

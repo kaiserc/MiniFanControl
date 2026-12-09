@@ -255,34 +255,47 @@ namespace MiniFanControl
 
         }
 
-        private static void EcDrainObf(ushort dataPort, ushort cmdPort)
+        private const byte EC_FLAG_BURST = 0x10;
 
+        /// <summary>
+        /// Cooperatively waits up to 8ms for any active ACPI.sys transaction (IBF/OBF/BURST) on 0x62/0x66
+        /// to complete before issuing a command, so usermode port I/O does not immediately steal an
+        /// in-flight OBF byte from ACPI.sys. Note: Bit 3 (0x08 CMD/A2) is a historical address-latch bit
+        /// that remains 1 at idle after single-byte EC commands (e.g. 0x84 QR_EC) and must NOT block I/O.
+        /// </summary>
+        private static bool EcWaitQuiescentBeforeCommand(ushort dataPort, ushort cmdPort, int maxWaitMs = 8)
         {
-
             try
-
             {
-
                 byte status = ReadPortByte(cmdPort);
+                if (status == 0xFF) return false;
+                const byte activeMask = (byte)(EC_FLAG_OBF | EC_FLAG_IBF | EC_FLAG_BURST);
+                if ((status & activeMask) == 0) return true;
 
-                if (status != 0xFF && (status & EC_FLAG_OBF) != 0)
-
+                Stopwatch sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < maxWaitMs)
                 {
-
-                    ReadPortByte(dataPort);
-
+                    Thread.SpinWait(80);
+                    status = ReadPortByte(cmdPort);
+                    if (status == 0xFF) return false;
+                    if ((status & activeMask) == 0) return true;
                 }
 
+                // Only drain OBF if IBF is clear and the byte remained unclaimed past the cooperative wait
+                if ((status & EC_FLAG_IBF) == 0 && (status & EC_FLAG_OBF) != 0)
+                {
+                    ReadPortByte(dataPort);
+                }
+                return true;
             }
-
-            catch { }
-
+            catch
+            {
+                return false;
+            }
         }
 
         public static bool TryPortIoRead(ushort dataPort, ushort cmdPort, byte reg, out byte val)
-
         {
-
             val = 0xFF;
 
             if (dataPort == 0x62 && cmdPort == 0x66 &&
@@ -292,28 +305,43 @@ namespace MiniFanControl
                 return PawnIoDriver.TryReadAcpiEcByte(reg, out val);
             }
 
-            EcDrainObf(dataPort, cmdPort);
+            if (!EcWaitQuiescentBeforeCommand(dataPort, cmdPort)) return false;
 
-            if (!EcWaitIbfClear(cmdPort)) return false;
+            Thread curThread = Thread.CurrentThread;
+            ThreadPriority prevPrio = ThreadPriority.Normal;
+            bool boosted = false;
+            try
+            {
+                try
+                {
+                    prevPrio = curThread.Priority;
+                    if (prevPrio < ThreadPriority.Highest)
+                    {
+                        curThread.Priority = ThreadPriority.Highest;
+                        boosted = true;
+                    }
+                }
+                catch { }
 
-            WritePortByte(cmdPort, EC_CMD_READ);
-
-            if (!EcWaitIbfClear(cmdPort)) return false;
-
-            WritePortByte(dataPort, reg);
-
-            if (!EcWaitIbfClear(cmdPort) || !EcWaitObfSet(cmdPort)) return false;
-
-            val = ReadPortByte(dataPort);
-
-            return true;
-
+                if (!EcWaitIbfClear(cmdPort)) return false;
+                WritePortByte(cmdPort, EC_CMD_READ);
+                if (!EcWaitIbfClear(cmdPort)) return false;
+                WritePortByte(dataPort, reg);
+                if (!EcWaitIbfClear(cmdPort) || !EcWaitObfSet(cmdPort)) return false;
+                val = ReadPortByte(dataPort);
+                return true;
+            }
+            finally
+            {
+                if (boosted)
+                {
+                    try { curThread.Priority = prevPrio; } catch { }
+                }
+            }
         }
 
         public static bool TryPortIoWrite(ushort dataPort, ushort cmdPort, byte reg, byte val)
-
         {
-
             if (dataPort == 0x62 && cmdPort == 0x66 &&
                 NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO &&
                 PawnIoDriver.HasAcpiEcModule)
@@ -321,22 +349,39 @@ namespace MiniFanControl
                 return PawnIoDriver.TryWriteAcpiEcByte(reg, val);
             }
 
-            EcDrainObf(dataPort, cmdPort);
+            if (!EcWaitQuiescentBeforeCommand(dataPort, cmdPort)) return false;
 
-            if (!EcWaitIbfClear(cmdPort)) return false;
+            Thread curThread = Thread.CurrentThread;
+            ThreadPriority prevPrio = ThreadPriority.Normal;
+            bool boosted = false;
+            try
+            {
+                try
+                {
+                    prevPrio = curThread.Priority;
+                    if (prevPrio < ThreadPriority.Highest)
+                    {
+                        curThread.Priority = ThreadPriority.Highest;
+                        boosted = true;
+                    }
+                }
+                catch { }
 
-            WritePortByte(cmdPort, EC_CMD_WRITE);
-
-            if (!EcWaitIbfClear(cmdPort)) return false;
-
-            WritePortByte(dataPort, reg);
-
-            if (!EcWaitIbfClear(cmdPort)) return false;
-
-            WritePortByte(dataPort, val);
-
-            return EcWaitIbfClear(cmdPort);
-
+                if (!EcWaitIbfClear(cmdPort)) return false;
+                WritePortByte(cmdPort, EC_CMD_WRITE);
+                if (!EcWaitIbfClear(cmdPort)) return false;
+                WritePortByte(dataPort, reg);
+                if (!EcWaitIbfClear(cmdPort)) return false;
+                WritePortByte(dataPort, val);
+                return EcWaitIbfClear(cmdPort);
+            }
+            finally
+            {
+                if (boosted)
+                {
+                    try { curThread.Priority = prevPrio; } catch { }
+                }
+            }
         }
 
 
@@ -496,20 +541,20 @@ namespace MiniFanControl
         }
 
 
+        public const int MAX_VALID_TACH_RPM = 9400;
+
         public static int DecodeTachometerRpm(byte hi, byte lo)
-
         {
-
             // Reject bus-float and single-byte ACPI EC read-timeout sentinels (0xFFFF, 0xFFxx, and 0x00FF = 255 RPM glitch)
             if (hi == 0xFF || (hi == 0x00 && lo == 0xFF)) return 0;
 
             int rpm = (hi << 8) | lo;
 
-            // Reject motor-stop sentinel (8000 / 0x1F40), bus float (65535 / 0xFFFF), and counter rollover spikes (>= 7500 RPM)
-            if (rpm <= 0 || rpm >= 7500) return 0;
+            // Reject exact IT5570E motor-stop sentinel (8000 / 0x1F40), bus float (65535 / 0xFFFF),
+            // and rollover spikes (>= 9400 RPM, e.g. 9489), while permitting compact high-RPM blowers (7500..9399 RPM).
+            if (rpm <= 0 || rpm == 8000 || rpm >= MAX_VALID_TACH_RPM) return 0;
 
             return rpm;
-
         }
 
         public static byte EncodeModeCommand(int code)

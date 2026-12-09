@@ -33,6 +33,58 @@ namespace MiniFanControl
     {
         public static readonly int[] CalibrationSteps = new int[] { 12, 15, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100 };
         public const int CALIBRATION_THERMAL_ABORT_C = 88;
+        public const int IDLE_ADVISORY_MAX_CPU_C = 68;
+        public const int IDLE_ADVISORY_MAX_POWER_W = 25;
+        public const int IDLE_ADVISORY_MAX_CPU_LOAD_PCT = 35;
+        public const int IDLE_ADVISORY_MAX_GPU_LOAD_PCT = 40;
+        public const int IDLE_ADVISORY_MAX_NPU_LOAD_PCT = 30;
+        public const int IDLE_ADVISORY_MAX_NVME_C = 68;
+
+        public const string ZERO_RPM_TUNING_ADVISORY =
+            "Fans will drop to 0 RPM for a short while during calibration to measure their exact motor spin-up floor. " +
+            "Close games, benchmarks, and heavy tasks first — fan tuning is safest and most accurate when your PC is idle.";
+
+        /// <summary>
+        /// Evaluates current hardware telemetry to determine whether an active/heavy workload or elevated
+        /// temperature is present before running fan calibration or Auto-Tune.
+        /// </summary>
+        public static bool EvaluateTuningLoadAdvisory(FanStatus st, out string summary)
+        {
+            List<string> reasons = new List<string>(4);
+
+            if (st.RtssFps > 0 && !string.IsNullOrEmpty(st.RtssProcessName))
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "Active 3D app ({0})", st.RtssProcessName));
+            if (st.CpuTemp >= IDLE_ADVISORY_MAX_CPU_C)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "CPU {0}°C", st.CpuTemp));
+            if (st.ApuPowerWatts >= IDLE_ADVISORY_MAX_POWER_W)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "Power {0}W", st.ApuPowerWatts));
+            if (st.CpuLoadPct >= IDLE_ADVISORY_MAX_CPU_LOAD_PCT)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "CPU Load {0}%", st.CpuLoadPct));
+            if (st.GfxActivityPct >= IDLE_ADVISORY_MAX_GPU_LOAD_PCT)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "GPU Load {0}%", st.GfxActivityPct));
+            if (st.NpuActivityPct >= IDLE_ADVISORY_MAX_NPU_LOAD_PCT)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "NPU Load {0}%", st.NpuActivityPct));
+            if (st.NvmeTemp >= IDLE_ADVISORY_MAX_NVME_C)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "NVMe {0}°C", st.NvmeTemp));
+
+            if (reasons.Count > 0)
+            {
+                summary = string.Join(", ", reasons.ToArray());
+                return true;
+            }
+
+            if (st.CpuTemp > 0)
+            {
+                summary = st.ApuPowerWatts > 0
+                    ? string.Format(CultureInfo.InvariantCulture, "CPU {0}°C • {1}W", st.CpuTemp, st.ApuPowerWatts)
+                    : string.Format(CultureInfo.InvariantCulture, "CPU {0}°C", st.CpuTemp);
+            }
+            else
+            {
+                summary = "System idle";
+            }
+            return false;
+        }
 
         public bool HasDualFans = true;
         public bool WasCanceled = false;
@@ -119,6 +171,8 @@ namespace MiniFanControl
 
             int stopPct = (!demoMode && hw != null) ? hw.GetManualStopPct() : 1;
             bool isSuperIo = (!demoMode && hw != null && hw.IsSuperIoControlled);
+            bool isAcpiPortIo = (!demoMode && hw != null && !isSuperIo &&
+                (hw.AccessMethod == HardwareBackend.EcAccessMethod.PortIo62 || hw.AccessMethod == HardwareBackend.EcAccessMethod.PortIo6C));
             bool polarityAutoFlipped = false;
 
             if (!demoMode && stepDelayMs > 0 && stepDelayMs < 5000)
@@ -127,7 +181,11 @@ namespace MiniFanControl
             }
             int totalUnits = numPasses * (CalibrationSteps.Length + 2);
             int completedUnits = 0;
-            int tickMs = stepDelayMs >= 400 ? 250 : Math.Max(10, stepDelayMs / 3);
+            // Pace ACPI EC Port I/O (0x62/0x66) at 500ms (2 Hz) instead of 250ms (4 Hz) during real hardware sweeps
+            // to minimize contention with Windows ACPI.sys thermal/power queries.
+            int tickMs = (isAcpiPortIo && stepDelayMs >= 1000)
+                ? 500
+                : (stepDelayMs >= 400 ? 250 : Math.Max(10, stepDelayMs / 3));
 
             try
             {
@@ -183,7 +241,12 @@ namespace MiniFanControl
                     // Reset tachometer debounce state so 0 RPM coast-down detection has zero filter lag on any EC/Super I/O.
                     HardwareBackend.ResetTachometerFilterState();
                     if (demoMode) { demo.SetFan(1, 1); demo.SetFan(2, 1); }
-                    else { hw.SetFan(1, stopPct); hw.SetFan(2, stopPct); }
+                    else
+                    {
+                        hw.SetFan(1, stopPct);
+                        if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                        hw.SetFan(2, stopPct);
+                    }
 
                     int maxSpinDownMs = stepDelayMs > 0
                         ? (demoMode && stepDelayMs < 500 ? stepDelayMs * 2 : Math.Max(stepDelayMs * 7, 35000))
@@ -204,10 +267,12 @@ namespace MiniFanControl
                         Thread.Sleep(tickMs);
                         elapsedSpinDown += tickMs;
 
-                        // Re-assert manual stop every 2s so EC slew/watchdog never reverts during long coast-down
-                        if (!demoMode && elapsedSpinDown - lastKeepAliveMs >= 2000)
+                        // Re-assert manual stop periodically (5s on ACPI EC Port I/O, 2s on MMIO/Super I/O) only while rotors are still spinning
+                        int keepAliveIntervalMs = isAcpiPortIo ? 5000 : 2000;
+                        if (!demoMode && elapsedSpinDown - lastKeepAliveMs >= keepAliveIntervalMs && (lastSt.Fan1Rpm > 0 || lastSt.Fan2Rpm > 0))
                         {
                             hw.SetFan(1, stopPct);
+                            if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
                             hw.SetFan(2, stopPct);
                             lastKeepAliveMs = elapsedSpinDown;
                         }
@@ -289,7 +354,12 @@ namespace MiniFanControl
 
                         int pct = CalibrationSteps[sIdx];
                         if (demoMode) { demo.SetFan(1, pct); demo.SetFan(2, pct); }
-                        else { hw.SetFan(1, pct); hw.SetFan(2, pct); }
+                        else
+                        {
+                            hw.SetFan(1, pct);
+                            if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                            hw.SetFan(2, pct);
+                        }
 
                         int elapsedStep = 0;
                         List<int> f1Samples = new List<int>();
@@ -304,9 +374,9 @@ namespace MiniFanControl
                         else
                         {
                             int targetStepMs = stepDelayMs;
-                            // Allow longer settle on 100% (up to +6s) and intermediate steps (+3s) to accommodate
+                            // Allow longer settle on 100% (up to +8s) and intermediate steps (+3s) to accommodate
                             // both fast Super I/O blowers and slow-slewing laptop/mini-PC EC firmware.
-                            int maxExtraSettleMs = (!demoMode && stepDelayMs >= 1000) ? (pct >= 100 ? 6000 : 3000) : 0;
+                            int maxExtraSettleMs = (!demoMode && stepDelayMs >= 1000) ? (pct >= 100 ? 8000 : 3000) : 0;
                             Queue<int> f1SlewWindow = new Queue<int>();
                             Queue<int> f2SlewWindow = new Queue<int>();
                             f1SlewWindow.Enqueue(lastSt.Fan1Rpm);
@@ -349,8 +419,9 @@ namespace MiniFanControl
                                     }
                                 }
 
-                                // Collect readings during the final 35% of the step window after rotor stabilizes
-                                if (elapsedStep >= (targetStepMs * 65) / 100 || elapsedStep >= targetStepMs)
+                                // Collect readings during the final stabilization window (50% on 2 Hz ACPI EC Port I/O so trimmed mean gets >=5 samples, 35% otherwise)
+                                int sampleStartPct = isAcpiPortIo ? 50 : 65;
+                                if (elapsedStep >= (targetStepMs * sampleStartPct) / 100 || elapsedStep >= targetStepMs)
                                 {
                                     f1Samples.Add(lastSt.Fan1Rpm);
                                     f2Samples.Add(lastSt.Fan2Rpm);
@@ -442,7 +513,10 @@ namespace MiniFanControl
                     if (demoMode) demo.SetAuto();
                     else hw.SetAuto();
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    WatchdogSupervisor.LogWatchdogEvent("Calibration SetAuto cleanup failed: " + ex.Message);
+                }
             }
 
             res.HasDualFans = (maxSys >= 250);
@@ -503,13 +577,13 @@ namespace MiniFanControl
         public static int ComputeRobustStepRpm(List<int> samples, int fallbackRpm = 0)
         {
             if (samples == null || samples.Count == 0)
-                return (fallbackRpm > 0 && fallbackRpm < 7500) ? fallbackRpm : 0;
+                return (fallbackRpm > 0 && fallbackRpm != 8000 && fallbackRpm < HardwareBackend.MAX_VALID_TACH_RPM) ? fallbackRpm : 0;
 
             List<int> valid = new List<int>(samples.Count);
             for (int i = 0; i < samples.Count; i++)
             {
                 int v = samples[i];
-                if (v >= 0 && v < 7500)
+                if (v >= 0 && v != 8000 && v < HardwareBackend.MAX_VALID_TACH_RPM)
                     valid.Add(v);
             }
             if (valid.Count == 0)

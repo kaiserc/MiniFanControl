@@ -797,7 +797,7 @@ namespace MiniFanControl
 
                 EcDiffReport diff = EcDifferentialScanner.Analyze(idle, load, DeviceProfile.KnownProfiles[0]);
 
-                // 1. Generate Custom DeviceProfile
+                // 1. Generate Custom DeviceProfile (must be fail-closed Read-Only & UserCreated until reviewed)
                 DeviceProfile custom = DeviceProfile.CreateFromDiffReport(diff, dummySys);
                 bool genOk = custom != null
                     && custom.RegCpuTemp == 0x70
@@ -808,10 +808,11 @@ namespace MiniFanControl
                     && custom.RegFan2Hi == 0x37
                     && custom.RegFan2Lo == 0x38
                     && custom.HasDualFans
-                    && !custom.IsReadOnly
-                    && custom.IsVerified;
+                    && custom.IsReadOnly
+                    && !custom.IsVerified
+                    && custom.TrustLevel == ProfileTrustLevel.UserCreated;
 
-                // 2. JSON Serialization & Deserialization round-trip
+                // 2. JSON Serialization & Deserialization round-trip (external JSON stays fail-closed Read-Only)
                 string json = custom.ToJson();
                 bool jsonHasProps = !string.IsNullOrEmpty(json)
                     && json.Contains("Minisforum UM890 Pro")
@@ -825,16 +826,18 @@ namespace MiniFanControl
                     && parsedProf.RegFan1Ctrl == custom.RegFan1Ctrl
                     && parsedProf.RegFan2Ctrl == custom.RegFan2Ctrl
                     && parsedProf.HasDualFans == custom.HasDualFans
-                    && !parsedProf.IsReadOnly;
+                    && parsedProf.IsReadOnly
+                    && !parsedProf.IsVerified
+                    && parsedProf.TrustLevel == ProfileTrustLevel.CommunityExternal;
 
                 // 3. Save & Load from disk
                 DeviceProfile.SaveCustomProfile(custom, tempCustomPath);
                 DeviceProfile loaded = DeviceProfile.LoadCustomProfile(tempCustomPath);
-                bool loadOk = loaded != null && loaded.DisplayName == custom.DisplayName;
+                bool loadOk = loaded != null && loaded.DisplayName == custom.DisplayName && loaded.IsReadOnly;
 
-                // 4. Overriding unknown-safe
+                // 4. Overriding unknown-safe (matched custom profile stays fail-closed Read-Only)
                 DeviceProfile match = SystemHardwareInfo.MatchProfile("Minisforum UM890 Pro", "F7BSC", "AMD Ryzen 9 8945HS");
-                bool matchOk = match != null && match.DisplayName == custom.DisplayName && !match.IsReadOnly;
+                bool matchOk = match != null && match.DisplayName == custom.DisplayName && match.IsReadOnly;
 
                 // 5. Lookup via FindProfile
                 DeviceProfile findCust = DeviceProfile.FindProfile("custom");
@@ -856,7 +859,7 @@ namespace MiniFanControl
             }
 
             Check(customProfOk,
-                "Dynamic Custom DeviceProfile Generation, JSON Serialization & Unlocked Fan Control Lifecycle",
+                "Dynamic Custom DeviceProfile Generation, JSON Serialization & Fail-Closed Read-Only Lifecycle",
                 customProfDetails);
 
             // ------------------------------------------------------------------

@@ -346,6 +346,10 @@ During calibration, if the secondary fan tachometer register remains at 0 RPM ac
 
 MiniFanControl includes a built-in, floating on-screen display inspired by CapFrameX, allowing you to monitor temperatures, watts, and RPMs in real time over games, 3D benchmarks, and media players.
 
+| Horizontal DF Corner In-Game OSD | Vertical Full Audit In-Game OSD (12C/24T Zen5/5c + Twin DF Graphs) |
+| :---: | :---: |
+| <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="100%" /> | <img src="assets/ingame-osd-vertical-full.jpg" alt="MiniFanControl In-Game Vertical Full Audit OSD Overlay with Zen5/Zen5c Core & Thread Grids, Dual-DIMM DDR5, Dual NVMe, and Digital Foundry Twin Graphs" width="100%" /> |
+
 ### OSD Studio Tab Overview
 Click the **`OSD Studio`** tab in the main window to open the full configuration studio:
 
@@ -592,7 +596,7 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 ### General & Hardware Settings
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `HardwareProfile` | String | `auto` | Active device profile (`auto`, `gmktec-k12`, `gmktec-k8-k11`, `ryzen-hx370-ec`, `adreamer-ariesbox10`, `unknown-safe`) |
+| `HardwareProfile` | String | `auto` | Active device profile (`auto`, `gmktec-k12`, `recoreqich-k8` [KTHIN K8], `ryzen-hx370-ec`, `gmktec-k8-k11`, `adreamer-ariesbox10`, `generic-it5570e`, `unknown-safe`) |
 | `HasDualFans` | Integer | `1` | `1` = Dual fans present (APU + Sys Fan), `0` = Single fan detected |
 | `RefreshIntervalMs`| Integer | `1000` | Telemetry polling rate in milliseconds (`100`–`10000`) |
 | `RestoreAutoOnExit`| Integer | `1` | `1` = Restore native BIOS EC control (`0x00`) on exit/crash, `0` = Retain last manual setting |
@@ -602,7 +606,7 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `AutoPauseForAntiCheat` | Integer | `0` | Opt-in EAC / BattlEye / Vanguard auto-pause & ordered BIOS-Auto handoff |
 | `EnableSlewRateLimiting` | Integer | `0` | Opt-in smooth acoustic slew-rate limiting (emergency ≥90°C tripwire always exempt) |
 | `SlewRateUpPctPerSec` / `SlewRateDownPctPerSec` | Integer | `15` / `8` | Max PWM ramp-up (`3..50`) and ramp-down (`2..50`) rate in %/sec when slew-rate limiting is enabled |
-| `SysIncludeDdrTemp` | Integer | `0` | Opt-in Sys Fan coupling with real measured DDR5 SPD5118 temperatures (`max(APU, NVMe, DDR5)`) |
+| `SysIncludeDdrTemp` | Integer | `1` | Enabled by default (`1`): couples Sys Fan to real measured DDR5 SPD5118 & NVMe temps (`max(RAM 1/2, NVMe 1/2)`, with 30 s freshness TTL and ≥85°C APU chassis assist) |
 | `EnableSafetyTrayNotifications` | Integer | `1` | Rate-limited system tray safety alerts for tripwire, failsafe latch, sensor loss, fan stall & calibration when minimized |
 | `ConfigSchemaVersion` | Integer | `2` | Written automatically by `Save()`; custom curves persist as strict versioned `CustomProfileJson=` entries with automatic `.bak` corruption recovery |
 | `AllowLegacyWinRing0` | Integer | `0` | Explicit security opt-in (`1`) to permit legacy WinRing0 fallback (blocked by default due to CVE-2020-14979) |

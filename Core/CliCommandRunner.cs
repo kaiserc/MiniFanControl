@@ -67,6 +67,7 @@ namespace MiniFanControl
                 c == "validate-profiles" || c == "--validate-profiles" ||
                 c == "service-install" || c == "service-uninstall" || c == "service-status" ||
                 c == "service-start" || c == "service-stop" ||
+                c == "autostart-install" || c == "autostart-uninstall" || c == "autostart-status" ||
                 c == "gen-icon" || c == "--gen-icon" ||
                 c == "soak" || c == "--soak" ||
                 c == "latency" || c == "--latency")
@@ -119,6 +120,10 @@ namespace MiniFanControl
             {
                 return RunServiceCommand(cmd, args, demoMode);
             }
+            if (cmd == "autostart-install" || cmd == "autostart-uninstall" || cmd == "autostart-status")
+            {
+                return RunAutostartCommand(cmd, args);
+            }
             if (cmd == "submit-report" || cmd == "--submit-report") return RunSubmitReport(demoMode);
             if (cmd == "driver-status") return RunDriverStatus();
             if (cmd == "driver-stop") return RunDriverStop();
@@ -156,6 +161,7 @@ namespace MiniFanControl
             Console.WriteLine("  submit-report [--demo]                Generate sanitized hardware profile JSON & GitHub Issue URL");
             Console.WriteLine("  daemon [--interval ms] [--demo]       Run zero-UI headless background fan control daemon");
             Console.WriteLine("  service / service-install / -uninstall Run or manage MiniFanControl as a native Windows Service");
+            Console.WriteLine("  autostart-install / -uninstall        Manage UAC-free logon autostart via native Task Scheduler COM");
             Console.WriteLine("  driver-status / driver-stop           Inspect PawnIO/HVCI/driver integrity or stop legacy drivers");
             Console.WriteLine("  diff-scan / ec-scan [--demo]          Run EC differential sensor scanner (Tier 2 discovery)");
             Console.WriteLine("  it5570-scan [--diff] [--delay s] [--demo] Read-only ITE IT5570E 0x4E/0x4F I2EC PWM/tach/SRAM scan");
@@ -331,6 +337,78 @@ namespace MiniFanControl
             return 0;
         }
 
+        private static int RunAutostartCommand(string cmd, string[] args)
+        {
+            string guiExePath = null;
+            string targetUser = null;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--exe" && i + 1 < args.Length)
+                        guiExePath = args[i + 1];
+                    else if (args[i] == "--user" && i + 1 < args.Length)
+                        targetUser = args[i + 1];
+                }
+            }
+            if (string.IsNullOrEmpty(guiExePath))
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                string candidate = Path.Combine(baseDir, "MiniFanControl.exe");
+                if (File.Exists(candidate))
+                {
+                    guiExePath = candidate;
+                }
+                else
+                {
+                    guiExePath = Process.GetCurrentProcess().MainModule != null
+                        ? Process.GetCurrentProcess().MainModule.FileName
+                        : candidate;
+                }
+            }
+
+            if (cmd == "autostart-install")
+            {
+                bool isElevatedTask;
+                string err;
+                bool ok = AutostartTaskManager.TryRegisterLogonTask(MainForm.SCHTASK_NAME, guiExePath, "--minimized", targetUser, out isElevatedTask, out err);
+                string mode = isElevatedTask ? "scheduled_task_elevated" : "scheduled_task_standard";
+                if (ok)
+                {
+                    AutostartTaskManager.CleanupLegacyStartupFiles(null, null);
+                }
+                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"ok\":{0},\"task\":\"{1}\",\"mode\":\"{2}\",\"exe\":\"{3}\",\"message\":\"{4}\"}}",
+                    ok ? "true" : "false",
+                    EscapeJson(MainForm.SCHTASK_NAME),
+                    EscapeJson(mode),
+                    EscapeJson(guiExePath ?? ""),
+                    EscapeJson(ok ? "Autostart configured." : (err ?? "Failed"))));
+                return ok ? 0 : 1;
+            }
+
+            if (cmd == "autostart-uninstall")
+            {
+                string err;
+                bool ok = AutostartTaskManager.DisableAllAutostart(MainForm.SCHTASK_NAME, null, null, out err);
+                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"ok\":{0},\"task\":\"{1}\",\"message\":\"{2}\"}}",
+                    ok ? "true" : "false",
+                    EscapeJson(MainForm.SCHTASK_NAME),
+                    EscapeJson(ok ? "Autostart removed." : (err ?? "Failed"))));
+                return ok ? 0 : 1;
+            }
+
+            bool hasTask = AutostartTaskManager.IsTaskRegistered(MainForm.SCHTASK_NAME);
+            bool any = AutostartTaskManager.IsAnyAutostartEnabled(MainForm.SCHTASK_NAME, null, null);
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "{{\"task\":\"{0}\",\"scheduled_task\":{1},\"enabled\":{2}}}",
+                EscapeJson(MainForm.SCHTASK_NAME),
+                hasTask ? "true" : "false",
+                any ? "true" : "false"));
+            return 0;
+        }
+
         private static int RunSubmitReport(bool demoMode)
         {
             SystemHardwareInfo subSys = SystemHardwareInfo.Detect();
@@ -404,6 +482,7 @@ namespace MiniFanControl
 
         private static int RunSoak(string[] args)
         {
+#if INCLUDE_SELF_TESTS
             int seconds = 10;
             if (args != null)
             {
@@ -433,6 +512,10 @@ namespace MiniFanControl
             }
             Console.Error.WriteLine("[FAIL] " + (res.FailureReason ?? "Soak test failed."));
             return 1;
+#else
+            Console.Error.WriteLine("Resource soak gate is built into minifan-helper.exe (run: minifan-helper.exe soak).");
+            return 1;
+#endif
         }
 
         private static int RunValidateLang()
@@ -444,7 +527,13 @@ namespace MiniFanControl
                 return 0;
             }
             List<string> errors;
-            bool ok = Loc.ValidateLanguageFiles(langDir, out errors);
+            List<string> coverageLines;
+            bool ok = Loc.ValidateLanguageFiles(langDir, out errors, out coverageLines);
+            if (coverageLines != null)
+            {
+                for (int i = 0; i < coverageLines.Count; i++)
+                    Console.WriteLine("  " + coverageLines[i]);
+            }
             if (ok)
             {
                 Console.WriteLine("[PASS] All community language files in 'lang/' are strictly valid!");
@@ -680,6 +769,21 @@ namespace MiniFanControl
             if (passes < 1 || passes > 5) passes = 3;
 
             Console.WriteLine(string.Format("Running MiniFanControl {0}-pass real-time fan calibration...", passes));
+            Console.WriteLine("[SAFETY NOTICE] Fans will drop to 0 RPM briefly during each pass to measure spin-up threshold.");
+            Console.WriteLine("                Run calibration when your PC is idle (no games/benchmarks running; 88C thermal abort active).");
+            if (!demoMode && hw != null)
+            {
+                try
+                {
+                    FanStatus preSt = hw.GetStatus();
+                    string preSummary;
+                    if (FanCalibrationResult.EvaluateTuningLoadAdvisory(preSt, out preSummary))
+                    {
+                        Console.WriteLine("[WARNING] Active load or elevated temperature detected (" + preSummary + ") — letting the PC idle first is strongly recommended.");
+                    }
+                }
+                catch { }
+            }
             FanCalibrationResult cal = FanCalibrationResult.RunCalibration(
                 hw, demo, demoMode,
                 demoMode ? 60 : 5000,

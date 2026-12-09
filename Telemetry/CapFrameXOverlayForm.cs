@@ -36,11 +36,28 @@ namespace MiniFanControl
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int GWL_EXSTYLE       = -20;
+        private const int WS_EX_TOPMOST     = 0x00000008;
         private const int WS_EX_LAYERED     = 0x00080000;
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const int WS_EX_TOOLWINDOW  = 0x00000080;
+        private const int WS_EX_NOACTIVATE  = 0x08000000;
+        private const int WM_MOUSEACTIVATE  = 0x0021;
+        private const int WM_NCDESTROY      = 0x0082;
+        private const int MA_NOACTIVATE     = 3;
         private const uint LWA_ALPHA        = 0x02;
         private const uint SWP_NOSIZE       = 0x0001;
         private const uint SWP_NOMOVE       = 0x0002;
@@ -467,6 +484,12 @@ namespace MiniFanControl
                 if (_fontTrace != null) { _fontTrace.Dispose(); _fontTrace = null; }
                 if (_fontDfHdr != null) { _fontDfHdr.Dispose(); _fontDfHdr = null; }
                 if (_fontDfAxis != null) { _fontDfAxis.Dispose(); _fontDfAxis = null; }
+                if (ContextMenuStrip != null)
+                {
+                    ContextMenuStrip cms = ContextMenuStrip;
+                    ContextMenuStrip = null;
+                    cms.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -494,7 +517,7 @@ namespace MiniFanControl
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
                 if (ClickThrough)
                     cp.ExStyle |= WS_EX_TRANSPARENT;
                 return cp;
@@ -504,6 +527,18 @@ namespace MiniFanControl
         protected override bool ShowWithoutActivation
         {
             get { return true; }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_MOUSEACTIVATE)
+            {
+                // Never steal foreground activation from a running game when clicking,
+                // dragging, or right-clicking the overlay.
+                m.Result = (IntPtr)MA_NOACTIVATE;
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -571,9 +606,9 @@ namespace MiniFanControl
             {
                 int ex = GetWindowLong(Handle, GWL_EXSTYLE);
                 if (clickThrough)
-                    ex |= (WS_EX_LAYERED | WS_EX_TRANSPARENT);
+                    ex |= (WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
                 else
-                    ex = (ex | WS_EX_LAYERED) & ~WS_EX_TRANSPARENT;
+                    ex = (ex | WS_EX_LAYERED | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT;
                 SetWindowLong(Handle, GWL_EXSTYLE, ex);
                 ApplyLayeredAttributes();
                 if (Visible)
@@ -615,8 +650,8 @@ namespace MiniFanControl
                 {
                     bool hasCoreTemps = HasAnyCoreTemp();
                     int gridMinW = (ShowClocks && ShowPeaks)
-                        ? (hasCoreTemps ? 430 : 395)
-                        : ((ShowClocks || ShowPeaks) ? 360 : 340);
+                        ? (hasCoreTemps ? 450 : 422)
+                        : ((ShowClocks || ShowPeaks) ? 375 : 340);
                     baseW = Math.Max(baseW, gridMinW);
                 }
                 if (showCombined || hasFpsGraph)
@@ -669,12 +704,12 @@ namespace MiniFanControl
                 // When overlay is fully populated and exceeds monitor working area, proportionally compress to fit above taskbar
                 if (ClampToScreen && totalH > maxAllowedH && maxAllowedH > 200)
                 {
-                    // Stage A: First compress graph heights if graphs are active
+                    // Stage A: First compress graph heights if graphs are active (keep Trend readable >= 52px)
                     int excess = totalH - maxAllowedH;
                     if (graphH > 0)
                     {
-                        int minGraphH = (int)Math.Max(35, Math.Round(40 * sc));
-                        float compressRatio = Math.Max(0.40f, (float)(graphH - excess) / Math.Max(1, graphH));
+                        int minGraphH = (int)Math.Max(52, Math.Round(56 * sc));
+                        float compressRatio = Math.Max(0.45f, (float)(graphH - excess) / Math.Max(1, graphH));
                         baseGraphH = Math.Max(minGraphH, (int)Math.Round(baseGraphH * compressRatio));
                         dfFtH = (DfGraphStyle && !DfCornerInset) ? GetDfFrametimeHeight(sc, baseGraphH) : baseGraphH;
                         dfFpsH = DfGraphStyle ? (DfCornerInset ? GetDfFramerateHeight(sc, baseGraphH) + (int)Math.Round(22 * sc) : GetDfFramerateHeight(sc, baseGraphH)) : 0;
@@ -690,13 +725,14 @@ namespace MiniFanControl
                         totalH = topH + rowsH + graphH;
                     }
 
-                    // Stage B: If still exceeding (e.g. 185% 4K tier on a 1440p/1080p display), apply proportional scale
+                    // Stage B: If still exceeding (e.g. Full Audit with 12C+24T grids at 1080p), apply proportional scale
+                    // while preserving a readable minimum Trend graph height (>= 48px)
                     if (totalH > maxAllowedH)
                     {
                         float fitFactor = Math.Max(0.55f, (float)maxAllowedH / Math.Max(1, totalH));
                         sc = Math.Max(0.65f, sc * fitFactor);
-                        baseGraphH = (int)Math.Max(32, Math.Round(baseGraphH * fitFactor));
-                        rowH = (int)Math.Max(16, Math.Round(rowH * fitFactor));
+                        baseGraphH = (int)Math.Max(48, Math.Round(baseGraphH * fitFactor));
+                        rowH = (int)Math.Max(15, Math.Round(rowH * fitFactor));
                         topH = (int)Math.Round(24 * sc);
                         subGridH = graphsOnly ? 0 : GetCpuSubGridHeight(true, sc, rowH);
                         rowsH = (cols > 0 ? cols * rowH + (int)Math.Round(4 * sc) : (int)Math.Round(2 * sc)) + subGridH;

@@ -975,9 +975,9 @@ namespace MiniFanControl
                         }
 
                         float innerLeft = cellX + (isHybrid ? (5f * sc) : (3f * sc));
-                        float innerRight = cellX + colW - (3f * sc);
+                        float innerRight = cellX + colW - (5f * sc);
                         float lblW = g.MeasureString(lbl, cellLblFont).Width;
-                        float peakW = (!string.IsNullOrEmpty(peak) && ShowPeaks) ? (g.MeasureString(peak, _fontPeak).Width + 2f * sc) : 0f;
+                        float peakW = (!string.IsNullOrEmpty(peak) && ShowPeaks) ? (g.MeasureString(peak, _fontPeak).Width + 3f * sc) : 0f;
 
                         // Sparkline underlay or inline bar
                         if (spark != null && spark.Count >= 2)
@@ -1002,7 +1002,7 @@ namespace MiniFanControl
                         float textY = cellY + Math.Max(0f, (gridRowH - cellLblFont.GetHeight(g)) * 0.5f);
                         g.DrawString(lbl, cellLblFont, cellLblBrush, innerLeft, textY);
 
-                        float peakX = innerRight - peakW + (1f * sc);
+                        float peakX = innerRight - peakW;
                         if (peakW > 0f && !string.IsNullOrEmpty(peak))
                         {
                             float pkY = cellY + Math.Max(0f, (gridRowH - _fontPeak.GetHeight(g)) * 0.5f);

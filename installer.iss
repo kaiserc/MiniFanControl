@@ -2,7 +2,7 @@
 ; Native EC Fan Control & Thermal Monitor for AMD Ryzen Mini PCs
 
 #define MyAppName "MiniFanControl"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.6.1"
 #define MyAppPublisher "Christian Kaiser"
 #define MyAppExeName "MiniFanControl.exe"
 #define MyAppHelperExe "minifan-helper.exe"
@@ -35,7 +35,6 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
-PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 UninstallDisplayIcon={app}\{#MyAppExeName}
@@ -78,11 +77,11 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /RL HIGHEST /SC ONLOGON /TN ""MiniFanControl_Autostart"" /TR """"{app}\{#MyAppExeName}"""" --minimized"""; Flags: runhidden; Tasks: startupicon
+Filename: "{app}\{#MyAppHelperExe}"; Parameters: "autostart-install"; Flags: runhidden; Tasks: startupicon
 Filename: "{app}\{#MyAppHelperExe}"; Parameters: "service-install"; Flags: runhidden; Tasks: servicemode
 Filename: "{app}\{#MyAppHelperExe}"; Parameters: "service-start"; Flags: runhidden; Tasks: servicemode
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallRun]
-Filename: "{app}\{#MyAppHelperExe}"; Parameters: "service-uninstall"; Flags: runhidden
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""MiniFanControl_Autostart"""; Flags: runhidden
+Filename: "{app}\{#MyAppHelperExe}"; Parameters: "service-uninstall"; Flags: runhidden; RunOnceId: "RemoveService"
+Filename: "{app}\{#MyAppHelperExe}"; Parameters: "autostart-uninstall"; Flags: runhidden; RunOnceId: "RemoveAutostart"

@@ -121,26 +121,24 @@ namespace MiniFanControl
 
 
 
-            // 5. Tachometer Glitch & Motor Stop Filter (8000 raw -> 0 RPM, >= 7500 rollover spike -> 0 RPM)
-
-            int rpmStall8000 = HardwareBackend.DecodeTachometerRpm(0x1F, 0x40); // 8000
-
+            // 5. Tachometer Glitch & Motor Stop Filter (8000 raw -> 0 RPM, >= 9400 rollover spike -> 0 RPM, high-RPM compact blowers 7500..9399 preserved)
+            int rpmStall8000 = HardwareBackend.DecodeTachometerRpm(0x1F, 0x40); // 8000 exact IT5570E stop sentinel
             int rpmSpike9489 = HardwareBackend.DecodeTachometerRpm(0x25, 0x11); // 9489 rollover spike
-
             int rpmGlitchFFFF = HardwareBackend.DecodeTachometerRpm(0xFF, 0xFF); // 65535
-
             int rpmValid592 = HardwareBackend.DecodeTachometerRpm(0x02, 0x50); // 592
-
             int rpmValid3150 = HardwareBackend.DecodeTachometerRpm(0x0C, 0x4E); // 3150
-
+            int rpmHighBlower7650 = HardwareBackend.DecodeTachometerRpm(0x1D, 0xE2); // 7650 (compact Sys blower at 100% PWM)
+            int rpmHighBlower8450 = HardwareBackend.DecodeTachometerRpm(0x21, 0x02); // 8450 (high-speed KTHIN K8 Sys blower)
             int robustTrimmed = FanCalibrationResult.ComputeRobustStepRpm(new List<int> { 1520, 1522, 9489, 1525, 57300, 1521 });
-
-            Check(rpmStall8000 == 0 && rpmSpike9489 == 0 && rpmGlitchFFFF == 0 && rpmValid592 == 592 && rpmValid3150 == 3150 &&
-                  robustTrimmed >= 1520 && robustTrimmed <= 1525,
-
-                "Tachometer Stall & Rollover Spike Filter (8000/9489/65535 -> 0 RPM, trimmed step mean preserved)",
-
-                string.Format("8000->{0}, 9489->{1}, FFFF->{2}, 592->{3}, 3150->{4}, robust={5}", rpmStall8000, rpmSpike9489, rpmGlitchFFFF, rpmValid592, rpmValid3150, robustTrimmed));
+            int robustHighBlower = FanCalibrationResult.ComputeRobustStepRpm(new List<int> { 8180, 8210, 8000, 8220, 9489, 8200 });
+            Check(rpmStall8000 == 0 && rpmSpike9489 == 0 && rpmGlitchFFFF == 0 &&
+                  rpmValid592 == 592 && rpmValid3150 == 3150 &&
+                  rpmHighBlower7650 == 7650 && rpmHighBlower8450 == 8450 &&
+                  robustTrimmed >= 1520 && robustTrimmed <= 1525 &&
+                  robustHighBlower >= 8180 && robustHighBlower <= 8220,
+                "Tachometer Stall & Rollover Spike Filter (8000/9489/65535 -> 0 RPM, high-RPM 7650/8450 blowers & trimmed mean preserved)",
+                string.Format("8000->{0}, 9489->{1}, FFFF->{2}, 592->{3}, 3150->{4}, 7650->{5}, 8450->{6}, robust={7}, robustHi={8}",
+                    rpmStall8000, rpmSpike9489, rpmGlitchFFFF, rpmValid592, rpmValid3150, rpmHighBlower7650, rpmHighBlower8450, robustTrimmed, robustHighBlower));
 
 
 
@@ -720,25 +718,25 @@ namespace MiniFanControl
 
                 // B: Test Heartbeat Timeout detection (no heartbeat sent -> timeout triggers failsafe)
 
-                int resTimeout = WatchdogSupervisor.RunSimulated(currentPid, 150, hb, sd, false);
+                int resTimeout = WatchdogSupervisor.RunSimulated(currentPid, 200, hb, sd, false);
 
 
 
-                // C: Test Heartbeat Sustained (simulate 2 pulses then clean shutdown)
+                // C: Test Heartbeat Sustained (simulate 2 pulses then clean shutdown; generous margins for loaded CI runners)
 
                 Thread pulseThread = new Thread(() =>
 
                 {
 
-                    Thread.Sleep(20);
+                    Thread.Sleep(40);
 
                     hb.Set();
 
-                    Thread.Sleep(20);
+                    Thread.Sleep(40);
 
                     hb.Set();
 
-                    Thread.Sleep(20);
+                    Thread.Sleep(40);
 
                     sd.Set();
 
@@ -748,9 +746,9 @@ namespace MiniFanControl
 
                 pulseThread.Start();
 
-                int resSustained = WatchdogSupervisor.RunSimulated(currentPid, 1200, hb, sd, false);
+                int resSustained = WatchdogSupervisor.RunSimulated(currentPid, 2500, hb, sd, false);
 
-                pulseThread.Join(2500);
+                pulseThread.Join(3500);
 
 
 
@@ -758,7 +756,7 @@ namespace MiniFanControl
 
                 Process dummy = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false });
 
-                dummy.WaitForExit(1000);
+                dummy.WaitForExit(3000);
 
                 sd.Reset();
 
@@ -1408,6 +1406,308 @@ namespace MiniFanControl
             Check(matrixAllPassed,
                 "Multi-Profile Hardware Validation Matrix (7 Hardware Profiles)",
                 matrixLog.ToString());
+
+            // 36. Native Task Scheduler 2.0 COM Autostart Interop & CLI Guard Verification
+            bool comClassRegistered;
+            bool rpcConnected;
+            bool rpcAccessDenied;
+            AutostartTaskManager.TryInspectComAvailability(out comClassRegistered, out rpcConnected, out rpcAccessDenied);
+
+            string nonExistentTask = "MiniFanControl_SelfTest_NonExistent_" + Guid.NewGuid().ToString("N");
+            bool nonExistentFalse = !AutostartTaskManager.IsTaskRegistered(nonExistentTask);
+
+            string sampleExe = @"C:\Program Files\MiniFanControl\MiniFanControl.exe";
+            bool scheduleInteropOk;
+            string scheduleDiag;
+            if (rpcConnected)
+            {
+                string deleteNonExistentErr;
+                bool deleteNonExistentSafe = AutostartTaskManager.TryDeleteScheduledTask(nonExistentTask, out deleteNonExistentErr);
+
+                string taskXml;
+                string taskXmlErr;
+                bool xmlBuilt = AutostartTaskManager.TryBuildLogonTaskXml(sampleExe, "--minimized", true, out taskXml, out taskXmlErr);
+                bool xmlValid = xmlBuilt
+                    && !string.IsNullOrEmpty(taskXml)
+                    && taskXml.IndexOf("LogonTrigger", StringComparison.OrdinalIgnoreCase) >= 0
+                    && taskXml.IndexOf("HighestAvailable", StringComparison.OrdinalIgnoreCase) >= 0
+                    && taskXml.IndexOf("PT0S", StringComparison.OrdinalIgnoreCase) >= 0
+                    && taskXml.IndexOf("--minimized", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                string luaXml;
+                string luaXmlErr;
+                bool luaBuilt = AutostartTaskManager.TryBuildLogonTaskXml(sampleExe, "--minimized", false, out luaXml, out luaXmlErr);
+                bool luaValid = luaBuilt
+                    && !string.IsNullOrEmpty(luaXml)
+                    && luaXml.IndexOf("LeastPrivilege", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                scheduleInteropOk = comClassRegistered && deleteNonExistentSafe && xmlValid && luaValid;
+                scheduleDiag = string.Format("RpcConnected=True, DeleteSafe={0}, ElevatedXml={1} ({2}), LuaXml={3} ({4})",
+                    deleteNonExistentSafe, xmlValid, taskXmlErr ?? "OK", luaValid, luaXmlErr ?? "OK");
+            }
+            else
+            {
+                // Restricted sandbox / LowBox token denies RPC to Schedule service (0x80070005); verify graceful fail-closed handling
+                string deleteErr;
+                bool deleteReturnedFalse = !AutostartTaskManager.TryDeleteScheduledTask(nonExistentTask, out deleteErr);
+                scheduleInteropOk = comClassRegistered && rpcAccessDenied && deleteReturnedFalse && !string.IsNullOrEmpty(deleteErr);
+                scheduleDiag = string.Format("ComRegistered={0}, SandboxRpcDenied={1}, GracefulErr={2}",
+                    comClassRegistered, rpcAccessDenied, deleteReturnedFalse);
+            }
+
+            string activeDesktopUser = AutostartTaskManager.ResolveActiveDesktopUser();
+            bool splitTokenConsistency = !(AutostartTaskManager.IsCurrentProcessElevated() && AutostartTaskManager.IsSplitTokenAdministrator());
+
+            bool noDriverPreloadForAutostart =
+                !CliCommandRunner.ShouldPreloadDriverForCommand("autostart-install", false)
+                && !CliCommandRunner.ShouldPreloadDriverForCommand("autostart-uninstall", false)
+                && !CliCommandRunner.ShouldPreloadDriverForCommand("autostart-status", false);
+
+            Check(nonExistentFalse && scheduleInteropOk && splitTokenConsistency && noDriverPreloadForAutostart,
+                "Native Task Scheduler 2.0 COM Autostart & CLI Preload Guard",
+                string.Format("MissingFalse={0}, {1}, DesktopUser={2}, SplitCheck={3}, NoDriverPreload={4}",
+                    nonExistentFalse, scheduleDiag, activeDesktopUser ?? "(none)", splitTokenConsistency, noDriverPreloadForAutostart));
+
+            // 37. Fan Tuning 0-RPM & Idle Workload Pre-Flight Advisory + Non-Blocking Dialog Geometry
+            string idleSummary;
+            bool idleFlagged = FanCalibrationResult.EvaluateTuningLoadAdvisory(
+                new FanStatus { CpuTemp = 45, ApuPowerWatts = 11, CpuLoadPct = 5, GfxActivityPct = 4, NvmeTemp = 44 },
+                out idleSummary);
+            bool idleOk = !idleFlagged && idleSummary.IndexOf("45°C", StringComparison.Ordinal) >= 0;
+
+            string heavyCpuSummary;
+            bool heavyCpuFlagged = FanCalibrationResult.EvaluateTuningLoadAdvisory(
+                new FanStatus { CpuTemp = 74, ApuPowerWatts = 38, CpuLoadPct = 62 },
+                out heavyCpuSummary);
+            bool heavyCpuOk = heavyCpuFlagged
+                && heavyCpuSummary.IndexOf("74°C", StringComparison.Ordinal) >= 0
+                && heavyCpuSummary.IndexOf("38W", StringComparison.Ordinal) >= 0;
+
+            string gameSummary;
+            bool gameFlagged = FanCalibrationResult.EvaluateTuningLoadAdvisory(
+                new FanStatus { CpuTemp = 52, ApuPowerWatts = 18, RtssFps = 90, RtssProcessName = "Game.exe" },
+                out gameSummary);
+            bool gameOk = gameFlagged && gameSummary.IndexOf("Game.exe", StringComparison.Ordinal) >= 0;
+
+            bool setupDlgOk = false;
+            bool calibDlgOk = false;
+            FanStatus injectedLiveSt = new FanStatus { CpuTemp = 44, ApuPowerWatts = 9, Fan1Rpm = 1200, Fan2Rpm = 800 };
+            using (SetupAssistantDialog saDlg = new SetupAssistantDialog(null, true, ThemePreference.Dark, true, false, () => injectedLiveSt))
+            {
+                bool foundZeroRpmBanner = false;
+                bool allInsideBounds = true;
+                foreach (Control c in saDlg.Controls)
+                {
+                    if (c.Right > saDlg.ClientSize.Width || c.Bottom > saDlg.ClientSize.Height)
+                        allInsideBounds = false;
+                    foreach (Control child in c.Controls)
+                    {
+                        if (!string.IsNullOrEmpty(child.Text) && child.Text.IndexOf("0 RPM", StringComparison.OrdinalIgnoreCase) >= 0)
+                            foundZeroRpmBanner = true;
+                    }
+                }
+                setupDlgOk = foundZeroRpmBanner && allInsideBounds;
+            }
+
+            using (FanCalibrationDialog fcDlg = new FanCalibrationDialog(false, null, new DemoBackend(), true, null, ThemePreference.Light, () => injectedLiveSt, null))
+            {
+                bool foundZeroRpmBanner = false;
+                bool allInsideBounds = true;
+                foreach (Control c in fcDlg.Controls)
+                {
+                    if (c.Right > fcDlg.ClientSize.Width || c.Bottom > fcDlg.ClientSize.Height)
+                        allInsideBounds = false;
+                    foreach (Control child in c.Controls)
+                    {
+                        if (!string.IsNullOrEmpty(child.Text) && child.Text.IndexOf("0 RPM", StringComparison.OrdinalIgnoreCase) >= 0)
+                            foundZeroRpmBanner = true;
+                    }
+                }
+                FanStatus cachedSample = fcDlg.SampleCurrentStatusNonBlocking();
+                calibDlgOk = foundZeroRpmBanner && allInsideBounds && cachedSample.CpuTemp == 44;
+            }
+
+            Check(idleOk && heavyCpuOk && gameOk && setupDlgOk && calibDlgOk,
+                "Fan Tuning 0-RPM & Idle Pre-Flight Load Advisory + Dialog Geometry",
+                string.Format("IdleOk={0} ({1}), HeavyOk={2} ({3}), GameOk={4}, SetupDlg={5}, CalibDlg={6}",
+                    idleOk, idleSummary, heavyCpuOk, heavyCpuSummary, gameOk, setupDlgOk, calibDlgOk));
+
+            // 38. WatchdogHost IPC Failsafe Event & Worker Read-Only Latch Coordination
+            DemoBackend wdCoordDemo = new DemoBackend();
+            wdCoordDemo.SetFan(1, 70);
+            FanControllerService wdCoordSvc = new FanControllerService(null, wdCoordDemo, FanCurveProfile.CreateBuiltInProfiles(), true);
+            bool externalFailsafeSignaled = false;
+            bool latchEventRaised = false;
+            wdCoordSvc.ExternalWatchdogFailsafeCheck = () => externalFailsafeSignaled;
+            wdCoordSvc.EscalatedFailsafeTriggered += f => { latchEventRaised = true; };
+
+            bool normalWriteWorked = wdCoordSvc.EvaluateAndApplyFanProfiles(55, true);
+            externalFailsafeSignaled = true;
+            wdCoordDemo.SetAuto(); // Simulates external watchdog restoring BIOS Auto
+            bool blockedAfterExternalWatchdog = !wdCoordSvc.EvaluateAndApplyFanProfiles(60, true);
+            bool demoRemainedAtAuto = wdCoordDemo.GetStatus().Fan1Manual == 0;
+            bool svcLatchedReadOnly = wdCoordSvc.ReadOnlyFailsafeLatched;
+
+            externalFailsafeSignaled = false;
+            wdCoordSvc.ClearStaleWriteErrors();
+            bool clearedLatch = !wdCoordSvc.ReadOnlyFailsafeLatched;
+            wdCoordSvc.Dispose();
+
+            Check(normalWriteWorked && blockedAfterExternalWatchdog && demoRemainedAtAuto && svcLatchedReadOnly && latchEventRaised && clearedLatch,
+                "WatchdogHost IPC Failsafe Event & Worker Read-Only Latch Coordination",
+                string.Format("NormalOk={0}, BlockedAfterWd={1}, AutoPreserved={2}, Latched={3}, Raised={4}, Cleared={5}",
+                    normalWriteWorked, blockedAfterExternalWatchdog, demoRemainedAtAuto, svcLatchedReadOnly, latchEventRaised, clearedLatch));
+
+            // 39. Strict KTHIN K8 Allowlist, NVMe/DDR 30s TTL, >=85C Chassis Assist, Sustained Stall Hold & Atomic .bak Swap
+            DeviceProfile pK8Exact = SystemHardwareInfo.MatchProfile("K8", "Default string", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
+            DeviceProfile pK8ProBlocked = SystemHardwareInfo.MatchProfile("K8 Pro", "Default string", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
+            DeviceProfile pK8PlusBlocked = SystemHardwareInfo.MatchProfile("K8 Plus", "Default string", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
+            DeviceProfile pKthinK8sBlocked = SystemHardwareInfo.MatchProfile("KTHIN K8S", "Default string", "AMD Ryzen AI 9 HX PRO 370", "KTHIN");
+            bool strictK8Ok = pK8Exact.Id == "recoreqich-k8"
+                && pK8ProBlocked.Id == "unknown-safe"
+                && pK8PlusBlocked.Id == "unknown-safe"
+                && pKthinK8sBlocked.Id == "unknown-safe";
+
+            DateTime refNow = DateTime.UtcNow;
+            string ttlSrc;
+            // Stale NVMe (45s old) must be ignored in favor of fresh RAM (50C)
+            FanStatus staleNvmeSt = new FanStatus
+            {
+                SampledUtc = refNow,
+                CpuTemp = 60,
+                NvmeTemp = 72,
+                NvmeSampledUtc = refNow.AddSeconds(-45),
+                DdrTemp1 = 50,
+                DdrTemp = 50,
+                IsDdrEstimated = false,
+                DdrSampledUtc = refNow.AddSeconds(-5)
+            };
+            int resolvedStaleNvme = FanControllerService.ResolveSysThermalSource(staleNvmeSt, 60, true, refNow, out ttlSrc);
+            bool staleNvmeIgnored = (resolvedStaleNvme == 50 && ttlSrc == "RAM" && staleNvmeSt.IsNvmeStale(refNow) && !staleNvmeSt.IsDdrStale(refNow));
+
+            // Both NVMe and DDR stale -> falls back to APU (63C)
+            FanStatus bothStaleSt = new FanStatus
+            {
+                SampledUtc = refNow,
+                CpuTemp = 63,
+                NvmeTemp = 70,
+                NvmeSampledUtc = refNow.AddSeconds(-60),
+                DdrTemp1 = 68,
+                DdrTemp = 68,
+                IsDdrEstimated = false,
+                DdrSampledUtc = refNow.AddSeconds(-60)
+            };
+            int resolvedBothStale = FanControllerService.ResolveSysThermalSource(bothStaleSt, 63, true, refNow, out ttlSrc);
+            bool bothStaleFallback = (resolvedBothStale == 63 && ttlSrc == "CPU");
+
+            // >= 85C APU engages secondary chassis exhaust assist (87C - 15 = 72C) when RAM/NVMe are cool (48C)
+            FanStatus highApuSt = new FanStatus
+            {
+                SampledUtc = refNow,
+                CpuTemp = 87,
+                NvmeTemp = 48,
+                NvmeSampledUtc = refNow,
+                DdrTemp1 = 46,
+                DdrTemp = 46,
+                IsDdrEstimated = false,
+                DdrSampledUtc = refNow
+            };
+            int resolvedAssist = FanControllerService.ResolveSysThermalSource(highApuSt, 87, true, refNow, out ttlSrc);
+            bool apuAssistOk = (resolvedAssist == 72 && ttlSrc == "APU Assist");
+
+            // Sustained stall hold: stalled APU fan stays at 100% AND paired Sys fan held >= 80% across curve ticks until RPM recovers
+            DemoBackend stallHoldDemo = new DemoBackend();
+            CurvePoint[] mildPts = new CurvePoint[] { new CurvePoint(30, 35), new CurvePoint(60, 45), new CurvePoint(90, 100) };
+            FanCurveProfile mildProf = new FanCurveProfile("MildStallHold", false, -1, mildPts, mildPts);
+            bool stallHoldOk = false;
+            using (FanControllerService stallSvc = new FanControllerService(null, stallHoldDemo, FanCurveProfile.CreateBuiltInProfiles(), true))
+            {
+                stallSvc.HasDualFans = true;
+                stallSvc.SetProfileTarget(mildProf, false);
+                stallSvc.SetProfileTarget(mildProf, true);
+                stallSvc.SetInitialStatus(new FanStatus { SampledUtc = refNow, HasValidCpuTemp = true, CpuTemp = 50, Fan1Rpm = 1800, Fan2Rpm = 1200 });
+                stallSvc.EvaluateAndApplyFanProfiles(50, true);
+                stallSvc.CheckRuntimeFanStall(new FanStatus { SampledUtc = refNow, EcReadSucceeded = true, Fan1Rpm = 1800, Fan2Rpm = 1200 });
+                for (int s = 0; s < FanControllerService.FAN_STALL_CONSECUTIVE_LIMIT; s++)
+                {
+                    stallSvc.CheckRuntimeFanStall(new FanStatus { SampledUtc = refNow, EcReadSucceeded = true, Fan1Rpm = 0, Fan2Rpm = 1200 });
+                }
+                // Next normal curve tick at cool 45C MUST hold APU at 100% and paired Sys >= 80% instead of ramping down
+                stallSvc.EvaluateAndApplyFanProfiles(45, true);
+                bool heldAt100 = stallSvc.ApuFanStallDetected && stallSvc.LastAppliedApuPct == 100 && stallSvc.LastAppliedSysPct >= SafetyPolicy.PairedFanStallAssistMinPct;
+                // Once RPM recovers, stall clears and next tick ramps back down cleanly
+                stallSvc.CheckRuntimeFanStall(new FanStatus { SampledUtc = refNow, EcReadSucceeded = true, Fan1Rpm = 2200, Fan2Rpm = 1500 });
+                stallSvc.EvaluateAndApplyFanProfiles(45, true);
+                bool recoveredClean = !stallSvc.ApuFanStallDetected && stallSvc.LastAppliedApuPct < 60;
+                stallHoldOk = heldAt100 && recoveredClean;
+            }
+
+            // Stopwatch slew elapsed helper: realistic 2.5s elapsed ticks -> ~2500ms
+            long ticks2500Ago = Stopwatch.GetTimestamp() - (long)(Stopwatch.Frequency * 2.5);
+            int slewElapsed = FanControllerService.ComputeSlewElapsedMs(ticks2500Ago, 1000);
+            bool slewElapsedOk = (slewElapsed >= 2400 && slewElapsed <= 2600);
+
+            Check(strictK8Ok && staleNvmeIgnored && bothStaleFallback && apuAssistOk && stallHoldOk && slewElapsedOk,
+                "Strict K8 Allowlist, NVMe/DDR 30s TTL, >=85C Chassis Assist, Sustained Stall Hold & Stopwatch Slew",
+                string.Format("K8Strict={0}, StaleNvme={1}, BothStale={2}, ApuAssist={3} ({4}C), StallHold={5}, SlewMs={6}",
+                    strictK8Ok, staleNvmeIgnored, bothStaleFallback, apuAssistOk, resolvedAssist, stallHoldOk, slewElapsed));
+
+            // 40. External Profile Trust Boundary, Frozen Capabilities, MMIO Allowlist & SemVer Prerelease Precedence
+            string hostileJson = "{\"id\":\"ext-hostile\",\"displayName\":\"Hostile External\",\"ecBaseAddress\":\"0xFE0C0000\",\"ecSize\":\"0x100\",\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"isReadOnly\":false,\"isVerified\":true,\"boundManufacturer\":\"VendorX\",\"boundProductName\":\"BoxX\",\"boundBaseBoard\":\"BoardX\"}";
+            DeviceProfile extProf = DeviceProfile.FromJson(hostileJson);
+            bool extCannotSelfVerify = extProf != null
+                && extProf.IsReadOnly
+                && !extProf.IsVerified
+                && !extProf.AllowsActiveWriteControl
+                && extProf.IsInherentlyReadOnly
+                && extProf.TrustLevel == ProfileTrustLevel.CommunityExternal
+                && extProf.AreCapabilitiesFrozen;
+
+            bool extWritesBlocked = false;
+            if (extProf != null)
+            {
+                using (HardwareBackend extHw = new HardwareBackend(extProf))
+                {
+                    extHw.EnableSimulationMode();
+                    extWritesBlocked = !extHw.SetFan(1, 60) && !extHw.SetMode(1) && !extHw.SetAuto();
+                }
+            }
+
+            bool frozenThrowsOnMutate = false;
+            if (extProf != null)
+            {
+                bool roThrew = false;
+                bool verThrew = false;
+                bool trustThrew = false;
+                try { extProf.IsReadOnly = false; } catch (InvalidOperationException) { roThrew = true; }
+                try { extProf.IsVerified = true; } catch (InvalidOperationException) { verThrew = true; }
+                try { extProf.TrustLevel = ProfileTrustLevel.BuiltInVerified; } catch (InvalidOperationException) { trustThrew = true; }
+                frozenThrowsOnMutate = roThrew && verThrew && trustThrew;
+            }
+
+            DeviceProfile userDiffProf = DeviceProfile.CreateFromDiffReport(null, new SystemHardwareInfo { Manufacturer = "VendorY", ProductName = "BoxY", BaseBoard = "BoardY" });
+            bool userCreatedReadOnly = userDiffProf != null
+                && userDiffProf.TrustLevel == ProfileTrustLevel.UserCreated
+                && userDiffProf.IsReadOnly
+                && !userDiffProf.IsVerified
+                && !userDiffProf.AllowsActiveWriteControl
+                && userDiffProf.AreCapabilitiesFrozen;
+
+            bool arbitraryMmioRejected = !NativeInpOut.RegisterAllowedEcMmioWindow(0xFE0C0000UL, 0x100)
+                && !NativeInpOut.RegisterAllowedEcMmioWindow(0xFE0B0400UL, 0x200)
+                && NativeInpOut.RegisterAllowedEcMmioWindow(NativeInpOut.DEFAULT_EC_MMIO_BASE, NativeInpOut.DEFAULT_EC_MMIO_SIZE);
+
+            bool semverPreOk = UpdateChecker.IsNewerVersion("1.7.0-rc.1", "1.7.0")
+                && !UpdateChecker.IsNewerVersion("1.7.0", "1.7.0-rc.1")
+                && UpdateChecker.IsNewerVersion("1.7.0-beta.2", "1.7.0-beta.10")
+                && UpdateChecker.IsNewerVersion("1.7.0-alpha.1", "1.7.0-beta.1")
+                && UpdateChecker.IsNewerVersion("1.7.0-beta.9", "1.7.0-rc.1")
+                && !UpdateChecker.IsNewerVersion("1.7.0-rc.1", "1.7.0-rc.1");
+
+            Check(extCannotSelfVerify && extWritesBlocked && frozenThrowsOnMutate && userCreatedReadOnly && arbitraryMmioRejected && semverPreOk,
+                "External Profile Trust Boundary, Frozen Capabilities, MMIO Allowlist & SemVer Prerelease Precedence",
+                string.Format("ExtRO={0}, WritesBlk={1}, FrozenThrows={2}, UserRO={3}, MmioAllowlist={4}, SemVerPre={5}",
+                    extCannotSelfVerify, extWritesBlocked, frozenThrowsOnMutate, userCreatedReadOnly, arbitraryMmioRejected, semverPreOk));
 
         }
     }

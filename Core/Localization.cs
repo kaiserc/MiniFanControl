@@ -146,7 +146,14 @@ namespace MiniFanControl
 
         public static bool ValidateLanguageFiles(string langDir, out List<string> errors)
         {
+            List<string> ignoredCoverage;
+            return ValidateLanguageFiles(langDir, out errors, out ignoredCoverage);
+        }
+
+        public static bool ValidateLanguageFiles(string langDir, out List<string> errors, out List<string> coverageLines)
+        {
             errors = new List<string>();
+            coverageLines = new List<string>();
             if (string.IsNullOrEmpty(langDir) || !Directory.Exists(langDir))
             {
                 errors.Add("Language directory does not exist: " + langDir);
@@ -184,6 +191,7 @@ namespace MiniFanControl
 
             // 2. Scan all *.json files in langDir
             string[] jsonFiles = Directory.GetFiles(langDir, "*.json");
+            Array.Sort(jsonFiles, StringComparer.OrdinalIgnoreCase);
             foreach (string file in jsonFiles)
             {
                 string fileName = Path.GetFileName(file);
@@ -195,6 +203,7 @@ namespace MiniFanControl
                     Dictionary<string, string> fileDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     ParseJsonStrings(content, fileDict);
 
+                    int present = 0;
                     // Verify each master key
                     foreach (string masterKey in templateKeys.Keys)
                     {
@@ -202,7 +211,13 @@ namespace MiniFanControl
                         {
                             errors.Add(string.Format("{0}: Missing required translation key '{1}'", fileName, masterKey));
                         }
+                        else
+                        {
+                            present++;
+                        }
                     }
+                    double pct = (present * 100.0) / templateKeys.Count;
+                    coverageLines.Add(string.Format(CultureInfo.InvariantCulture, "{0}: {1}/{2} keys ({3:0.0}%)", fileName, present, templateKeys.Count, pct));
                 }
                 catch (Exception ex)
                 {

@@ -472,6 +472,17 @@ namespace MiniFanControl
             }
         }
 
+        public static DateTime GetLastFreshSampleUtc()
+        {
+            lock (_spdStateLock)
+            {
+                DateTime latest = DateTime.MinValue;
+                if (_cachedSpd1Ok && _cachedSpd1Utc > latest) latest = _cachedSpd1Utc;
+                if (_cachedSpd2Ok && _cachedSpd2Utc > latest) latest = _cachedSpd2Utc;
+                return latest;
+            }
+        }
+
         private static void RefreshDualSticksBackground(bool pollStick0, bool pollStick1)
         {
             bool usePawnIo = IsPawnIoSmbusAvailable();

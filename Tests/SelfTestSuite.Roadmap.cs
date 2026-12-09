@@ -1473,8 +1473,6 @@ namespace MiniFanControl
             try
             {
                 DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
-                simProf.IsReadOnly = false;
-                simProf.IsVerified = true;
                 using (HardwareBackend simHw = new HardwareBackend(simProf))
                 {
                     simHw.EnableSimulationMode();
@@ -1518,8 +1516,6 @@ namespace MiniFanControl
             try
             {
                 DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
-                simProf.IsReadOnly = false;
-                simProf.IsVerified = true;
                 using (HardwareBackend simHw = new HardwareBackend(simProf))
                 {
                     simHw.EnableSimulationMode();
@@ -1590,8 +1586,6 @@ namespace MiniFanControl
             try
             {
                 DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
-                simProf.IsReadOnly = false;
-                simProf.IsVerified = true;
                 bool coldRoomAccepted = false;
                 using (HardwareBackend simHw = new HardwareBackend(simProf))
                 {
@@ -1650,8 +1644,6 @@ namespace MiniFanControl
             try
             {
                 DeviceProfile verifiedProf = DeviceProfile.KnownProfiles[0].Clone();
-                verifiedProf.IsReadOnly = false;
-                verifiedProf.IsVerified = true;
                 using (HardwareBackend simHw = new HardwareBackend(verifiedProf))
                 {
                     simHw.EnableSimulationMode();
@@ -1692,8 +1684,6 @@ namespace MiniFanControl
             try
             {
                 DeviceProfile simProf = DeviceProfile.KnownProfiles[0].Clone();
-                simProf.IsReadOnly = false;
-                simProf.IsVerified = true;
                 using (HardwareBackend simHw = new HardwareBackend(simProf))
                 {
                     simHw.EnableSimulationMode();

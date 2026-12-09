@@ -91,5 +91,20 @@ namespace MiniFanControl
 
         /// <summary>Measured DDR5 temperature (°C) that overrides native EC Auto on Sys Fan when SysIncludeDdrTemp is enabled.</summary>
         public const int SysAutoOverrideDdrTempC = 65;
+
+        /// <summary>Maximum age (seconds) for cached NVMe SMART / DDR5 SPD5118 readings used in Sys Fan regulation before falling back to APU.</summary>
+        public static readonly TimeSpan SysAuxSensorStaleTimeout = TimeSpan.FromSeconds(30);
+
+        /// <summary>High APU temperature (°C) at which Sys Fan engages a secondary chassis-exhaust assist floor (APU - SysApuChassisAssistOffsetC) below the 90°C emergency tripwire.</summary>
+        public const int SysApuChassisAssistThresholdC = 85;
+
+        /// <summary>Offset (°C) subtracted from APU temperature for the Sys Fan high-APU chassis exhaust assist floor.</summary>
+        public const int SysApuChassisAssistOffsetC = 15;
+
+        /// <summary>Minimum PWM (%) commanded on the healthy paired fan while the other fan is in a sustained runtime stall.</summary>
+        public const int PairedFanStallAssistMinPct = 80;
+
+        /// <summary>Minimum interval (seconds) between repeated runtime stall alerts while a stall persists at 0 RPM.</summary>
+        public const double FanStallRealertIntervalSeconds = 60.0;
     }
 }

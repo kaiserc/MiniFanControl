@@ -45,6 +45,7 @@ namespace MiniFanControl
         public string Drive2Model;
         public double Drive2ReadRateMBs;
         public double Drive2WriteRateMBs;
+        public DateTime SampledUtc;
     }
 
     public struct MemoryTelemetry
@@ -396,6 +397,7 @@ namespace MiniFanControl
             }
 
             nvme.IsAvailable = true;
+            nvme.SampledUtc = DateTime.UtcNow;
             nvme.DriveCount = activeDisks.Count;
 
             NvmeDiskInfo primary = activeDisks[0];

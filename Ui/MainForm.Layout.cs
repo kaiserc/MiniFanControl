@@ -273,10 +273,28 @@ namespace MiniFanControl
 
         private void OnTelemetryTileActivated(int metricKind)
         {
-            if (_showingLiveTelemetry && _highlightedMetric == metricKind)
+            bool isWide = ClientSize.Width >= 1450;
+            bool liveVisible = _showingLiveTelemetry || (isWide && !_wideRightShowPerf);
+            if (liveVisible && _highlightedMetric == metricKind)
+            {
+                if (_curveCanvas != null)
+                {
+                    // Second click opens the fan curve tab responsible for cooling this sensor:
+                    // RAM (7), NVMe (6), and Sys Fan (5) -> Sys Fan (dual-fan systems);
+                    // CPU (1), iGPU (2), and APU Fan (4) -> APU Fan.
+                    if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
+                        _curveCanvas.EditSysFan = true;
+                    else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
+                        _curveCanvas.EditSysFan = false;
+                }
                 SetGraphViewMode(false, 0);
+                PopulateCustomCombo();
+                if (_curveCanvas != null) _curveCanvas.Invalidate();
+            }
             else
+            {
                 SetGraphViewMode(true, metricKind);
+            }
         }
 
         private TelemetryTileControl CreateTelemetryTile(
@@ -422,7 +440,8 @@ namespace MiniFanControl
                 string fclkPart = st.FabricClockMhz > 0
                     ? string.Format(" • FCLK {0} MHz{1}", st.FabricClockMhz, st.IsFabricSynced ? " (1:1)" : "")
                     : "";
-                string ramDetail2 = ramSpdPart + fclkPart + (st.IsDdrEstimated ? " [Est]" : "");
+                bool ddrStale = st.IsDdrStale(DateTime.UtcNow);
+                string ramDetail2 = ramSpdPart + fclkPart + (st.IsDdrEstimated ? " [Est]" : (ddrStale ? " [Stale]" : ""));
                 Color ramSubCol = (st.RamLoadPct >= 90) ? warnRose : Color.Empty;
                 _ramTile.UpdateMetric("RAM (DDR5)", ramValTxt, ramHeroFg, ramPeakTxt, ramSubTxt, ramStickPart + ramPwrPart + ramLoadPkPart, ramDetail2,
                     ramSubCol, Color.Empty, string.Format("RAM Sensor: {0}", ramValTxt));
@@ -451,7 +470,8 @@ namespace MiniFanControl
                 string nvmeSsd2Part = st.Nvme2Temp > 0
                     ? string.Format(" • SSD2 {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.Nvme2Temp, _useFahrenheit), tUnit)
                     : "";
-                string nvmeDetail2 = !string.IsNullOrEmpty(st.NvmeModel) ? st.NvmeModel : "NVMe SSD";
+                bool nvmeStale = st.IsNvmeStale(DateTime.UtcNow);
+                string nvmeDetail2 = (!string.IsNullOrEmpty(st.NvmeModel) ? st.NvmeModel : "NVMe SSD") + (nvmeStale ? " [Stale]" : "");
                 _nvmeTile.UpdateMetric("NVMe", nvmeValTxt, nvmeFg, nvmePeakTxt, nvmeSubTxt, nvmeHealthPart + nvmeQdPart + nvmeSsd2Part, nvmeDetail2,
                     Color.Empty, Color.Empty, string.Format("NVMe Temperature: {0}", nvmeValTxt));
             }
@@ -641,7 +661,7 @@ namespace MiniFanControl
                 Text = string.Format("EC: {0} • {1}", _sysInfo.MatchedProfile.DisplayName, initialDrv),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
                 Location = new Point(102, 49),
-                Size = new Size(632, 20),
+                Size = new Size(620, 20),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand,
                 UseMnemonic = false
@@ -702,7 +722,7 @@ namespace MiniFanControl
             {
                 Text = usesWinPower ? "Power:" : "BIOS:",
                 Font = new Font("Segoe UI", 8.0f, FontStyle.Bold),
-                Location = new Point(740, 51),
+                Location = new Point(726, 51),
                 Size = new Size(54, 18),
                 TextAlign = ContentAlignment.MiddleRight,
                 Visible = showBiosPowerBar,
@@ -714,8 +734,8 @@ namespace MiniFanControl
 
             int[] biosOrder = new int[] { 2, 0, 1 }; // Visual order: Silent | Balanced | Perf
             string[] biosLabels = new string[] { "⚖ Balanced", "⚡ Perf", "🌙 Silent" };
-            int[] biosWidths = new int[] { 104, 88, 88 };
-            int biosX = 798;
+            int[] biosWidths = new int[] { 108, 94, 92 };
+            int biosX = 784;
             for (int k = 0; k < biosOrder.Length; k++)
             {
                 int code = biosOrder[k];
@@ -757,10 +777,10 @@ namespace MiniFanControl
                   "• BIOS Power Modes (EC 0x31/0x32): Silent, Balanced (~47–53W), and Performance (~59W+) are the native BIOS TDP presets.\r\n" +
                   "• EC Slew-Rate Limiting: IT5570E firmware ramps fan speed smoothly (~4–5%/s, ~15–20s to max) in both BIOS Auto and Custom Curves.\r\n" +
                   "• Tip: Use the BIOS Power bar at the top (Silent / Balanced / Perf) to change TDP independently of any Custom Fan Curve.\r\n" +
-                  "Left-click to highlight CPU Trend on the big graph • Right-click to reset peaks."
+                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks."
                 : "APU / CPU Package Temperature (Tctl/Tdie)\r\n" +
                   "• Thermal Throttling Protection: Boosts both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
-                  "Left-click to highlight CPU Trend on the big graph • Right-click to reset peaks.";
+                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.";
 
             // Row 1 (Core Silicon & Memory/Storage): CPU | iGPU | RAM | NVMe
             _cpuTile = CreateTelemetryTile(statusCard, 1, "CPU", "--°C", false,
@@ -771,20 +791,20 @@ namespace MiniFanControl
             _gpuTile = CreateTelemetryTile(statusCard, 2, "iGPU", "--°C", false,
                 12 + (boxW + boxGapX) * 1, row1Y, boxW, boxH,
                 "iGPU Temperature", "Press Enter or Space to toggle iGPU trend highlight on the live graph.",
-                "Integrated Radeon Graphics Temperature (AMD ADL2 PMLog GFX/SoC Sensor)\r\nLeft-click to highlight iGPU Trend on the big graph • Right-click to reset peaks.",
+                "Integrated Radeon Graphics Temperature (AMD ADL2 PMLog GFX/SoC Sensor)\r\nLeft-click to highlight iGPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.GpuHistory);
 
             _ramTile = CreateTelemetryTile(statusCard, 7, "RAM (DDR5)", "--°C", false,
                 12 + (boxW + boxGapX) * 2, row1Y, boxW, boxH,
                 "RAM Temperature and Power", "Press Enter or Space to toggle RAM trend highlight on the live graph.",
-                "DDR5 Memory Temperature, Dual-Stick Delta, Capacity & Speed\r\nLeft-click to highlight RAM Trend on the big graph • Right-click to reset peaks.",
+                "DDR5 Memory Temperature, Dual-Stick Delta, Capacity & Speed\r\nLeft-click to highlight RAM Trend • Click again to open Sys Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.RamTempHistory.Count > 0 ? _sessionStats.RamTempHistory : _sessionStats.RamPowerHistory,
                 () => _sessionStats.RamTempHistory.Count == 0);
 
             _nvmeTile = CreateTelemetryTile(statusCard, 6, "NVMe", "--°C", false,
                 12 + (boxW + boxGapX) * 3, row1Y, boxW, boxH,
                 "NVMe SSD Temperature", "Press Enter or Space to toggle NVMe trend highlight on the live graph.",
-                "NVMe Storage Temperature, Health, Power & I/O Throughput\r\nLeft-click to highlight NVMe Trend on the big graph • Right-click to reset peaks.",
+                "NVMe Storage Temperature, Health, Power & I/O Throughput\r\nLeft-click to highlight NVMe Trend • Click again to open Sys Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.NvmeHistory);
 
             // Row 2 (Power, Platform & Cooling): Power | Chassis / FCLK | APU Fan | Sys Fan
@@ -803,13 +823,13 @@ namespace MiniFanControl
             _fan1Tile = CreateTelemetryTile(statusCard, 4, "APU FAN", "-- RPM", true,
                 12 + (boxW + boxGapX) * 2, row2Y, boxW, boxH,
                 "APU Fan Speed", "Press Enter or Space to toggle APU Fan speed trend highlight on the live graph.",
-                "APU / CPU Fan Tachometer & Active Duty\r\nLeft-click to highlight APU Fan on the big graph • Right-click to reset peaks.",
+                "APU / CPU Fan Tachometer & Active Duty\r\nLeft-click to highlight APU Fan • Click again to open APU Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.Fan1RpmHistory);
 
             _fan2Tile = CreateTelemetryTile(statusCard, 5, "SYS FAN", "-- RPM", true,
                 12 + (boxW + boxGapX) * 3, row2Y, boxW, boxH,
                 "System Fan Speed", "Press Enter or Space to toggle System Fan speed trend highlight on the live graph.",
-                "System RAM / NVMe Fan Tachometer & Active Duty\r\nLeft-click to highlight Sys Fan on the big graph • Right-click to reset peaks.",
+                "System RAM / NVMe Fan Tachometer & Active Duty\r\nLeft-click to highlight Sys Fan • Click again to open Sys Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.Fan2RpmHistory);
 
             _telemetryTiles = new[]
@@ -1011,10 +1031,10 @@ namespace MiniFanControl
                 Cursor = Cursors.Hand
             };
             _autoTuneCustomBtn.FlatAppearance.BorderSize = 0;
-            _autoTuneCustomBtn.Click += (s, e) => RunAutoTuneCurve();
+            _autoTuneCustomBtn.Click += (s, e) => RunAutoTuneCurveInteractive(this, false);
             modeCard.Controls.Add(_autoTuneCustomBtn);
             _uiToolTip.SetToolTip(_autoTuneCustomBtn,
-                "Synthesizes an optimal 5-point APU + Sys fan curve tailored to your calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active BIOS Power Mode TDP envelope.\r\nApplies to both APU Fan and Sys Fan automatically.");
+                "Synthesizes an optimal 5-point APU + Sys fan curve tailored to your calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active BIOS Power Mode TDP envelope.\r\n⚠ Best run when your PC is idle with no heavy workloads running.");
 
             _addCustomBtn = new Button
             {
@@ -1187,7 +1207,7 @@ namespace MiniFanControl
             Controls.Add(_calibBadgeLabel);
             _calibBadgeLabel.BringToFront();
             _uiToolTip.SetToolTip(_calibBadgeLabel,
-                "Shows when your fans were last calibrated and their minimum anti-stall PWM %.\r\nClick to run the 3-pass real-time Fan Calibration Wizard.");
+                "Shows when your fans were last calibrated and their minimum anti-stall PWM %.\r\nClick to run the 3-pass real-time Fan Calibration Wizard.\r\n⚠ Fans drop to 0 RPM briefly during calibration — run when idle with no heavy load.");
 
             AddStaticLabel(fanCard, "APU / CPU Fan:", 12, 10, 118, 24);
             _fan1Slider = new ModernSlider

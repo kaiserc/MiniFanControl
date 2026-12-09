@@ -59,6 +59,11 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 - **EC Firmware & Core Registers**: EC firmware (`0x00..0x01`) updated from `v1.07` (`01 07`) to `v2.02` (`02 02`). Core control and telemetry offsets (`0x31`–`0x38`, `0x70`) remain unchanged and verified via HVCI-compatible PawnIO ACPI EC (`0x62/0x66`).
 - **BIOS Smart Fan Curve Table (`0xA0`–`0xAB`, Read-Only Telemetry)**: EC v2.02 mirrors two 6-byte BIOS Smart Fan parameter blocks into EC RAM — `0xA0..0xA5` (Fan 1 / APU) and `0xA6..0xAB` (Fan 2 / System) — formatted as `[Mode, OffTemp°C, StartTemp°C, FullTemp°C, StartPWM%, Slope]` (factory default: `00 28 32 64 1E 01` → Auto, 40°C / 50°C / 100°C, 30% start PWM, slope 1). MiniFanControl annotates this table in `dump` reports and excludes it from false-positive thermistor candidate scans.
 
+### 6. Dual-Blower Sys Fan Thermal Coupling & Auxiliary Sensor Staleness Policy
+- **Primary Source (`< 85 °C` APU)**: On dual-blower Ryzen Mini PCs where Fan 2 (Sys Fan) cools the underside SODIMM + M.2 compartment, `FanControllerService.ResolveSysThermalSource()` tracks `max(RAM Stick 1/2, NVMe 1/2)` independently of APU load so CPU-only bursts do not needlessly spin up the secondary blower.
+- **High-APU Chassis Exhaust Assist (`≥ 85 °C` APU)**: When APU temperature reaches `≥ 85 °C` (`SafetyPolicy.SysApuChassisAssistThresholdC`), a secondary chassis-exhaust floor (`APU - 15 °C`, i.e., `70 °C+`) engages on Fan 2 to assist shared VRM/SoC exhaust before the mandatory `90 °C` 100% emergency tripwire.
+- **30-Second Auxiliary Freshness TTL**: Cached NVMe SMART and DDR5 SPD5118 temperatures carry UTC sample timestamps (`NvmeSampledUtc`, `DdrSampledUtc`). If a drive controller or SMBus sensor stops refreshing for `> 30 s` (`SafetyPolicy.SysAuxSensorStaleTimeout`), the stale source is automatically excluded from Sys Fan control (falling back to the remaining fresh sensor or APU) and marked `[Stale]` in the UI tile.
+
 ---
 
 ## 🛠️ Automated Hardware Matrix Verification

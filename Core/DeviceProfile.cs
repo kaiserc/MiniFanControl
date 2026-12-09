@@ -7,6 +7,19 @@ using Microsoft.Win32;
 
 namespace MiniFanControl
 {
+    /// <summary>
+    /// Explicit hardware-profile trust classification separating profile identity/DMI matching
+    /// from hardware write authorization. Only BuiltInVerified profiles shipped inside the
+    /// application binary are permitted to unlock active EC/Super I/O writes.
+    /// </summary>
+    public enum ProfileTrustLevel
+    {
+        Unknown = 0,
+        UserCreated = 1,
+        CommunityExternal = 2,
+        BuiltInVerified = 3
+    }
+
     public class DeviceProfile
     {
         public string Id;
@@ -29,12 +42,60 @@ namespace MiniFanControl
         public byte RegDdrTemp    = 0x75; // Candidate DDR5 thermistor (0x00 if unmapped)
         public byte RegDcVoltsAdc = 0xE0; // Candidate DC barrel jack voltage ADC rail (0x00 if unmapped)
         public bool HasDualFans   = true;
-        public bool IsReadOnly    = false;
-        public bool IsVerified    = true;
         public bool UsesSuperIoControl = false;
         public string BoundManufacturer = "";
         public string BoundProductName  = "";
         public string BoundBaseBoard    = "";
+
+        // Fail-closed capability fields: frozen after construction/validation so neither external JSON
+        // nor runtime callers can mutate IsReadOnly, IsVerified, or TrustLevel.
+        private bool _isReadOnly = true;
+        private bool _isVerified = false;
+        private ProfileTrustLevel _trustLevel = ProfileTrustLevel.Unknown;
+        private bool _capabilitiesFrozen = false;
+
+        public bool IsReadOnly
+        {
+            get { return _isReadOnly; }
+            internal set
+            {
+                if (_capabilitiesFrozen)
+                    throw new InvalidOperationException("DeviceProfile.IsReadOnly is immutable after validation.");
+                _isReadOnly = value;
+            }
+        }
+
+        public bool IsVerified
+        {
+            get { return _isVerified; }
+            internal set
+            {
+                if (_capabilitiesFrozen)
+                    throw new InvalidOperationException("DeviceProfile.IsVerified is immutable after validation.");
+                _isVerified = value;
+            }
+        }
+
+        public ProfileTrustLevel TrustLevel
+        {
+            get { return _trustLevel; }
+            internal set
+            {
+                if (_capabilitiesFrozen)
+                    throw new InvalidOperationException("DeviceProfile.TrustLevel is immutable after validation.");
+                _trustLevel = value;
+            }
+        }
+
+        public bool AreCapabilitiesFrozen
+        {
+            get { return _capabilitiesFrozen; }
+        }
+
+        internal void FreezeCapabilities()
+        {
+            _capabilitiesFrozen = true;
+        }
 
         /// <summary>True when this profile is the unverified fail-closed fallback ("unknown-safe").</summary>
         public bool IsUnknownSafeFallback
@@ -42,16 +103,16 @@ namespace MiniFanControl
             get { return string.Equals(Id, "unknown-safe", StringComparison.OrdinalIgnoreCase); }
         }
 
-        /// <summary>True when hardware writes are permanently prohibited by this profile's capability/verification state.</summary>
+        /// <summary>True when hardware writes are permanently prohibited by this profile's capability/trust state.</summary>
         public bool IsInherentlyReadOnly
         {
-            get { return IsReadOnly && (!IsVerified || IsUnknownSafeFallback); }
+            get { return _isReadOnly || !_isVerified || _trustLevel != ProfileTrustLevel.BuiltInVerified || IsUnknownSafeFallback; }
         }
 
-        /// <summary>True when this profile is verified and permitted to issue active fan/EC register writes.</summary>
+        /// <summary>True when this profile is built-in verified and permitted to issue active fan/EC register writes.</summary>
         public bool AllowsActiveWriteControl
         {
-            get { return !IsReadOnly && IsVerified && !IsUnknownSafeFallback; }
+            get { return _trustLevel == ProfileTrustLevel.BuiltInVerified && !_isReadOnly && _isVerified && !IsUnknownSafeFallback; }
         }
 
         public DeviceProfile Clone()
@@ -59,29 +120,38 @@ namespace MiniFanControl
             return (DeviceProfile)MemberwiseClone();
         }
 
+        private static DeviceProfile CreateBuiltIn(DeviceProfile p, bool verifiedWritable)
+        {
+            p.TrustLevel = verifiedWritable ? ProfileTrustLevel.BuiltInVerified : ProfileTrustLevel.Unknown;
+            p.IsVerified = verifiedWritable;
+            p.IsReadOnly = !verifiedWritable;
+            p.FreezeCapabilities();
+            return p;
+        }
+
         public static readonly DeviceProfile[] KnownProfiles = new DeviceProfile[]
         {
-            new DeviceProfile
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "gmktec-k12",
                 DisplayName = "GMKtec NucBox K12 (Ryzen 7 H 255 / Radeon 780M)",
                 ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Dual Fans (APU + RAM/NVMe)"
-            },
-            new DeviceProfile
+            }, true),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "gmktec-k8-k11",
                 DisplayName = "GMKtec NucBox K8 Plus / K11 (Ryzen 8845HS / 8945HS)",
                 ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Dual Fans (APU + System)"
-            },
-            new DeviceProfile
+            }, true),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "ryzen-hx370-ec",
                 DisplayName = "Ryzen AI 9 HX 370 Mini PC (GMKtec EVO-X1 / TOPC TS-12C)",
                 ChipsetNotes = "ITE IT8613E Super I/O @ 0x2E/0x0A30 + EC • Single/Dual Blower • Radeon 890M via ADL2 / PMLOG",
                 HasDualFans = true,
                 UsesSuperIoControl = true
-            },
-            new DeviceProfile
+            }, true),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "recoreqich-k8",
                 DisplayName = "KTHIN K8 / Recoreqich K8 (Ryzen AI 9 HX PRO 370 / Radeon 890M)",
@@ -92,34 +162,28 @@ namespace MiniFanControl
                 RegDdrTemp = 0x00,
                 RegDcVoltsAdc = 0x00,
                 HasDualFans = true,
-                IsReadOnly = false,
-                IsVerified = true,
                 UsesSuperIoControl = false
-            },
-            new DeviceProfile
+            }, true),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "adreamer-ariesbox10",
                 DisplayName = "ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS — Safe Read-Only)",
                 ChipsetNotes = "ITE IT5570E EC @ LPC 0x4E (BIOS 104: ACPI 0x32..0x38 unmapped; Read-Only until I2EC fan registers verified)",
-                HasDualFans = false,
-                IsReadOnly = true,
-                IsVerified = false
-            },
-            new DeviceProfile
+                HasDualFans = false
+            }, false),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "generic-it5570e",
                 DisplayName = "Generic AMD Ryzen Mini PC (ITE IT5570E / AMI Aptio V)",
                 ChipsetNotes = "Standard AMD LPC/eSPI EC window @ 0xFE0B0400"
-            },
-            new DeviceProfile
+            }, true),
+            CreateBuiltIn(new DeviceProfile
             {
                 Id = "unknown-safe",
                 DisplayName = "Unverified Hardware (Safe Read-Only Monitoring Mode)",
                 ChipsetNotes = "Hardware registers unverified. Fan speed writes are disabled to prevent hardware damage.",
-                IsReadOnly = true,
-                IsVerified = false,
                 HasDualFans = false
-            }
+            }, false)
         };
 
         public static DeviceProfile CustomProfile = null;
@@ -423,15 +487,14 @@ namespace MiniFanControl
             DeviceProfile p = new DeviceProfile();
             p.Id = "custom-profile";
             p.DisplayName = "Custom Hardware Profile";
-            // Fail-closed defaults: stray or truncated JSON never silently unlocks hardware writes
+            // Fail-closed security boundary: external/JSON profiles NEVER self-assert verified write authority.
+            // Identity & DMI matching are separated from hardware write authorization.
+            p.TrustLevel = ProfileTrustLevel.CommunityExternal;
             p.IsReadOnly = true;
             p.IsVerified = false;
             p.BoundManufacturer = "";
             p.BoundProductName = "";
             p.BoundBaseBoard = "";
-
-            bool explicitReadOnlyFalse = false;
-            bool explicitVerifiedTrue = false;
 
             foreach (KeyValuePair<string, string> kv in fields)
             {
@@ -458,35 +521,13 @@ namespace MiniFanControl
                 else if (key.Equals("regDdrTemp", StringComparison.OrdinalIgnoreCase)) p.RegDdrTemp = ParseByte(val, 0x00);
                 else if (key.Equals("regDcVoltsAdc", StringComparison.OrdinalIgnoreCase)) p.RegDcVoltsAdc = ParseByte(val, 0x00);
                 else if (key.Equals("hasDualFans", StringComparison.OrdinalIgnoreCase)) p.HasDualFans = val.Equals("true", StringComparison.OrdinalIgnoreCase);
-                else if (key.Equals("isReadOnly", StringComparison.OrdinalIgnoreCase))
-                {
-                    bool ro = !val.Equals("false", StringComparison.OrdinalIgnoreCase);
-                    p.IsReadOnly = ro;
-                    explicitReadOnlyFalse = !ro;
-                }
-                else if (key.Equals("isVerified", StringComparison.OrdinalIgnoreCase))
-                {
-                    bool ver = val.Equals("true", StringComparison.OrdinalIgnoreCase);
-                    p.IsVerified = ver;
-                    explicitVerifiedTrue = ver;
-                }
                 else if (key.Equals("boundManufacturer", StringComparison.OrdinalIgnoreCase)) p.BoundManufacturer = val;
                 else if (key.Equals("boundProductName", StringComparison.OrdinalIgnoreCase)) p.BoundProductName = val;
                 else if (key.Equals("boundBaseBoard", StringComparison.OrdinalIgnoreCase)) p.BoundBaseBoard = val;
+                // Intentionally ignore JSON "isReadOnly" and "isVerified": external JSON cannot grant itself write access.
             }
 
-            // Re-verify invariants on load: an invalid register map or unbound profile cannot unlock writes
-            bool hasDmiBinding = IsMeaningfulDmiToken(p.BoundProductName)
-                || IsMeaningfulDmiToken(p.BoundBaseBoard)
-                || IsMeaningfulDmiToken(p.BoundManufacturer);
-
-            if (!p.HasValidRegisterMap() || !hasDmiBinding || !explicitVerifiedTrue || !explicitReadOnlyFalse)
-            {
-                p.IsReadOnly = true;
-                if (!p.HasValidRegisterMap() || !hasDmiBinding)
-                    p.IsVerified = false;
-            }
-
+            p.FreezeCapabilities();
             return p;
         }
 
@@ -570,9 +611,11 @@ namespace MiniFanControl
             p.BoundManufacturer = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.Manufacturer)) ? sysInfo.Manufacturer.Trim() : "";
             p.BoundProductName = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.ProductName)) ? sysInfo.ProductName.Trim() : "";
             p.BoundBaseBoard = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard)) ? sysInfo.BaseBoard.Trim() : "";
-            bool hasBinding = IsMeaningfulDmiToken(p.BoundProductName) || IsMeaningfulDmiToken(p.BoundBaseBoard) || IsMeaningfulDmiToken(p.BoundManufacturer);
-            p.IsReadOnly = !hasBinding;
-            p.IsVerified = hasBinding;
+            // User-created differential-scan profiles start strictly read-only until verified and promoted into BuiltInVerified.
+            p.TrustLevel = ProfileTrustLevel.UserCreated;
+            p.IsReadOnly = true;
+            p.IsVerified = false;
+            p.FreezeCapabilities();
 
             // Default fallback registers
             p.RegCpuTemp = 0x70;
@@ -699,10 +742,16 @@ namespace MiniFanControl
             string prodUpper = (productName ?? "").Trim().ToUpperInvariant();
             string mfgUpper = (manufacturer ?? "").Trim().ToUpperInvariant();
 
-            // Verified KTHIN K8 / Recoreqich K8 (ITE IT5570E EC v1.09 @ ACPI 0x62/0x66: 0x31..0x38, 0x70 verified)
-            bool isVerifiedRecoreqichK8 = (mfgUpper.Contains("RECOREQICH") && (prodUpper == "K8" || prodUpper.StartsWith("K8 ") || prodUpper.Contains("KTHIN K8")))
-                || combined.Contains("KTHIN K8")
-                || combined.Contains("KTHIN_K8");
+            // Verified KTHIN K8 / Recoreqich K8 (ITE IT5570E EC v1.09 @ ACPI 0x62/0x66: 0x31..0x38, 0x70 verified).
+            // Strict exact-SKU allowlist so hypothetical unverified variants ("K8 Pro", "K8 Plus", "KTHIN K8S")
+            // fall through to the RECOREQICH/KTHIN fail-closed blocklist below.
+            bool isExactK8Product = prodUpper == "K8" || prodUpper == "KTHIN K8" || prodUpper == "KTHIN_K8" || prodUpper == "RECOREQICH K8";
+            bool isVerifiedRecoreqichK8 =
+                (mfgUpper.Contains("RECOREQICH") && isExactK8Product)
+                || (mfgUpper.Contains("KTHIN") && isExactK8Product)
+                || prodUpper == "KTHIN K8"
+                || prodUpper == "KTHIN_K8"
+                || prodUpper == "RECOREQICH K8";
             if (isVerifiedRecoreqichK8)
                 return DeviceProfile.FindProfile("recoreqich-k8");
 

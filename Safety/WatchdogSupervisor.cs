@@ -19,6 +19,7 @@ namespace MiniFanControl
         public const string HEARTBEAT_EVENT_PREFIX = "MiniFanControl_Heartbeat_";
         public const string SHUTDOWN_EVENT_PREFIX = "MiniFanControl_Shutdown_";
         public const string READY_EVENT_PREFIX = "MiniFanControl_Ready_";
+        public const string FAILSAFE_EVENT_PREFIX = "MiniFanControl_Failsafe_";
         public const int DEFAULT_TIMEOUT_MS = 3500;
         public const int DEFAULT_POLL_INTERVAL_MS = 250;
         public const long MAX_LOG_BYTES = 1024 * 1024; // 1 MB rollover cap
@@ -37,6 +38,11 @@ namespace MiniFanControl
         public static string GetReadyEventName(int pid)
         {
             return READY_EVENT_PREFIX + pid;
+        }
+
+        public static string GetFailsafeEventName(int pid)
+        {
+            return FAILSAFE_EVENT_PREFIX + pid;
         }
 
         public static EventWaitHandle CreateOrOpenEvent(string baseName, EventResetMode mode, out bool createdNew)
@@ -272,14 +278,16 @@ namespace MiniFanControl
             EventWaitHandle heartbeatEvent = null;
             EventWaitHandle shutdownEvent = null;
             EventWaitHandle readyEvent = null;
+            EventWaitHandle failsafeEvent = null;
 
             try
             {
                 bool createdHb, createdSd;
                 heartbeatEvent = CreateOrOpenEvent(GetHeartbeatEventName(parentPid), EventResetMode.AutoReset, out createdHb, WatchdogIpcRole.Waiter);
-                bool createdReady;
+                bool createdReady, createdFs;
                 shutdownEvent = CreateOrOpenEvent(GetShutdownEventName(parentPid), EventResetMode.ManualReset, out createdSd, WatchdogIpcRole.Waiter);
                 readyEvent = CreateOrOpenEvent(GetReadyEventName(parentPid), EventResetMode.ManualReset, out createdReady, WatchdogIpcRole.Signaler);
+                failsafeEvent = CreateOrOpenEvent(GetFailsafeEventName(parentPid), EventResetMode.ManualReset, out createdFs, WatchdogIpcRole.Signaler);
 
                 if (heartbeatEvent == null || shutdownEvent == null)
                 {
@@ -296,18 +304,20 @@ namespace MiniFanControl
 
                 try
                 {
-                    return ExecuteLoop(parentProcess, parentPid, timeoutMs, heartbeatEvent, shutdownEvent, demoMode, false);
+                    return ExecuteLoop(parentProcess, parentPid, timeoutMs, heartbeatEvent, shutdownEvent, demoMode, false, failsafeEvent);
                 }
                 catch (Exception ex)
                 {
                     LogWatchdogEvent("FATAL: Unhandled exception in watchdog supervisor loop: " + ex.ToString());
                     Console.Error.WriteLine("[WATCHDOG ERROR] Supervisor loop crashed: " + ex.Message);
+                    if (failsafeEvent != null) { try { failsafeEvent.Set(); } catch { } }
                     RestoreAutoFailsafe(demoMode);
                     return 1;
                 }
             }
             finally
             {
+                if (failsafeEvent != null) { try { failsafeEvent.Close(); } catch { } }
                 if (readyEvent != null) { try { readyEvent.Close(); } catch { } }
                 if (heartbeatEvent != null) { try { heartbeatEvent.Close(); } catch { } }
                 if (shutdownEvent != null) { try { shutdownEvent.Close(); } catch { } }
@@ -342,7 +352,8 @@ namespace MiniFanControl
             EventWaitHandle heartbeatEvent,
             EventWaitHandle shutdownEvent,
             bool demoMode,
-            bool testMode)
+            bool testMode,
+            EventWaitHandle failsafeEvent = null)
         {
             if (heartbeatEvent == null || shutdownEvent == null)
             {
@@ -437,6 +448,12 @@ namespace MiniFanControl
                     {
                         Console.WriteLine(string.Format("[WATCHDOG TRIGGER] Parent PID {0} heartbeat missed for {1:0}ms (Timeout: {2}ms)! Main thread hung. Restoring BIOS fan control...", parentPid, elapsedMs, timeoutMs));
                         LogWatchdogEvent(string.Format("Parent PID {0} heartbeat missed for {1:0}ms! Restoring BIOS fan control...", parentPid, elapsedMs));
+                        // Notify parent process BEFORE touching EC registers so any recovering worker thread
+                        // latches read-only instead of competing with RestoreAutoFailsafe over 0x62/0x66.
+                        if (failsafeEvent != null)
+                        {
+                            try { failsafeEvent.Set(); } catch { }
+                        }
                         bool restored = RestoreAutoFailsafe(demoMode);
                         if (restored || testMode)
                         {

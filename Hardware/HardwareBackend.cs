@@ -518,10 +518,13 @@ namespace MiniFanControl
 
                 }
 
-                // 5. Try MMIO mapping (e.g. 0xFE0B0400)
+                // 5. Try MMIO mapping (e.g. 0xFE0B0400) — only built-in verified profiles may register an approved MMIO window
                 ulong baseAddr = Profile != null ? Profile.EcBaseAddress : EC_BASE;
                 uint ecSize = Profile != null && Profile.EcSize > 0 ? Profile.EcSize : EC_SIZE;
-                NativeInpOut.RegisterAllowedEcMmioWindow(baseAddr, ecSize);
+                if (Profile != null && Profile.AllowsActiveWriteControl)
+                {
+                    NativeInpOut.RegisterAllowedEcMmioWindow(baseAddr, ecSize);
+                }
                 IntPtr handle;
                 IntPtr mapped = NativeInpOut.MapPhysToLinSafe(new IntPtr(unchecked((long)baseAddr)), EC_SIZE, out handle);
                 if (mapped != IntPtr.Zero)
@@ -1213,6 +1216,10 @@ namespace MiniFanControl
                 Nvme2Model = nvme.IsAvailable ? nvme.Drive2Model : null,
                 Nvme2ReadMBs = nvme.IsAvailable ? nvme.Drive2ReadRateMBs : 0.0,
                 Nvme2WriteMBs = nvme.IsAvailable ? nvme.Drive2WriteRateMBs : 0.0,
+                NvmeSampledUtc = nvme.IsAvailable ? nvme.SampledUtc : DateTime.MinValue,
+                DdrSampledUtc = (spd1Ok || spd2Ok)
+                    ? Ddr5SpdSensor.GetLastFreshSampleUtc()
+                    : ((ecDdrTemp >= MIN_VALID_SENSOR_TEMP_C && ecDdrTemp <= 95 && ecReadSucceeded) ? sampleUtc : DateTime.MinValue),
                 RamUsedGb = mem.IsAvailable ? mem.UsedGb : 0.0,
                 RamTotalGb = mem.IsAvailable ? mem.TotalGb : 0.0,
                 RamLoadPct = mem.IsAvailable ? mem.LoadPct : 0,

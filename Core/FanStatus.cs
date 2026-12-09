@@ -172,6 +172,18 @@ namespace MiniFanControl
         public bool HasValidGpuTemp;      // True iff a fresh GPU temperature sensor produced a valid reading in [5..115°C]
         public bool EcReadSucceeded;      // True iff EC/Super I/O lock was acquired and registers were read fresh
         public DateTime LastEcReadUtc;    // UTC timestamp of the last successful EC/Super I/O register read
+        public DateTime NvmeSampledUtc;   // UTC timestamp of the last fresh NVMe SMART temperature read (MinValue if untracked)
+        public DateTime DdrSampledUtc;    // UTC timestamp of the last fresh DDR5 SPD5118 temperature read (MinValue if untracked)
+
+        public bool IsNvmeStale(DateTime nowUtc)
+        {
+            return NvmeSampledUtc != DateTime.MinValue && (nowUtc - NvmeSampledUtc) > SafetyPolicy.SysAuxSensorStaleTimeout;
+        }
+
+        public bool IsDdrStale(DateTime nowUtc)
+        {
+            return !IsDdrEstimated && DdrSampledUtc != DateTime.MinValue && (nowUtc - DdrSampledUtc) > SafetyPolicy.SysAuxSensorStaleTimeout;
+        }
 
         public List<string> GetActiveRadeonTags(bool includeExtended = true)
         {

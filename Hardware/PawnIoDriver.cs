@@ -975,6 +975,35 @@ namespace MiniFanControl
             return false;
         }
 
+        private const byte ACPI_EC_FLAG_BURST = 0x10;
+
+        private static bool PrepareAcpiEcQuiescent(int maxWaitMs = 8)
+        {
+            byte st;
+            if (!TryExecuteAcpiEcPortRead(ACPI_EC_CMD_PORT, out st) || st == 0xFF)
+                return false;
+            const byte activeMask = (byte)(ACPI_EC_FLAG_OBF | ACPI_EC_FLAG_IBF | ACPI_EC_FLAG_BURST);
+            if ((st & activeMask) == 0)
+                return true;
+
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < maxWaitMs)
+            {
+                Thread.SpinWait(80);
+                if (!TryExecuteAcpiEcPortRead(ACPI_EC_CMD_PORT, out st) || st == 0xFF)
+                    return false;
+                if ((st & activeMask) == 0)
+                    return true;
+            }
+
+            if ((st & ACPI_EC_FLAG_IBF) == 0 && (st & ACPI_EC_FLAG_OBF) != 0)
+            {
+                byte discard;
+                TryExecuteAcpiEcPortRead(ACPI_EC_DATA_PORT, out discard);
+            }
+            return true;
+        }
+
         /// <summary>
         /// Reads a single ACPI EC register via the official PawnIO LpcACPIEC.bin module
         /// (performing the standard 0x66/0x62 IBF/OBF ACPI EC protocol over ioctl_pio_read/write).
@@ -987,13 +1016,7 @@ namespace MiniFanControl
             {
                 if (!HasAcpiEcModule && !SimulatedAvailable) return false;
 
-                // Drain stale OBF if present
-                byte st;
-                if (TryExecuteAcpiEcPortRead(ACPI_EC_CMD_PORT, out st) && st != 0xFF && (st & ACPI_EC_FLAG_OBF) != 0)
-                {
-                    byte discard;
-                    TryExecuteAcpiEcPortRead(ACPI_EC_DATA_PORT, out discard);
-                }
+                if (!PrepareAcpiEcQuiescent()) return false;
 
                 if (!WaitAcpiEcStatus(ACPI_EC_FLAG_IBF, false, 30)) return false;
                 if (!TryExecuteAcpiEcPortWrite(ACPI_EC_CMD_PORT, ACPI_EC_CMD_READ)) return false;
@@ -1020,12 +1043,7 @@ namespace MiniFanControl
             {
                 if (!HasAcpiEcModule && !SimulatedAvailable) return false;
 
-                byte st;
-                if (TryExecuteAcpiEcPortRead(ACPI_EC_CMD_PORT, out st) && st != 0xFF && (st & ACPI_EC_FLAG_OBF) != 0)
-                {
-                    byte discard;
-                    TryExecuteAcpiEcPortRead(ACPI_EC_DATA_PORT, out discard);
-                }
+                if (!PrepareAcpiEcQuiescent()) return false;
 
                 if (!WaitAcpiEcStatus(ACPI_EC_FLAG_IBF, false, 30)) return false;
                 if (!TryExecuteAcpiEcPortWrite(ACPI_EC_CMD_PORT, ACPI_EC_CMD_WRITE)) return false;

@@ -512,10 +512,10 @@ namespace MiniFanControl
                     byte hi = hi2;
                     int raw = (hi << 8) | lo;
                     if (raw <= 0 || raw >= 0xFFFF) return 0;
-                    // Valid raw 16-bit counter window for blowers (80 .. 6750 -> ~100 .. 8000 RPM)
-                    if (raw < 80 || raw > 6750) return 0;
+                    // Valid raw 16-bit counter window for blowers (72 .. 6750 -> ~100 .. 9375 RPM)
+                    if (raw < 72 || raw > 6750) return 0;
                     int rpm = (int)(1.35e6f / (raw * 2));
-                    if (rpm < 100 || rpm > 8000) return 0;
+                    if (rpm < 100 || rpm >= MAX_VALID_TACH_RPM) return 0;
                     return rpm;
                 };
 

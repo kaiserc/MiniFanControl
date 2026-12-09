@@ -52,11 +52,26 @@ namespace MiniFanControl
         private static uint _registeredSmuPmTableSize = 0;
 
         /// <summary>
-        /// Registers the active verified EC MMIO window (strictly within AMD FCH/EC MMIO space >= 0xFE000000, <= 4 KB).
+        /// Application-maintained allowlist of verified AMD FCH/EC MMIO controller windows.
+        /// External or user JSON profiles cannot add arbitrary physical-memory apertures outside this list.
+        /// </summary>
+        public static bool IsApprovedEcMmioWindow(ulong baseAddr, uint size)
+        {
+            if (size == 0 || size > 0x1000 || baseAddr > ulong.MaxValue - size)
+                return false;
+            // Standard AMD Ryzen Zen 4/5 ITE IT5570E / AMI Aptio V EC MMIO window (0xFE0B0400, 256 bytes)
+            if (baseAddr == DEFAULT_EC_MMIO_BASE && size <= DEFAULT_EC_MMIO_SIZE)
+                return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Registers an active verified EC MMIO window ONLY if it is present in the application-maintained
+        /// verified controller window allowlist.
         /// </summary>
         public static bool RegisterAllowedEcMmioWindow(ulong baseAddr, uint size)
         {
-            if (baseAddr < 0xFE000000UL || size == 0 || size > 0x1000 || baseAddr > ulong.MaxValue - size)
+            if (!IsApprovedEcMmioWindow(baseAddr, size))
                 return false;
             lock (_physWindowLock)
             {

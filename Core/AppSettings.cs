@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 
 namespace MiniFanControl
 {
@@ -266,6 +267,28 @@ namespace MiniFanControl
             return false;
         }
 
+        private void CopyParsedStateFrom(AppSettings src)
+        {
+            if (src == null) return;
+            FieldInfo[] fields = typeof(AppSettings).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                FieldInfo f = fields[i];
+                if (f.IsInitOnly || f.IsLiteral) continue;
+                f.SetValue(this, f.GetValue(src));
+            }
+            WorkloadRules.Clear();
+            WorkloadRules.AddRange(src.WorkloadRules);
+
+            FieldInfo[] osdFields = typeof(OsdOverlayConfig).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            for (int i = 0; i < osdFields.Length; i++)
+            {
+                FieldInfo f = osdFields[i];
+                if (f.IsInitOnly || f.IsLiteral) continue;
+                f.SetValue(Osd, f.GetValue(src.Osd));
+            }
+        }
+
         public void LoadFromPath(string path, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles, bool applyGlobalSideEffects)
         {
             LoadedFromBackup = false;
@@ -273,14 +296,27 @@ namespace MiniFanControl
             {
                 if (string.IsNullOrEmpty(path)) return;
 
-                string[] lines = null;
+                DeviceProfile origHwProfile = (hw != null) ? hw.Profile : null;
+                HardwareBackend.EcAccessMethod origHwMethod = (hw != null) ? hw.AccessMethod : HardwareBackend.EcAccessMethod.PortIo62;
+                DeviceProfile origSysProfile = (sysInfo != null) ? sysInfo.MatchedProfile : null;
+
                 bool primaryUsable = false;
                 if (File.Exists(path))
                 {
                     try
                     {
-                        lines = File.ReadAllLines(path);
-                        primaryUsable = !IsCorruptConfigContent(lines) && TryParseLines(lines, sysInfo, hw, customProfiles);
+                        string[] lines = File.ReadAllLines(path);
+                        AppSettings staged = new AppSettings();
+                        List<FanCurveProfile> stagedCustoms = new List<FanCurveProfile>();
+                        if (!IsCorruptConfigContent(lines) && staged.TryParseLines(lines, sysInfo, hw, stagedCustoms))
+                        {
+                            CopyParsedStateFrom(staged);
+                            if (customProfiles != null && stagedCustoms.Count > 0)
+                            {
+                                MergeStagedCustomProfiles(customProfiles, stagedCustoms);
+                            }
+                            primaryUsable = true;
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -291,20 +327,45 @@ namespace MiniFanControl
 
                 if (!primaryUsable)
                 {
+                    // Restore pre-parse hardware/sysInfo profile references so partial primary parse never mixes with .bak
+                    if (hw != null)
+                    {
+                        hw.Profile = origHwProfile;
+                        hw.AccessMethod = origHwMethod;
+                    }
+                    if (sysInfo != null)
+                    {
+                        sysInfo.MatchedProfile = origSysProfile;
+                    }
+
                     string bakPath = path + ".bak";
                     if (File.Exists(bakPath))
                     {
                         try
                         {
                             string[] bakLines = File.ReadAllLines(bakPath);
-                            if (!IsCorruptConfigContent(bakLines) && TryParseLines(bakLines, sysInfo, hw, customProfiles))
+                            AppSettings bakStaged = new AppSettings();
+                            List<FanCurveProfile> bakCustoms = new List<FanCurveProfile>();
+                            if (!IsCorruptConfigContent(bakLines) && bakStaged.TryParseLines(bakLines, sysInfo, hw, bakCustoms))
                             {
+                                CopyParsedStateFrom(bakStaged);
+                                if (customProfiles != null && bakCustoms.Count > 0)
+                                {
+                                    MergeStagedCustomProfiles(customProfiles, bakCustoms);
+                                }
                                 LoadedFromBackup = true;
                                 WatchdogSupervisor.LogWatchdogEvent("Primary config missing or corrupt; recovered settings from backup: " + bakPath);
+                            }
+                            else
+                            {
+                                if (hw != null) { hw.Profile = origHwProfile; hw.AccessMethod = origHwMethod; }
+                                if (sysInfo != null) { sysInfo.MatchedProfile = origSysProfile; }
                             }
                         }
                         catch (Exception bakEx)
                         {
+                            if (hw != null) { hw.Profile = origHwProfile; hw.AccessMethod = origHwMethod; }
+                            if (sysInfo != null) { sysInfo.MatchedProfile = origSysProfile; }
                             WatchdogSupervisor.LogWatchdogEvent("Backup settings read failed: " + bakEx.Message);
                         }
                     }
@@ -318,6 +379,17 @@ namespace MiniFanControl
             catch (Exception ex)
             {
                 WatchdogSupervisor.LogWatchdogEvent("LoadSettings failed: " + ex.Message);
+            }
+        }
+
+        private static void MergeStagedCustomProfiles(List<FanCurveProfile> dest, List<FanCurveProfile> staged)
+        {
+            for (int i = 0; i < staged.Count; i++)
+            {
+                FanCurveProfile cp = staged[i];
+                int existingIdx = dest.FindIndex(p => p.Name.Equals(cp.Name, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx >= 0) dest[existingIdx] = cp;
+                else dest.Add(cp);
             }
         }
 

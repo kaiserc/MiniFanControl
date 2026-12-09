@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -12,6 +14,246 @@ namespace MiniFanControl
     {
         private readonly List<Action> _menuSyncActions = new List<Action>();
 
+        /// <summary>
+        /// NativeWindow subclass attached to child ToolStripDropDown submenus so hovering or
+        /// clicking submenu items never activates the menu or steals foreground focus from a game.
+        /// </summary>
+        private sealed class NoActivateDropDownNativeWindow : NativeWindow
+        {
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_MOUSEACTIVATE)
+                {
+                    m.Result = (IntPtr)MA_NOACTIVATE;
+                    return;
+                }
+                if (m.Msg == WM_NCDESTROY)
+                {
+                    base.WndProc(ref m);
+                    ReleaseHandle();
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        /// <summary>
+        /// Topmost, non-activating ContextMenuStrip for the in-game OSD overlay.
+        /// Keeps the running game in the foreground while the user tweaks OSD settings,
+        /// closes cleanly on Escape or outside clicks, and restores the prior foreground
+        /// window on close unless an action intentionally opens MiniFanControl.
+        /// </summary>
+        private sealed class NonActivatingContextMenuStrip : ContextMenuStrip
+        {
+            private readonly Timer _outsideDismissTimer;
+            private IntPtr _prevForegroundWindow = IntPtr.Zero;
+            private bool _wasMouseBtnDown;
+            public bool SuppressForegroundRestore;
+
+            public NonActivatingContextMenuStrip()
+            {
+                _outsideDismissTimer = new Timer();
+                _outsideDismissTimer.Interval = 40;
+                _outsideDismissTimer.Tick += OnOutsideDismissTick;
+            }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams cp = base.CreateParams;
+                    cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+                    return cp;
+                }
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_MOUSEACTIVATE)
+                {
+                    m.Result = (IntPtr)MA_NOACTIVATE;
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+
+            protected override void OnOpening(CancelEventArgs e)
+            {
+                SuppressForegroundRestore = false;
+                _prevForegroundWindow = CaptureExternalForegroundWindow();
+                base.OnOpening(e);
+            }
+
+            protected override void OnOpened(EventArgs e)
+            {
+                base.OnOpened(e);
+                if (IsHandleCreated)
+                {
+                    try
+                    {
+                        SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                    catch { }
+                }
+                _wasMouseBtnDown = IsAnyMouseButtonDown();
+                _outsideDismissTimer.Start();
+            }
+
+            protected override void OnClosed(ToolStripDropDownClosedEventArgs e)
+            {
+                _outsideDismissTimer.Stop();
+                IntPtr restoreTarget = _prevForegroundWindow;
+                bool suppress = SuppressForegroundRestore;
+                _prevForegroundWindow = IntPtr.Zero;
+                SuppressForegroundRestore = false;
+
+                base.OnClosed(e);
+
+                if (!suppress && restoreTarget != IntPtr.Zero)
+                {
+                    try
+                    {
+                        if (IsWindow(restoreTarget) && GetForegroundWindow() != restoreTarget)
+                            SetForegroundWindow(restoreTarget);
+                    }
+                    catch { }
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _outsideDismissTimer.Stop();
+                    _outsideDismissTimer.Tick -= OnOutsideDismissTick;
+                    _outsideDismissTimer.Dispose();
+                }
+                base.Dispose(disposing);
+            }
+
+            private void OnOutsideDismissTick(object sender, EventArgs e)
+            {
+                if (!Visible)
+                {
+                    _outsideDismissTimer.Stop();
+                    return;
+                }
+
+                try
+                {
+                    bool anyBtnDown = IsAnyMouseButtonDown();
+                    if (anyBtnDown && !_wasMouseBtnDown)
+                    {
+                        Point pt = Control.MousePosition;
+                        if (!IsPointInsideDropDownTree(this, pt))
+                        {
+                            Close(ToolStripDropDownCloseReason.AppClicked);
+                            return;
+                        }
+                    }
+                    _wasMouseBtnDown = anyBtnDown;
+                }
+                catch
+                {
+                    _outsideDismissTimer.Stop();
+                }
+            }
+
+            private static bool IsAnyMouseButtonDown()
+            {
+                return (Control.MouseButtons & (MouseButtons.Left | MouseButtons.Right | MouseButtons.Middle)) != MouseButtons.None;
+            }
+
+            private static bool IsPointInsideDropDownTree(ToolStripDropDown dropDown, Point screenPt)
+            {
+                if (dropDown == null || !dropDown.Visible) return false;
+                if (dropDown.Bounds.Contains(screenPt)) return true;
+
+                for (int i = 0; i < dropDown.Items.Count; i++)
+                {
+                    ToolStripDropDownItem item = dropDown.Items[i] as ToolStripDropDownItem;
+                    if (item != null && item.HasDropDownItems && item.DropDown != null && item.DropDown.Visible)
+                    {
+                        if (IsPointInsideDropDownTree(item.DropDown, screenPt))
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            private static IntPtr CaptureExternalForegroundWindow()
+            {
+                try
+                {
+                    IntPtr fg = GetForegroundWindow();
+                    if (fg == IntPtr.Zero || !IsWindow(fg)) return IntPtr.Zero;
+                    uint fgPid;
+                    GetWindowThreadProcessId(fg, out fgPid);
+                    int selfPid = Process.GetCurrentProcess().Id;
+                    return (fgPid != 0 && (int)fgPid != selfPid) ? fg : IntPtr.Zero;
+                }
+                catch
+                {
+                    return IntPtr.Zero;
+                }
+            }
+        }
+
+        private static void AttachNoActivateToSubmenus(ToolStripItemCollection items)
+        {
+            if (items == null) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                ToolStripDropDownItem item = items[i] as ToolStripDropDownItem;
+                if (item == null || !item.HasDropDownItems) continue;
+
+                ToolStripDropDown dd = item.DropDown;
+                if (dd != null)
+                {
+                    NoActivateDropDownNativeWindow hook = new NoActivateDropDownNativeWindow();
+                    dd.HandleCreated += (s, e) =>
+                    {
+                        try
+                        {
+                            if (dd.IsHandleCreated)
+                            {
+                                int ex = GetWindowLong(dd.Handle, GWL_EXSTYLE);
+                                SetWindowLong(dd.Handle, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
+                                if (hook.Handle != dd.Handle)
+                                    hook.AssignHandle(dd.Handle);
+                            }
+                        }
+                        catch { }
+                    };
+                    dd.Opened += (s, e) =>
+                    {
+                        try
+                        {
+                            if (dd.IsHandleCreated)
+                            {
+                                int ex = GetWindowLong(dd.Handle, GWL_EXSTYLE);
+                                if ((ex & WS_EX_NOACTIVATE) == 0)
+                                    SetWindowLong(dd.Handle, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
+                                SetWindowPos(dd.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                            }
+                        }
+                        catch { }
+                    };
+                    dd.HandleDestroyed += (s, e) =>
+                    {
+                        try
+                        {
+                            if (hook.Handle != IntPtr.Zero)
+                                hook.ReleaseHandle();
+                        }
+                        catch { }
+                    };
+                }
+
+                AttachNoActivateToSubmenus(item.DropDownItems);
+            }
+        }
+
         private void SyncOverlayMenuChecks()
         {
             for (int i = 0; i < _menuSyncActions.Count; i++)
@@ -23,7 +265,7 @@ namespace MiniFanControl
         private ContextMenuStrip BuildOverlayMenu()
         {
             _menuSyncActions.Clear();
-            ContextMenuStrip menu = new ContextMenuStrip();
+            NonActivatingContextMenuStrip menu = new NonActivatingContextMenuStrip();
             menu.Opening += (s, e) =>
             {
                 SyncOverlayMenuChecks();
@@ -33,6 +275,7 @@ namespace MiniFanControl
 
             menu.Items.Add("Configure OSD Overlay Studio...", null, (s, e) =>
             {
+                menu.SuppressForegroundRestore = true;
                 if (RequestOpenOsdConfig != null) RequestOpenOsdConfig(this, EventArgs.Empty);
             });
 
@@ -323,6 +566,7 @@ namespace MiniFanControl
             {
                 if (RequestHideOverlay != null) RequestHideOverlay(this, EventArgs.Empty);
             });
+            AttachNoActivateToSubmenus(menu.Items);
             return menu;
         }
 

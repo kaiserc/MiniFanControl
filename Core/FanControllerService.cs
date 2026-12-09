@@ -55,6 +55,10 @@ namespace MiniFanControl
         private int _sysStallConsecutiveSamples = 0;
         private bool _apuFanStallDetected = false;
         private bool _sysFanStallDetected = false;
+        private DateTime _lastApuStallAlertUtc = DateTime.MinValue;
+        private DateTime _lastSysStallAlertUtc = DateTime.MinValue;
+        private long _lastApuWriteStopwatchTicks = 0;
+        private long _lastSysWriteStopwatchTicks = 0;
 
         private FanStatus _lastStatus;
         private DateTime _rampUntil = DateTime.MinValue;
@@ -81,6 +85,8 @@ namespace MiniFanControl
         public event Action<int> EscalatedFailsafeTriggered;
         public event Action<string> SafetyAlertRaised;
         public event Action WorkerIterationCompleted;
+        public event Action WriteErrorsCleared;
+        public Func<bool> ExternalWatchdogFailsafeCheck;
 
         public FanControllerService(HardwareBackend hw, DemoBackend demo, FanCurveProfile[] builtInProfiles, bool demoMode)
         {
@@ -181,21 +187,33 @@ namespace MiniFanControl
 
         /// <summary>
         /// Resolves the Sys Fan (Fan 2: RAM / NVMe compartment cooler) thermal source:
-        /// selects the highest valid measured temperature across both DDR5 RAM sticks (when includeDdr is enabled
-        /// and readings are measured, not estimated) and both NVMe SSDs.
-        /// Falls back to fallbackApuTemp only when neither measured RAM nor NVMe sensors are available.
+        /// selects the highest fresh measured temperature across both DDR5 RAM sticks (when includeDdr is enabled
+        /// and readings are measured, not estimated) and both NVMe SSDs, expiring cached sources past
+        /// SafetyPolicy.SysAuxSensorStaleTimeout. Below 85°C APU stays decoupled; at >= 85°C APU engages a
+        /// secondary chassis-exhaust assist floor (APU - 15°C) before the 90°C emergency tripwire.
+        /// Falls back to fallbackApuTemp when neither fresh RAM nor NVMe sensors are available.
         /// </summary>
         public static int ResolveSysThermalSource(FanStatus snapshot, int fallbackApuTemp, bool includeDdr, out string sourceLabel)
+        {
+            return ResolveSysThermalSource(snapshot, fallbackApuTemp, includeDdr,
+                snapshot.SampledUtc != DateTime.MinValue ? snapshot.SampledUtc : DateTime.UtcNow,
+                out sourceLabel);
+        }
+
+        public static int ResolveSysThermalSource(FanStatus snapshot, int fallbackApuTemp, bool includeDdr, DateTime nowUtc, out string sourceLabel)
         {
             int maxNvme = 0;
             int maxDdr = 0;
 
-            if (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC)
-                maxNvme = snapshot.NvmeTemp;
-            if (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC && snapshot.Nvme2Temp > maxNvme)
-                maxNvme = snapshot.Nvme2Temp;
+            if (!snapshot.IsNvmeStale(nowUtc))
+            {
+                if (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC)
+                    maxNvme = snapshot.NvmeTemp;
+                if (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC && snapshot.Nvme2Temp > maxNvme)
+                    maxNvme = snapshot.Nvme2Temp;
+            }
 
-            if (includeDdr && !snapshot.IsDdrEstimated)
+            if (includeDdr && !snapshot.IsDdrEstimated && !snapshot.IsDdrStale(nowUtc))
             {
                 if (snapshot.DdrTemp1 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp1 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp1 > maxDdr)
                     maxDdr = snapshot.DdrTemp1;
@@ -205,8 +223,18 @@ namespace MiniFanControl
                     maxDdr = snapshot.DdrTemp;
             }
 
+            int apuAssistFloor = (fallbackApuTemp >= SafetyPolicy.SysApuChassisAssistThresholdC)
+                ? Math.Max(0, fallbackApuTemp - SafetyPolicy.SysApuChassisAssistOffsetC)
+                : 0;
+
             if (maxDdr > 0 || maxNvme > 0)
             {
+                int bestAux = Math.Max(maxDdr, maxNvme);
+                if (apuAssistFloor > bestAux)
+                {
+                    sourceLabel = "APU Assist";
+                    return apuAssistFloor;
+                }
                 if (maxDdr > maxNvme)
                 {
                     sourceLabel = "RAM";
@@ -218,6 +246,17 @@ namespace MiniFanControl
 
             sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? "iGPU" : "CPU";
             return fallbackApuTemp;
+        }
+
+        internal static int ComputeSlewElapsedMs(long lastWriteStopwatchTicks, int fallbackPollMs)
+        {
+            int fallback = Math.Max(100, Math.Min(5000, fallbackPollMs));
+            if (lastWriteStopwatchTicks <= 0) return fallback;
+            long deltaTicks = Stopwatch.GetTimestamp() - lastWriteStopwatchTicks;
+            if (deltaTicks <= 0) return fallback;
+            double elapsedMs = (deltaTicks * 1000.0) / Stopwatch.Frequency;
+            if (elapsedMs < 50.0) return fallback;
+            return Math.Max(100, Math.Min(5000, (int)Math.Round(elapsedMs)));
         }
 
         public bool SysIncludeDdrTemp
@@ -264,6 +303,11 @@ namespace MiniFanControl
                 }
                 return next;
             }
+        }
+
+        public bool IsPausedForSuspend
+        {
+            get { return _hwWorkerPaused; }
         }
 
         public DateTime LastWorkerSampleUtc
@@ -396,6 +440,10 @@ namespace MiniFanControl
                 _lastApuEvalTemp = 0;
                 _lastSysEvalTemp = 0;
                 _emergencyThermalActive = false;
+                _apuStallConsecutiveSamples = 0;
+                _sysStallConsecutiveSamples = 0;
+                _apuFanStallDetected = false;
+                _sysFanStallDetected = false;
             }
             Interlocked.Exchange(ref _lastWorkerSampleUtcTicks, DateTime.UtcNow.Ticks);
             _justResumedFromSuspend = true;
@@ -456,6 +504,7 @@ namespace MiniFanControl
                 _lastApuEvalTemp = 0;
                 _lastSysEvalTemp = 0;
             }
+            if (WriteErrorsCleared != null) WriteErrorsCleared();
             ClearHardwareWriteError();
             RequestImmediateRefresh();
         }
@@ -755,6 +804,37 @@ namespace MiniFanControl
                 return false;
             }
 
+            if (ExternalWatchdogFailsafeCheck != null)
+            {
+                bool watchdogTriggered = false;
+                try { watchdogTriggered = ExternalWatchdogFailsafeCheck(); } catch { }
+                if (watchdogTriggered)
+                {
+                    bool firstLatch = false;
+                    int latchFails = 0;
+                    lock (_stateLock)
+                    {
+                        if (!_readOnlyFailsafeLatched)
+                        {
+                            _readOnlyFailsafeLatched = true;
+                            _latchedAutoRestored = true;
+                            _lastLatchedAutoRetryUtc = DateTime.UtcNow;
+                            _lastHardwareWriteError = "External watchdog restored BIOS Auto (failsafe latch engaged)";
+                            _consecutiveWriteFailures = Math.Max(_consecutiveWriteFailures, SafetyPolicy.MaxConsecutiveWriteFailuresBeforeLatch);
+                            latchFails = _consecutiveWriteFailures;
+                            firstLatch = true;
+                        }
+                    }
+                    if (firstLatch)
+                    {
+                        if (_hw != null) _hw.SetRuntimeFailsafeLatched(true);
+                        WatchdogSupervisor.LogWatchdogEvent("EXTERNAL WATCHDOG FAILSAFE DETECTED: Latching controller read-only so BIOS Auto is preserved without EC write collision.");
+                        if (EscalatedFailsafeTriggered != null) EscalatedFailsafeTriggered(latchFails);
+                    }
+                    return false;
+                }
+            }
+
             // Fresh-user / no-driver safety vs. mid-session driver loss:
             // - If no kernel driver was ever opened (fresh-user onboarding before PawnIO install),
             //   stay cleanly in Safe Read-Only telemetry without tripping a false failsafe banner.
@@ -822,6 +902,11 @@ namespace MiniFanControl
             int pollMs;
             bool sysIncludeDdr;
 
+            bool apuStalled;
+            bool sysStalled;
+            long lastApuWriteTicks;
+            long lastSysWriteTicks;
+
             lock (_stateLock)
             {
                 if (_apuProfile == null && _builtInProfiles != null && _builtInProfiles.Length > 0) _apuProfile = _builtInProfiles[0];
@@ -849,6 +934,10 @@ namespace MiniFanControl
                 slewDown = _slewRateDownPctPerSec;
                 pollMs = _refreshIntervalMs;
                 sysIncludeDdr = _sysIncludeDdrTemp;
+                apuStalled = _apuFanStallDetected;
+                sysStalled = _sysFanStallDetected;
+                lastApuWriteTicks = _lastApuWriteStopwatchTicks;
+                lastSysWriteTicks = _lastSysWriteStopwatchTicks;
             }
 
             // Sensor Validity & Staleness Protection:
@@ -1021,11 +1110,15 @@ namespace MiniFanControl
                     sysUsesNativeEcAuto = (sysProf.BuiltInCode != 3);
                 }
 
-                int maxNvmeForAuto = Math.Max(
-                    (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.NvmeTemp : 0,
-                    (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.Nvme2Temp : 0);
+                int maxNvmeForAuto = 0;
+                if (!snapshot.IsNvmeStale(nowUtc))
+                {
+                    maxNvmeForAuto = Math.Max(
+                        (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.NvmeTemp : 0,
+                        (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.Nvme2Temp : 0);
+                }
                 int maxDdrForAuto = 0;
-                if (sysIncludeDdr && !snapshot.IsDdrEstimated)
+                if (sysIncludeDdr && !snapshot.IsDdrEstimated && !snapshot.IsDdrStale(nowUtc))
                 {
                     if (snapshot.DdrTemp1 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp1 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp1 > maxDdrForAuto)
                         maxDdrForAuto = snapshot.DdrTemp1;
@@ -1035,9 +1128,13 @@ namespace MiniFanControl
                         maxDdrForAuto = snapshot.DdrTemp;
                 }
                 bool measuredDdrHot = maxDdrForAuto >= SafetyPolicy.SysAutoOverrideDdrTempC;
-                if (sysUsesNativeEcAuto && (maxNvmeForAuto >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct || measuredDdrHot))
+                if (sysUsesNativeEcAuto && (maxNvmeForAuto >= SafetyPolicy.SysAutoOverrideNvmeTempC || snapshot.NpuActivityPct >= SafetyPolicy.SysAutoOverrideNpuActivityPct || measuredDdrHot || apuStalled || sysStalled))
                 {
                     sysUsesNativeEcAuto = false;
+                }
+                if (apuUsesNativeEcAuto && (apuStalled || sysStalled))
+                {
+                    apuUsesNativeEcAuto = false;
                 }
 
                 // Explicit BIOS Power Mode override (0=Balanced, 1=Performance, 2=Silent) applies independently
@@ -1101,15 +1198,27 @@ namespace MiniFanControl
                     else
                     {
                         int targetApu = apuProf.EvaluateApu(effectiveApuTemp);
-                        int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
-                        if (slewEnabled && lastApuPct >= 0)
+                        if (apuStalled)
                         {
-                            regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, pollMs, FanCurveProfile.ApuMinSpinPct, isSuperIo);
+                            // Hold stalled APU fan at 100% kick-start until tachometer reports RPM > 0
+                            targetApu = 100;
+                        }
+                        else if (hasDual && sysStalled && targetApu < SafetyPolicy.PairedFanStallAssistMinPct)
+                        {
+                            // Compensate with healthy APU fan while paired Sys fan is stalled
+                            targetApu = SafetyPolicy.PairedFanStallAssistMinPct;
+                        }
+                        int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
+                        if (slewEnabled && !apuStalled && !sysStalled && lastApuPct >= 0)
+                        {
+                            int apuSlewElapsedMs = ComputeSlewElapsedMs(lastApuWriteTicks, pollMs);
+                            regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, apuSlewElapsedMs, FanCurveProfile.ApuMinSpinPct, isSuperIo);
                         }
                         // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
                         // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
                         bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
-                        if (lastApuPct < 0 || apuHwDrifted || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastApuPct != 100))
+                        bool apuStallOverride = (apuStalled || (hasDual && sysStalled)) && lastApuPct != regPct;
+                        if (lastApuPct < 0 || apuHwDrifted || apuStallOverride || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastApuPct != 100))
                         {
                             bool ok = demo ? _demo.SetFan(1, regPct) : _hw.SetFan(1, regPct);
                             if (ok)
@@ -1118,6 +1227,7 @@ namespace MiniFanControl
                                 {
                                     _lastAppliedApuPct = regPct;
                                     _lastApuEvalTemp = effectiveApuTemp;
+                                    _lastApuWriteStopwatchTicks = Stopwatch.GetTimestamp();
                                     if (regPct > 0) _hadActiveHardwareWrites = true;
                                 }
                                 wroteHardware = true;
@@ -1160,14 +1270,26 @@ namespace MiniFanControl
                     else
                     {
                         int targetSys = sysProf.EvaluateSys(sysThermalSource);
-                        int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
-                        if (slewEnabled && lastSysPct >= 0)
+                        if (sysStalled)
                         {
-                            regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, pollMs, FanCurveProfile.SysMinSpinPct, isSuperIo);
+                            // Hold stalled Sys fan at 100% kick-start until tachometer reports RPM > 0
+                            targetSys = 100;
+                        }
+                        else if (apuStalled && targetSys < SafetyPolicy.PairedFanStallAssistMinPct)
+                        {
+                            // Compensate with healthy Sys fan while paired APU fan is stalled
+                            targetSys = SafetyPolicy.PairedFanStallAssistMinPct;
+                        }
+                        int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
+                        if (slewEnabled && !sysStalled && !apuStalled && lastSysPct >= 0)
+                        {
+                            int sysSlewElapsedMs = ComputeSlewElapsedMs(lastSysWriteTicks, pollMs);
+                            regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, sysSlewElapsedMs, FanCurveProfile.SysMinSpinPct, isSuperIo);
                         }
                         // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
                         bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
-                        if (lastSysPct < 0 || sysHwDrifted || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastSysPct != 100))
+                        bool sysStallOverride = (sysStalled || apuStalled) && lastSysPct != regPct;
+                        if (lastSysPct < 0 || sysHwDrifted || sysStallOverride || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastSysPct != 100))
                         {
                             bool ok = demo ? _demo.SetFan(2, regPct) : _hw.SetFan(2, regPct);
                             if (ok)
@@ -1176,6 +1298,7 @@ namespace MiniFanControl
                                 {
                                     _lastAppliedSysPct = regPct;
                                     _lastSysEvalTemp = sysThermalSource;
+                                    _lastSysWriteStopwatchTicks = Stopwatch.GetTimestamp();
                                     _fan2ConsecutiveWriteFailures = 0;
                                     if (regPct > 0) _hadActiveHardwareWrites = true;
                                 }
@@ -1241,6 +1364,9 @@ namespace MiniFanControl
             int lastSysPct;
             bool apuStallTrigger = false;
             bool sysStallTrigger = false;
+            bool apuStallRealert = false;
+            bool sysStallRealert = false;
+            DateTime nowUtc = DateTime.UtcNow;
 
             int apuStallFloor = Math.Max(FanCurveProfile.ApuMinSpinPct + SafetyPolicy.FanStallMarginAboveFloorPct, SafetyPolicy.FanStallMinCommandPct);
             int sysStallFloor = Math.Max(FanCurveProfile.SysMinSpinPct + SafetyPolicy.FanStallMarginAboveFloorPct, SafetyPolicy.FanStallMinCommandPct);
@@ -1259,14 +1385,24 @@ namespace MiniFanControl
                     _apuEverHadRpm = true;
                     _apuStallConsecutiveSamples = 0;
                     _apuFanStallDetected = false;
+                    _lastApuStallAlertUtc = DateTime.MinValue;
                 }
                 else if (!latched && !biosAutoHandsOff && lastApuPct >= apuStallFloor && (_apuEverHadRpm || FanCurveProfile.ApuMaxRpm > 0))
                 {
                     _apuStallConsecutiveSamples++;
-                    if (_apuStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT && !_apuFanStallDetected)
+                    if (_apuStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT)
                     {
-                        _apuFanStallDetected = true;
-                        apuStallTrigger = true;
+                        if (!_apuFanStallDetected)
+                        {
+                            _apuFanStallDetected = true;
+                            _lastApuStallAlertUtc = nowUtc;
+                            apuStallTrigger = true;
+                        }
+                        else if ((nowUtc - _lastApuStallAlertUtc).TotalSeconds >= SafetyPolicy.FanStallRealertIntervalSeconds)
+                        {
+                            _lastApuStallAlertUtc = nowUtc;
+                            apuStallRealert = true;
+                        }
                     }
                 }
                 else
@@ -1279,14 +1415,24 @@ namespace MiniFanControl
                     _sysEverHadRpm = true;
                     _sysStallConsecutiveSamples = 0;
                     _sysFanStallDetected = false;
+                    _lastSysStallAlertUtc = DateTime.MinValue;
                 }
                 else if (hasDual && !latched && !biosAutoHandsOff && lastSysPct >= sysStallFloor && _sysEverHadRpm)
                 {
                     _sysStallConsecutiveSamples++;
-                    if (_sysStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT && !_sysFanStallDetected)
+                    if (_sysStallConsecutiveSamples >= FAN_STALL_CONSECUTIVE_LIMIT)
                     {
-                        _sysFanStallDetected = true;
-                        sysStallTrigger = true;
+                        if (!_sysFanStallDetected)
+                        {
+                            _sysFanStallDetected = true;
+                            _lastSysStallAlertUtc = nowUtc;
+                            sysStallTrigger = true;
+                        }
+                        else if ((nowUtc - _lastSysStallAlertUtc).TotalSeconds >= SafetyPolicy.FanStallRealertIntervalSeconds)
+                        {
+                            _lastSysStallAlertUtc = nowUtc;
+                            sysStallRealert = true;
+                        }
                     }
                 }
                 else
@@ -1299,31 +1445,63 @@ namespace MiniFanControl
             if (apuStallTrigger)
             {
                 WatchdogSupervisor.LogWatchdogEvent(string.Format(
-                    "RUNTIME FAN STALL: APU Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — escalating to 100% kick-start.",
+                    "RUNTIME FAN STALL: APU Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — holding at 100% until RPM recovers.",
                     FAN_STALL_CONSECUTIVE_LIMIT, lastApuPct));
                 bool ok = ExecuteSafetyWrite(demo, () => _hw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(1, 100));
                 if (ok)
                 {
-                    lock (_stateLock) { _lastAppliedApuPct = 100; }
+                    lock (_stateLock) { _lastAppliedApuPct = 100; _lastApuWriteStopwatchTicks = Stopwatch.GetTimestamp(); }
+                }
+                if (hasDual && lastSysPct < SafetyPolicy.PairedFanStallAssistMinPct)
+                {
+                    bool assistOk = ExecuteSafetyWrite(demo,
+                        () => _hw.SetFan(2, SafetyPolicy.PairedFanStallAssistMinPct, HardwareWriteAuthority.SafetyFailsafe),
+                        () => _demo.SetFan(2, SafetyPolicy.PairedFanStallAssistMinPct));
+                    if (assistOk)
+                    {
+                        lock (_stateLock) { _lastAppliedSysPct = SafetyPolicy.PairedFanStallAssistMinPct; _lastSysWriteStopwatchTicks = Stopwatch.GetTimestamp(); }
+                    }
                 }
                 if (SafetyAlertRaised != null)
-                    SafetyAlertRaised(string.Format("APU Fan stall detected (0 RPM at {0}% PWM) — escalated to 100% for cooling safety.", lastApuPct));
+                    SafetyAlertRaised(string.Format("APU Fan stall detected (0 RPM at {0}% PWM) — holding at 100% until RPM recovers.", lastApuPct));
                 escalated = true;
+            }
+            else if (apuStallRealert)
+            {
+                WatchdogSupervisor.LogWatchdogEvent("RUNTIME FAN STALL PERSISTS: APU Fan remains at 0 RPM (held at 100% PWM).");
+                if (SafetyAlertRaised != null)
+                    SafetyAlertRaised("APU Fan stall persists (still 0 RPM — held at 100% PWM). Check blower obstruction.");
             }
 
             if (sysStallTrigger)
             {
                 WatchdogSupervisor.LogWatchdogEvent(string.Format(
-                    "RUNTIME FAN STALL: Sys Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — escalating to 100% kick-start.",
+                    "RUNTIME FAN STALL: Sys Fan reported 0 RPM for {0} consecutive samples while commanded at {1}% PWM — holding at 100% until RPM recovers.",
                     FAN_STALL_CONSECUTIVE_LIMIT, lastSysPct));
                 bool ok = ExecuteSafetyWrite(demo, () => _hw.SetFan(2, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(2, 100));
                 if (ok)
                 {
-                    lock (_stateLock) { _lastAppliedSysPct = 100; }
+                    lock (_stateLock) { _lastAppliedSysPct = 100; _lastSysWriteStopwatchTicks = Stopwatch.GetTimestamp(); }
+                }
+                if (lastApuPct < SafetyPolicy.PairedFanStallAssistMinPct)
+                {
+                    bool assistOk = ExecuteSafetyWrite(demo,
+                        () => _hw.SetFan(1, SafetyPolicy.PairedFanStallAssistMinPct, HardwareWriteAuthority.SafetyFailsafe),
+                        () => _demo.SetFan(1, SafetyPolicy.PairedFanStallAssistMinPct));
+                    if (assistOk)
+                    {
+                        lock (_stateLock) { _lastAppliedApuPct = SafetyPolicy.PairedFanStallAssistMinPct; _lastApuWriteStopwatchTicks = Stopwatch.GetTimestamp(); }
+                    }
                 }
                 if (SafetyAlertRaised != null)
-                    SafetyAlertRaised(string.Format("Sys Fan stall detected (0 RPM at {0}% PWM) — escalated to 100% for cooling safety.", lastSysPct));
+                    SafetyAlertRaised(string.Format("Sys Fan stall detected (0 RPM at {0}% PWM) — holding at 100% until RPM recovers.", lastSysPct));
                 escalated = true;
+            }
+            else if (sysStallRealert)
+            {
+                WatchdogSupervisor.LogWatchdogEvent("RUNTIME FAN STALL PERSISTS: Sys Fan remains at 0 RPM (held at 100% PWM).");
+                if (SafetyAlertRaised != null)
+                    SafetyAlertRaised("Sys Fan stall persists (still 0 RPM — held at 100% PWM). Check blower obstruction.");
             }
 
             return escalated;

@@ -514,6 +514,7 @@ namespace MiniFanControl
                 bool strayFailClosed = (stray != null && stray.IsReadOnly && !stray.IsVerified && !stray.MatchesDmi("NucBox K12", "K12", "GMKtec"));
 
                 // Empty/corrupt payload returns null; single-line JSON with escapes & DMI binding parses cleanly
+                // AND enforces fail-closed external trust (JSON cannot self-assert isVerified:true / isReadOnly:false)
                 bool corruptNull = (DeviceProfile.FromJson("not-json") == null);
                 string singleLineProfileJson = "{\"id\":\"single-line\",\"displayName\":\"Compact: \\\"Test\\\"\",\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"hasDualFans\":true,\"isReadOnly\":false,\"isVerified\":true,\"boundProductName\":\"UM890 Pro\",\"boundBaseBoard\":\"F7BSC\"}";
                 DeviceProfile singleLineParsed = DeviceProfile.FromJson(singleLineProfileJson);
@@ -522,11 +523,14 @@ namespace MiniFanControl
                     && singleLineParsed.DisplayName == "Compact: \"Test\""
                     && singleLineParsed.RegCpuTemp == 0x70
                     && singleLineParsed.HasDualFans
-                    && !singleLineParsed.IsReadOnly
-                    && singleLineParsed.IsVerified
+                    && singleLineParsed.IsReadOnly
+                    && !singleLineParsed.IsVerified
+                    && !singleLineParsed.AllowsActiveWriteControl
+                    && singleLineParsed.TrustLevel == ProfileTrustLevel.CommunityExternal
                     && singleLineParsed.MatchesDmi("UM890 Pro", "F7BSC"));
 
-                // Bound profile matches ONLY source machine DMI, never another Mini PC or a blocklisted machine
+                // Bound profile matches ONLY source machine DMI, never another Mini PC or a blocklisted machine,
+                // and DMI matching alone does not grant write permission without BuiltInVerified trust
                 DeviceProfile bound = new DeviceProfile
                 {
                     Id = "custom-bound",
@@ -534,16 +538,18 @@ namespace MiniFanControl
                     BoundManufacturer = "Minisforum",
                     BoundProductName = "UM890 Pro",
                     BoundBaseBoard = "F7BSC",
-                    IsReadOnly = false,
-                    IsVerified = true
+                    TrustLevel = ProfileTrustLevel.CommunityExternal,
+                    IsReadOnly = true,
+                    IsVerified = false
                 };
+                bound.FreezeCapabilities();
                 DeviceProfile.CustomProfile = bound;
 
                 DeviceProfile matchSame = SystemHardwareInfo.MatchProfile("UM890 Pro", "F7BSC", "AMD Ryzen 9 8945HS", "Minisforum");
                 DeviceProfile matchOther = SystemHardwareInfo.MatchProfile("UnknownBox X1", "OTHER-MB", "AMD Ryzen 7 7840HS", "OtherVendor");
                 DeviceProfile matchBlocklisted = SystemHardwareInfo.MatchProfile("KTHIN", "F7BSC", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
 
-                bool sameMatches = (matchSame != null && matchSame.Id == "custom-bound" && !matchSame.IsReadOnly);
+                bool sameMatches = (matchSame != null && matchSame.Id == "custom-bound" && matchSame.IsReadOnly && !matchSame.AllowsActiveWriteControl);
                 bool otherRejected = (matchOther != null && matchOther.Id == "unknown-safe" && matchOther.IsReadOnly);
                 bool blocklistWins = (matchBlocklisted != null && matchBlocklisted.Id == "unknown-safe" && matchBlocklisted.IsReadOnly);
 

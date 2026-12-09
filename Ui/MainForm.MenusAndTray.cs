@@ -346,9 +346,10 @@ namespace MiniFanControl
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            if (_controller != null) _controller.PauseForSuspend();
             bool timerWasEnabled = _refreshTimer != null && _refreshTimer.Enabled;
-            if (_refreshTimer != null) _refreshTimer.Stop();
+            bool pausedForCalibration = false;
+            System.Windows.Forms.Timer calibWatchdogKeepAlive = new System.Windows.Forms.Timer { Interval = 750 };
+            calibWatchdogKeepAlive.Tick += (s, ev) => PulseWatchdogHeartbeat();
 
             try
             {
@@ -359,6 +360,7 @@ namespace MiniFanControl
                     _demoMode,
                     prog =>
                     {
+                        PulseWatchdogHeartbeat();
                         _statusBarLabel.Text = "↻ " + (prog.PhaseTitle ?? "Calibrating fans...");
                         FanStatus st = prog.LiveStatus;
                         if (st.CpuTemp > 0)
@@ -376,7 +378,30 @@ namespace MiniFanControl
                                 _overlayForm.UpdateMetrics(st, "Calib", _hasDualFans);
                         }
                     },
-                    _themePref))
+                    _themePref,
+                    () => _lastStatus,
+                    active =>
+                    {
+                        if (active)
+                        {
+                            if (_controller != null) _controller.PauseForSuspend();
+                            if (_refreshTimer != null) _refreshTimer.Stop();
+                            pausedForCalibration = true;
+                            PulseWatchdogHeartbeat();
+                            if (!calibWatchdogKeepAlive.Enabled) calibWatchdogKeepAlive.Start();
+                        }
+                        else
+                        {
+                            calibWatchdogKeepAlive.Stop();
+                            PulseWatchdogHeartbeat();
+                            if (pausedForCalibration)
+                            {
+                                if (_controller != null) _controller.ResumeFromSuspend(false);
+                                if (_refreshTimer != null && timerWasEnabled) _refreshTimer.Start();
+                                pausedForCalibration = false;
+                            }
+                        }
+                    }))
                 {
                     if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null && !dlg.Result.WasCanceled)
                     {
@@ -414,9 +439,15 @@ namespace MiniFanControl
             }
             finally
             {
-                if (_controller != null) _controller.ResumeFromSuspend(false);
-                if (_refreshTimer != null && timerWasEnabled)
-                    _refreshTimer.Start();
+                calibWatchdogKeepAlive.Stop();
+                calibWatchdogKeepAlive.Dispose();
+                PulseWatchdogHeartbeat();
+                if (pausedForCalibration)
+                {
+                    if (_controller != null) _controller.ResumeFromSuspend(false);
+                    if (_refreshTimer != null && timerWasEnabled)
+                        _refreshTimer.Start();
+                }
             }
         }
 
@@ -429,7 +460,7 @@ namespace MiniFanControl
         internal void ShowSetupAssistantDialog(bool manual)
         {
             if (_isUnitTest) return;
-            using (SetupAssistantDialog dlg = new SetupAssistantDialog(this, _isDarkMode, _themePref, _showSetupAssistant, IsReadOnlyMonitoringMode))
+            using (SetupAssistantDialog dlg = new SetupAssistantDialog(this, _isDarkMode, _themePref, _showSetupAssistant, IsReadOnlyMonitoringMode, () => _lastStatus))
             {
                 dlg.ShowDialog(this);
                 _showSetupAssistant = dlg.ShowOnStartupIfUncalibrated;
@@ -547,7 +578,7 @@ namespace MiniFanControl
 
             AddToolMenuItem(menu,
                 "✨ First-Time Setup Assistant & Auto-Tune Guide...",
-                "Opens the 2-step guided setup to calibrate your fan spin-up floor and generate an Auto-Tuned curve.",
+                "Opens the 2-step guided setup to calibrate your fan spin-up floor and generate an Auto-Tuned curve.\r\n⚠ Fans drop to 0 RPM briefly during calibration — best run when your PC is idle.",
                 (s, e) => ShowSetupAssistantDialog(true));
             menu.Items.Add(new ToolStripSeparator());
 
@@ -557,7 +588,7 @@ namespace MiniFanControl
                     FanCurveProfile.LastCalibratedDate, FanCurveProfile.ApuMinSpinPct);
             AddToolMenuItem(menu,
                 calMenuLabel,
-                "Measures each fan's real minimum spin-up PWM floor (+2% safety margin) and max RPM so curves never stall blower motors.",
+                "Measures each fan's real minimum spin-up PWM floor (+2% safety margin) and max RPM.\r\n⚠ Fans drop to 0 RPM briefly per pass — run when idle with no games or heavy tasks running.",
                 (s, e) => RunGuiFanCalibration());
 
             string layoutLabel = _hasDualFans
@@ -622,8 +653,8 @@ namespace MiniFanControl
 
             AddToolMenuItem(menu,
                 "✨ Auto-Tune Optimal Fan Curve (from Telemetry & Calibration)...",
-                "Synthesizes a quiet 5-point fan curve around your calibrated spin floor and current BIOS TDP envelope.",
-                (s, e) => RunAutoTuneCurve());
+                "Synthesizes a quiet 5-point fan curve around your calibrated spin floor and current BIOS TDP envelope.\r\n⚠ Best run when your PC is idle so your idle thermal baseline is accurate.",
+                (s, e) => RunAutoTuneCurveInteractive(this, false));
 
             AddToolMenuItem(menu,
                 "📋 Copy Active Fan Curve to Clipboard (Share Curve)...",
@@ -1357,7 +1388,7 @@ namespace MiniFanControl
             menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem linksItem = new ToolStripMenuItem("Tools && Drivers");
             linksItem.DropDownItems.Add("✨ Setup Assistant & Auto-Tune Guide...", null, (s, e) => ShowSetupAssistantDialog(true));
-            linksItem.DropDownItems.Add("Calibrate Fans...", null, (s, e) => RunGuiFanCalibration());
+            linksItem.DropDownItems.Add("Calibrate Fans (Run When Idle)...", null, (s, e) => RunGuiFanCalibration());
             linksItem.DropDownItems.Add("Export Hardware && EC Probe Report...", null, (s, e) => ExportHardwareProbeReport());
             linksItem.DropDownItems.Add("Detected Hardware && Multi-Model Info...", null, (s, e) => ShowHardwareCompatibilityDialog());
             linksItem.DropDownItems.Add(new ToolStripSeparator());

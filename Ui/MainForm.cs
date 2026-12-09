@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.6.0";
+        public const string APP_VERSION         = "1.6.1";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -220,11 +220,7 @@ namespace MiniFanControl
 
         private DateTime _rampUntil = DateTime.MinValue;
 
-        private Process _watchdogProcess;
-        private EventWaitHandle _watchdogHeartbeatEvent;
-        private EventWaitHandle _watchdogShutdownEvent;
-        private EventWaitHandle _watchdogReadyEvent;
-        private readonly object _watchdogLock = new object();
+        private readonly WatchdogHost _watchdogHost = new WatchdogHost();
         private volatile string _uiWriteErrorBannerDetail = null;
         private volatile int _uiWriteErrorFailCount = 0;
         private readonly Dictionary<string, DateTime> _trayAlertLastShownUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
@@ -294,7 +290,6 @@ namespace MiniFanControl
                 return !_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.IsInherentlyReadOnly;
             }
         }
-        private volatile bool _watchdogStarted = false;
         private SessionEndingEventHandler _sessionEndingHandler;
         private PowerModeChangedEventHandler _powerModeChangedHandler;
         private string _pendingActionText = null;
@@ -474,6 +469,8 @@ namespace MiniFanControl
             _sysInfo = SystemHardwareInfo.Detect();
             _hw.Profile = _sysInfo.MatchedProfile;
             _controller = new FanControllerService(_hw, _demo, _builtInProfiles, startInDemo);
+            _controller.ExternalWatchdogFailsafeCheck = () => _watchdogHost.IsExternalFailsafeTriggered();
+            _controller.WriteErrorsCleared += () => _watchdogHost.ClearExternalFailsafe();
             if (_demoMode && _demo != null)
             {
                 try
@@ -614,9 +611,14 @@ namespace MiniFanControl
                 _refreshTimer.Start();
 
                 _logoSpinTimer = new System.Windows.Forms.Timer { Interval = 40 };
+                bool isWindowActive = true;
+                Activated += (s, e) => { isWindowActive = true; };
+                Deactivate += (s, e) => { isWindowActive = false; };
                 _logoSpinTimer.Tick += (s, e) =>
                 {
-                    if (_isSystemSuspended || IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+                    // Pause 25 Hz logo animation while minimized, hidden, suspended, or unfocused
+                    // so background gaming / desktop sessions incur zero idle UI repaints.
+                    if (_isSystemSuspended || IsDisposed || !Visible || !isWindowActive || WindowState == FormWindowState.Minimized) return;
                     if (_headerLogoBox == null || !_headerLogoBox.Visible) return;
 
                     float stepDeg;
@@ -801,10 +803,11 @@ namespace MiniFanControl
 
             _controller.WorkerIterationCompleted += () =>
             {
-                // When the display is off (screen timeout before S0ix), Windows Desktop Activity Moderator (DAM)
-                // can throttle WinForms WM_TIMER ticks even while the hardware worker is healthy. Keep the
-                // watchdog heartbeat alive from the worker so DAM throttling never trips false failsafes.
-                if (_isDisplayOff && !_isSystemSuspended)
+                // Keep the watchdog heartbeat alive directly from a healthy, unpaused HardwareWorker
+                // loop so temporary UI-thread stalls (modal/file dialogs, Task Scheduler COM, window moves,
+                // or DAM screen-off throttling) never false-trigger an EC-colliding failsafe restore.
+                // If HardwareWorker itself hangs or exits, heartbeat stops and watchdog restores BIOS Auto.
+                if (!_isSystemSuspended && _controller != null && !_controller.IsPausedForSuspend)
                 {
                     PulseWatchdogHeartbeat();
                 }
@@ -816,25 +819,10 @@ namespace MiniFanControl
         private void CheckWatchdogHealth()
         {
             if (_resourcesCleanedUp) return;
-            int exitedPid = -1;
-            int exitCode = -1;
-            bool shouldRestart = false;
-            lock (_watchdogLock)
-            {
-                if (_watchdogStarted && _watchdogProcess != null)
-                {
-                    bool hasExited = false;
-                    try { hasExited = _watchdogProcess.HasExited; } catch { }
-                    if (hasExited)
-                    {
-                        _watchdogStarted = false;
-                        try { exitedPid = _watchdogProcess.Id; } catch { }
-                        try { exitCode = _watchdogProcess.ExitCode; } catch { }
-                        shouldRestart = true;
-                    }
-                }
-            }
-            if (!shouldRestart) return;
+            int exitedPid;
+            int exitCode;
+            if (!_watchdogHost.CheckUnexpectedExit(out exitedPid, out exitCode))
+                return;
 
             WatchdogSupervisor.LogWatchdogEvent(string.Format("ALERT: Safety watchdog supervisor process PID {0} exited unexpectedly (code {1}). Attempting automatic restart...",
                 exitedPid, exitCode));
@@ -1052,113 +1040,17 @@ namespace MiniFanControl
 
         private void StartWatchdogSupervisor()
         {
-            if (_watchdogStarted && _watchdogProcess != null && !_watchdogProcess.HasExited) return;
-
-            try
-            {
-                int myPid = Process.GetCurrentProcess().Id;
-                bool createdHb, createdSd, createdReady;
-                _watchdogHeartbeatEvent = WatchdogSupervisor.CreateOrOpenEvent(WatchdogSupervisor.GetHeartbeatEventName(myPid), EventResetMode.AutoReset, out createdHb, WatchdogIpcRole.Signaler);
-                _watchdogShutdownEvent = WatchdogSupervisor.CreateOrOpenEvent(WatchdogSupervisor.GetShutdownEventName(myPid), EventResetMode.ManualReset, out createdSd, WatchdogIpcRole.Signaler);
-                _watchdogReadyEvent = WatchdogSupervisor.CreateOrOpenEvent(WatchdogSupervisor.GetReadyEventName(myPid), EventResetMode.ManualReset, out createdReady, WatchdogIpcRole.Waiter);
-
-                if (_watchdogHeartbeatEvent == null || _watchdogShutdownEvent == null || _watchdogReadyEvent == null)
-                {
-                    WatchdogSupervisor.LogWatchdogEvent("Failed to create secure IPC events for watchdog. Supervisor not started.");
-                    StopWatchdogSupervisorGracefully();
-                    _watchdogStarted = false;
-                    return;
-                }
-
-                string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-                string helperPath = Path.Combine(exeDir, "minifan-helper.exe");
-                if (!File.Exists(helperPath))
-                {
-                    helperPath = Path.Combine(exeDir, "MiniFanControl.exe");
-                }
-
-                if (File.Exists(helperPath))
-                {
-                    string args = string.Format("watchdog --pid {0} --timeout 3500{1}", myPid, _demoMode ? " --demo" : "");
-                    ProcessStartInfo psi = new ProcessStartInfo
-                    {
-                        FileName = helperPath,
-                        Arguments = args,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WindowStyle = ProcessWindowStyle.Hidden
-                    };
-                    _watchdogProcess = Process.Start(psi);
-                    if (_watchdogProcess != null && !_watchdogProcess.HasExited)
-                    {
-                        // Explicit handshake: Wait up to 3000ms for child helper to verify IPC and enter monitor loop
-                        bool readySignaled = _watchdogReadyEvent.WaitOne(3000);
-                        if (readySignaled && !_watchdogProcess.HasExited)
-                        {
-                            _watchdogStarted = true;
-                            WatchdogSupervisor.LogWatchdogEvent(string.Format("Supervisor process PID {0} launched and completed handshake for parent PID {1}.", _watchdogProcess.Id, myPid));
-                        }
-                        else
-                        {
-                            _watchdogStarted = false;
-                            WatchdogSupervisor.LogWatchdogEvent(string.Format("Supervisor process PID {0} failed handshake (ready={1}, hasExited={2}).",
-                                _watchdogProcess.Id, readySignaled, _watchdogProcess.HasExited));
-                            StopWatchdogSupervisorGracefully();
-                        }
-                    }
-                    else
-                    {
-                        _watchdogStarted = false;
-                        WatchdogSupervisor.LogWatchdogEvent("Watchdog process failed to stay running after launch.");
-                        StopWatchdogSupervisorGracefully();
-                    }
-                }
-                else
-                {
-                    _watchdogStarted = false;
-                    WatchdogSupervisor.LogWatchdogEvent("Watchdog helper executable not found: " + helperPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                _watchdogStarted = false;
-                WatchdogSupervisor.LogWatchdogEvent("Exception while starting watchdog supervisor: " + ex.Message);
-            }
+            _watchdogHost.Start(_demoMode);
         }
 
         private void PulseWatchdogHeartbeat()
         {
-            if (_watchdogHeartbeatEvent != null)
-            {
-                try { _watchdogHeartbeatEvent.Set(); } catch { }
-            }
+            _watchdogHost.PulseHeartbeat();
         }
 
         private void StopWatchdogSupervisorGracefully()
         {
-            lock (_watchdogLock)
-            {
-                try
-                {
-                    if (_watchdogShutdownEvent != null)
-                    {
-                        _watchdogShutdownEvent.Set();
-                    }
-                    if (_watchdogProcess != null && !_watchdogProcess.HasExited)
-                    {
-                        _watchdogProcess.WaitForExit(1000);
-                    }
-                }
-                catch { }
-                finally
-                {
-                    _watchdogStarted = false;
-                    if (_watchdogReadyEvent != null) { try { _watchdogReadyEvent.Close(); } catch { } _watchdogReadyEvent = null; }
-                    if (_watchdogHeartbeatEvent != null) { try { _watchdogHeartbeatEvent.Close(); } catch { } _watchdogHeartbeatEvent = null; }
-                    if (_watchdogShutdownEvent != null) { try { _watchdogShutdownEvent.Close(); } catch { } _watchdogShutdownEvent = null; }
-                    if (_watchdogProcess != null) { try { _watchdogProcess.Dispose(); } catch { } _watchdogProcess = null; }
-                }
-            }
+            _watchdogHost.StopGracefully();
         }
 
         private EventWaitHandle _showAppEvent = null;
@@ -2143,6 +2035,7 @@ namespace MiniFanControl
             try
             {
                 bool ok = _controller != null && _controller.ApplyAutoAll();
+                if (ok) _watchdogHost.ClearExternalFailsafe();
 
                 if (_curveCanvas != null)
                 {
@@ -2182,40 +2075,14 @@ namespace MiniFanControl
             return Path.Combine(startup, "K12FanControl.bat");
         }
 
-        private static bool RunSchTasksCommand(string arguments)
-        {
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo("schtasks.exe", arguments)
-                {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (Process proc = Process.Start(psi))
-                {
-                    if (proc == null) return false;
-                    proc.WaitForExit(3000);
-                    return proc.HasExited && proc.ExitCode == 0;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private bool IsScheduledTaskAutostartEnabled()
         {
-            return RunSchTasksCommand(string.Format("/Query /TN \"{0}\"", SCHTASK_NAME));
+            return AutostartTaskManager.IsTaskRegistered(SCHTASK_NAME);
         }
 
         private bool IsAutostartEnabled()
         {
-            if (File.Exists(GetAutostartPath()) || File.Exists(GetLegacyAutostartPath()))
-                return true;
-            return IsScheduledTaskAutostartEnabled();
+            return AutostartTaskManager.IsAnyAutostartEnabled(SCHTASK_NAME, GetAutostartPath(), GetLegacyAutostartPath());
         }
 
         private void ToggleAutostart()
@@ -2227,28 +2094,35 @@ namespace MiniFanControl
                 if (_autostartCb.Checked)
                 {
                     string exePath = Application.ExecutablePath;
-                    // Try creating a UAC-free Elevated Windows Scheduled Task first (RadeonTuner pattern)
-                    string createArgs = string.Format("/Create /F /RL HIGHEST /SC ONLOGON /TN \"{0}\" /TR \"\\\"{1}\\\" --minimized\"", SCHTASK_NAME, exePath);
-                    bool taskCreated = RunSchTasksCommand(createArgs);
+                    // Register logon task via in-process Windows Task Scheduler 2.0 COM API
+                    bool isElevatedTask;
+                    string taskErr;
+                    bool taskCreated = AutostartTaskManager.TryRegisterLogonTask(SCHTASK_NAME, exePath, "--minimized", out isElevatedTask, out taskErr);
                     if (taskCreated)
                     {
-                        if (File.Exists(path)) File.Delete(path);
-                        if (File.Exists(legacyPath)) File.Delete(legacyPath);
-                        _statusBarLabel.Text = "✓ Elevated Autostart enabled (UAC-free Scheduled Task)";
+                        AutostartTaskManager.CleanupLegacyStartupFiles(path, legacyPath);
+                        _statusBarLabel.Text = isElevatedTask
+                            ? "✓ Elevated Autostart enabled (UAC-free Scheduled Task)"
+                            : "✓ Autostart enabled (Windows Scheduled Task)";
                     }
                     else
                     {
-                        File.WriteAllText(path, string.Format("@echo off\r\nstart \"\" \"{0}\" --minimized\r\n", exePath));
-                        if (File.Exists(legacyPath)) File.Delete(legacyPath);
-                        _statusBarLabel.Text = "✓ Autostart enabled (Startup folder)";
+                        throw new InvalidOperationException(taskErr ?? "Unable to register Scheduled Task.");
                     }
                 }
                 else
                 {
-                    RunSchTasksCommand(string.Format("/Delete /F /TN \"{0}\"", SCHTASK_NAME));
-                    if (File.Exists(path)) File.Delete(path);
-                    if (File.Exists(legacyPath)) File.Delete(legacyPath);
-                    _statusBarLabel.Text = "✓ Autostart disabled";
+                    string disableErr;
+                    bool removed = AutostartTaskManager.DisableAllAutostart(SCHTASK_NAME, path, legacyPath, out disableErr);
+                    if (!removed && AutostartTaskManager.IsTaskRegistered(SCHTASK_NAME))
+                    {
+                        _errorBanner.Text = "⚠ Run MiniFanControl as Administrator to remove the elevated Scheduled Task (" + (disableErr ?? "Access denied") + ")";
+                        _errorBanner.Visible = true;
+                    }
+                    else
+                    {
+                        _statusBarLabel.Text = "✓ Autostart disabled";
+                    }
                 }
             }
             catch (Exception ex)

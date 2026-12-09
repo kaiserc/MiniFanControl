@@ -74,6 +74,26 @@ $targets = @(
         Pattern     = '(APP_VERSION\s*=\s*")\d+\.\d+\.\d+(")'
         Replacement = ('${{1}}{0}${{2}}' -f $ver)
         Label       = "Ui/MainForm.cs (APP_VERSION)"
+    },
+    @{
+        Path        = Join-Path $root "assets\badges\release.svg"
+        Pattern     = '(Release:\s*v)\d+\.\d+\.\d+'
+        Replacement = ('${{1}}{0}' -f $ver)
+        Label       = "assets/badges/release.svg (aria/title)"
+        ReplaceAll  = $true
+    },
+    @{
+        Path        = Join-Path $root "assets\badges\release.svg"
+        Pattern     = '(>v)\d+\.\d+\.\d+(</text>)'
+        Replacement = ('${{1}}{0}${{2}}' -f $ver)
+        Label       = "assets/badges/release.svg (label text)"
+        ReplaceAll  = $true
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(\[!\[Release:\s*v)\d+\.\d+\.\d+(\]\(assets/badges/release\.svg\))'
+        Replacement = ('${{1}}{0}${{2}}' -f $ver)
+        Label       = "README.md (Release badge alt)"
     }
 )
 
@@ -84,7 +104,7 @@ foreach ($t in $targets) {
     if (-not $rx.IsMatch($raw)) {
         throw "Expected version pattern not found in $($t.Label)"
     }
-    $updated = $rx.Replace($raw, $t.Replacement, 1)
+    $updated = if ($t.ReplaceAll) { $rx.Replace($raw, $t.Replacement) } else { $rx.Replace($raw, $t.Replacement, 1) }
     if ($updated -ne $raw) {
         if ($Check) {
             $drifted += $t.Label

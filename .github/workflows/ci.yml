@@ -41,7 +41,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           dotnet build MiniFanControl.csproj -c Release -f net10.0-windows
           dotnet build Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
-          dotnet tool install --global dotnet-coverage --version 17.*
+          dotnet tool install --global dotnet-coverage --version 17.14.2
           dotnet-coverage collect --output coverage.cobertura.xml --output-format cobertura -- "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe" hw-matrix
@@ -105,7 +105,7 @@ jobs:
       - name: Install Inno Setup (for Installer Compilation)
         shell: cmd
         run: |
-          choco install innosetup --no-progress
+          choco install innosetup --version=6.7.1 --no-progress
 
       - name: Verify Automated Release Packaging
         shell: cmd
@@ -159,7 +159,7 @@ jobs:
 
       - name: Sign Core Binaries via SignPath
         if: steps.signpath-config.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
@@ -194,7 +194,7 @@ jobs:
         if: steps.signpath-config.outputs.enabled == 'true'
         shell: cmd
         run: |
-          choco install innosetup --no-progress
+          choco install innosetup --version=6.7.1 --no-progress
 
       - name: Package Portable ZIP & Installer Using Signed Core Binaries
         if: steps.signpath-config.outputs.enabled == 'true'
@@ -213,7 +213,7 @@ jobs:
 
       - name: Sign Windows Installer via SignPath
         if: steps.signpath-config.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
