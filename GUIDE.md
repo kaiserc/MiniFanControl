@@ -346,10 +346,6 @@ During calibration, if the secondary fan tachometer register remains at 0 RPM ac
 
 MiniFanControl includes a built-in, floating on-screen display inspired by CapFrameX, allowing you to monitor temperatures, watts, and RPMs in real time over games, 3D benchmarks, and media players.
 
-| Horizontal DF Corner In-Game OSD | Vertical Full Audit In-Game OSD (12C/24T Zen5/5c + Twin DF Graphs) |
-| :---: | :---: |
-| <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="100%" /> | <img src="assets/ingame-osd-vertical-full.jpg" alt="MiniFanControl In-Game Vertical Full Audit OSD Overlay with Zen5/Zen5c Core & Thread Grids, Dual-DIMM DDR5, Dual NVMe, and Digital Foundry Twin Graphs" width="100%" /> |
-
 ### OSD Studio Tab Overview
 Click the **`OSD Studio`** tab in the main window to open the full configuration studio:
 

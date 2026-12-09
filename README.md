@@ -90,9 +90,9 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | **HWiNFO64 / CapFrameX `Global\Access_*` Bus Mutex Coexistence** | âœ… Full 4-bus locking | âš ï¸ Depends on plugin | âŒ No |
 | **DDR5 SPD5118 `Î”T`, Zen5/5c Core Grids & Hook-Free DF OSD** | âœ… Native built-in | âŒ External tools required | âŒ No |
 
-| Horizontal DF Corner In-Game OSD | Vertical Full Audit In-Game OSD (12C/24T Zen5/5c + Twin DF Graphs) |
-| :---: | :---: |
-| <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="100%" /> | <img src="assets/ingame-osd-vertical-full.jpg" alt="MiniFanControl In-Game Vertical Full Audit OSD Overlay with Zen5/Zen5c Core & Thread Grids, Dual-DIMM DDR5, Dual NVMe, and Digital Foundry Twin Graphs" width="100%" /> |
+<p align="center">
+  <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="85%" />
+</p>
 
 ---
 
