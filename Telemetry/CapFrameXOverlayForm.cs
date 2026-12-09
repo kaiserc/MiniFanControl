@@ -704,12 +704,14 @@ namespace MiniFanControl
                 // When overlay is fully populated and exceeds monitor working area, proportionally compress to fit above taskbar
                 if (ClampToScreen && totalH > maxAllowedH && maxAllowedH > 200)
                 {
-                    // Stage A: First compress graph heights if graphs are active (keep Trend readable >= 52px)
+                    // Stage A: First compress graph heights if graphs are active (keep Trend >= 52px on 1080p+)
                     int excess = totalH - maxAllowedH;
                     if (graphH > 0)
                     {
-                        int minGraphH = (int)Math.Max(52, Math.Round(56 * sc));
-                        float compressRatio = Math.Max(0.45f, (float)(graphH - excess) / Math.Max(1, graphH));
+                        int minGraphH = (maxAllowedH >= 900)
+                            ? (int)Math.Max(52, Math.Round(56 * sc))
+                            : (int)Math.Max(35, Math.Round(40 * sc));
+                        float compressRatio = Math.Max(0.40f, (float)(graphH - excess) / Math.Max(1, graphH));
                         baseGraphH = Math.Max(minGraphH, (int)Math.Round(baseGraphH * compressRatio));
                         dfFtH = (DfGraphStyle && !DfCornerInset) ? GetDfFrametimeHeight(sc, baseGraphH) : baseGraphH;
                         dfFpsH = DfGraphStyle ? (DfCornerInset ? GetDfFramerateHeight(sc, baseGraphH) + (int)Math.Round(22 * sc) : GetDfFramerateHeight(sc, baseGraphH)) : 0;
@@ -725,13 +727,13 @@ namespace MiniFanControl
                         totalH = topH + rowsH + graphH;
                     }
 
-                    // Stage B: If still exceeding (e.g. Full Audit with 12C+24T grids at 1080p), apply proportional scale
-                    // while preserving a readable minimum Trend graph height (>= 48px)
+                    // Stage B: If still exceeding (e.g. Full Audit at 1080p or 185% 4K tier on 768p), apply proportional scale
                     if (totalH > maxAllowedH)
                     {
                         float fitFactor = Math.Max(0.55f, (float)maxAllowedH / Math.Max(1, totalH));
                         sc = Math.Max(0.65f, sc * fitFactor);
-                        baseGraphH = (int)Math.Max(48, Math.Round(baseGraphH * fitFactor));
+                        int stageBMinGraph = (maxAllowedH >= 900) ? 48 : 32;
+                        baseGraphH = (int)Math.Max(stageBMinGraph, Math.Round(baseGraphH * fitFactor));
                         rowH = (int)Math.Max(15, Math.Round(rowH * fitFactor));
                         topH = (int)Math.Round(24 * sc);
                         subGridH = graphsOnly ? 0 : GetCpuSubGridHeight(true, sc, rowH);
