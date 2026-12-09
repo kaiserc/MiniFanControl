@@ -87,7 +87,7 @@ echo.
 set TEST_ERR=%ERRORLEVEL%
 type "%TEMP%\tests.log"
 if %TEST_ERR% neq 0 (
-    echo [ERROR] Automated self-tests failed!
+    echo [ERROR] Automated self-tests failed ^(exit code %TEST_ERR%^)!
     for /f "delims=" %%L in ('type "%TEMP%\tests.log" ^| findstr /V /C:"[PASS]" ^| findstr /C:"[FAIL]" /C:"Result:" /C:"Unhandled" /C:"Exception:" /C:"[ERROR]"') do (
         echo ::error file=Tests/SelfTestSuite.cs::%%L
     )

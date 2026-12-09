@@ -97,9 +97,14 @@ $targets = @(
     }
 )
 
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$utf8WithBom = New-Object System.Text.UTF8Encoding($true)
+
 $drifted = @()
 foreach ($t in $targets) {
-    $raw = Get-Content $t.Path -Raw
+    $rawBytes = [System.IO.File]::ReadAllBytes($t.Path)
+    $hasBom = ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF)
+    $raw = [System.IO.File]::ReadAllText($t.Path, [System.Text.Encoding]::UTF8)
     $rx = New-Object System.Text.RegularExpressions.Regex($t.Pattern)
     if (-not $rx.IsMatch($raw)) {
         throw "Expected version pattern not found in $($t.Label)"
@@ -109,7 +114,8 @@ foreach ($t in $targets) {
         if ($Check) {
             $drifted += $t.Label
         } else {
-            Set-Content -Path $t.Path -Value $updated -NoNewline -Encoding UTF8
+            $outEncoding = if ($hasBom) { $utf8WithBom } else { $utf8NoBom }
+            [System.IO.File]::WriteAllText($t.Path, $updated, $outEncoding)
             Write-Host "[SYNC] Updated $($t.Label) -> $ver"
         }
     }

@@ -847,24 +847,50 @@ namespace MiniFanControl
             string menuDisposeDetail = "";
             try
             {
-                using (MainForm mf = new MainForm(true, true, true))
+                // Run on a dedicated STA thread so WinForms' ThreadContext / ModalMenuFilter
+                // tears down cleanly on thread exit before CLR shutdown (avoids 0xC000041D on .NET 4.8).
+                Exception menuEx = null;
+                System.Threading.Thread staThread = new System.Threading.Thread(() =>
                 {
-                    IntPtr h = mf.Handle; // ensure window handle exists for BeginInvoke
-                    System.Windows.Forms.ContextMenuStrip cm = new System.Windows.Forms.ContextMenuStrip();
-                    cm.Items.Add("Item A");
-                    cm.Show(new System.Drawing.Point(-4000, -4000));
-                    bool wasVisible = cm.Visible;
+                    try
+                    {
+                        using (MainForm mf = new MainForm(true, true, true))
+                        {
+                            IntPtr h = mf.Handle; // ensure window handle exists for BeginInvoke
+                            System.Windows.Forms.ContextMenuStrip cm = new System.Windows.Forms.ContextMenuStrip();
+                            cm.Items.Add("Item A");
+                            cm.Show(new System.Drawing.Point(-4000, -4000));
+                            bool wasVisible = cm.Visible;
 
-                    mf.SafeDisposeContextMenuDeferred(cm);
-                    bool closedImmediately = !cm.Visible;
-                    bool deferredNotDisposedYet = !cm.IsDisposed;
+                            mf.SafeDisposeContextMenuDeferred(cm);
+                            bool closedImmediately = !cm.Visible;
+                            bool deferredNotDisposedYet = !cm.IsDisposed;
 
-                    System.Windows.Forms.Application.DoEvents();
-                    bool disposedAfterPump = cm.IsDisposed;
+                            System.Windows.Forms.Application.DoEvents();
+                            bool disposedAfterPump = cm.IsDisposed;
 
-                    menuDisposeOk = (h != IntPtr.Zero) && wasVisible && closedImmediately && deferredNotDisposedYet && disposedAfterPump;
-                    menuDisposeDetail = string.Format("WasVis={0}, ClosedSync={1}, Deferred={2}, DisposedAfterPump={3}",
-                        wasVisible, closedImmediately, deferredNotDisposedYet, disposedAfterPump);
+                            menuDisposeOk = (h != IntPtr.Zero) && wasVisible && closedImmediately && deferredNotDisposedYet && disposedAfterPump;
+                            menuDisposeDetail = string.Format("WasVis={0}, ClosedSync={1}, Deferred={2}, DisposedAfterPump={3}",
+                                wasVisible, closedImmediately, deferredNotDisposedYet, disposedAfterPump);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        menuEx = ex;
+                    }
+                });
+                staThread.SetApartmentState(System.Threading.ApartmentState.STA);
+                staThread.IsBackground = true;
+                staThread.Start();
+                if (!staThread.Join(10000))
+                {
+                    menuDisposeOk = false;
+                    menuDisposeDetail = "STA menu disposal test timed out";
+                }
+                else if (menuEx != null)
+                {
+                    menuDisposeOk = false;
+                    menuDisposeDetail = menuEx.Message;
                 }
             }
             catch (Exception ex) { menuDisposeDetail = ex.Message; }
