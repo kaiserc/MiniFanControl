@@ -185,9 +185,14 @@ namespace MiniFanControl
             {
                 if (_mainForm != null)
                 {
-                    _mainForm.RunGuiFanCalibration();
-                    RefreshCalibBadge();
-                    RefreshLiveReadiness();
+                    _mainForm.RunGuiFanCalibration(() =>
+                    {
+                        if (!IsDisposed)
+                        {
+                            RefreshCalibBadge();
+                            RefreshLiveReadiness();
+                        }
+                    });
                 }
             };
             card1.Controls.Add(_calibrateBtn);
@@ -309,6 +314,7 @@ namespace MiniFanControl
                 DialogResult = DialogResult.OK,
                 UseMnemonic = false
             };
+            closeBtn.Click += (s, e) => Close();
             Win11VisualStyle.StylePillButton(closeBtn, _palette, true);
             Controls.Add(closeBtn);
             AcceptButton = closeBtn;
@@ -320,6 +326,7 @@ namespace MiniFanControl
                 _readinessTimer.Tick += (s, e) => RefreshLiveReadiness();
                 _readinessTimer.Start();
             }
+            DpiScaler.Attach(this);
         }
 
         protected override void Dispose(bool disposing)
@@ -393,9 +400,9 @@ namespace MiniFanControl
             if (_liveReadinessLabel.ForeColor.ToArgb() != newFg.ToArgb()) _liveReadinessLabel.ForeColor = newFg;
         }
 
-        private void RefreshCalibBadge()
+        internal void RefreshCalibBadge()
         {
-            if (_calibBadge == null) return;
+            if (_calibBadge == null || IsDisposed) return;
             if (_isReadOnlyMode)
             {
                 _calibBadge.Text = "👁️ Read-Only (Writes Disabled)";

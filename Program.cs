@@ -160,8 +160,9 @@ namespace MiniFanControl
         private static int RunGuiApplication(bool demoMode, bool startMinimized)
         {
 #if NET5_0_OR_GREATER
-            Application.SetHighDpiMode(HighDpiMode.DpiUnawareGdiScaled);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 #endif
+            DpiScaler.EnablePerMonitorV2Awareness();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

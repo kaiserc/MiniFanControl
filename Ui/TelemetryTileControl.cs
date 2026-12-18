@@ -241,99 +241,119 @@ namespace MiniFanControl
             Color textCol = pal.Text;
             bool isXmas = pal.IsXmas;
 
+            float sc = DpiScaler.GetControlScale(this);
+            int s2 = DpiScaler.Scale(2, sc);
+            int s3 = DpiScaler.Scale(3, sc);
+            int s4 = DpiScaler.Scale(4, sc);
+            int s6 = DpiScaler.Scale(6, sc);
+            int s9 = DpiScaler.Scale(9, sc);
+            int s12 = DpiScaler.Scale(12, sc);
+            int s13 = DpiScaler.Scale(13, sc);
+            int s14 = DpiScaler.Scale(14, sc);
+            int s15 = DpiScaler.Scale(15, sc);
+            int s16 = DpiScaler.Scale(16, sc);
+            int s17 = DpiScaler.Scale(17, sc);
+            int s18 = DpiScaler.Scale(18, sc);
+            int s22 = DpiScaler.Scale(22, sc);
+            int s24 = DpiScaler.Scale(24, sc);
+            int s42 = DpiScaler.Scale(42, sc);
+            int s57 = DpiScaler.Scale(57, sc);
+            int s77 = DpiScaler.Scale(77, sc);
+            int s81 = DpiScaler.Scale(81, sc);
+
             // Clean rounded fill with subtle hover elevation
             Color tileFill = _isHovered && !pal.IsHighContrast
                 ? Win11VisualStyle.Blend(BackColor, lineCol, pal.IsDark ? 0.09f : 0.05f)
                 : BackColor;
             using (SolidBrush fillBr = new SolidBrush(tileFill))
             {
-                Win11VisualStyle.FillRoundedRect(g, fillBr, new Rectangle(0, 0, cw, ch), 6);
+                Win11VisualStyle.FillRoundedRect(g, fillBr, new Rectangle(0, 0, cw, ch), s6);
             }
 
             // Subtle top ambient sheen tinted with the sensor's signature color
-            int sheenH = Math.Min(24, Math.Max(8, ch / 4));
+            int sheenH = Math.Min(s24, Math.Max(DpiScaler.Scale(8, sc), ch / 4));
             using (LinearGradientBrush sheen = new LinearGradientBrush(
                 new Rectangle(0, 0, Math.Max(1, cw), sheenH),
                 Color.FromArgb(_isHovered ? 34 : (isXmas ? 14 : (pal.IsDark ? 26 : 15)), lineCol),
                 Color.FromArgb(0, lineCol),
                 LinearGradientMode.Vertical))
             {
-                g.FillRectangle(sheen, 3, 1, Math.Max(1, cw - 6), sheenH);
+                g.FillRectangle(sheen, s3, 1, Math.Max(1, cw - s6), sheenH);
             }
-            if (isXmas && cw > 90 && ch > 50)
+            if (isXmas && cw > DpiScaler.Scale(90, sc) && ch > DpiScaler.Scale(50, sc))
             {
-                Win11VisualStyle.DrawSnowflake(g, cw - 18f, 22f, 11f, Color.FromArgb(20, pal.Accent), 1.1f);
+                Win11VisualStyle.DrawSnowflake(g, cw - 18f * sc, 22f * sc, 11f * sc, Color.FromArgb(20, pal.Accent), 1.1f * sc);
             }
 
-            // Sleek inset rounded 3px left accent strip matching the metric series color
+            // Sleek inset rounded left accent strip matching the metric series color
             using (SolidBrush accentBrush = new SolidBrush(lineCol))
             {
-                Win11VisualStyle.FillRoundedRect(g, accentBrush, new Rectangle(2, 6, 3, Math.Max(6, ch - 12)), 1);
+                Win11VisualStyle.FillRoundedRect(g, accentBrush, new Rectangle(s2, s6, Math.Max(2, s3), Math.Max(s6, ch - s12)), 1);
             }
 
-            // Row 1 (y = 4..17): Title (left) + Peak tracker (right)
+            // Row 1: Title (left) + Peak tracker (right)
             int peakW = 0;
             if (!string.IsNullOrEmpty(_peakText))
             {
-                Size peakSz = TextRenderer.MeasureText(g, _peakText, PeakFont, new Size(cw - 14, 15),
+                Size peakSz = TextRenderer.MeasureText(g, _peakText, PeakFont, new Size(Math.Max(10, cw - s14), s15),
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                peakW = Math.Min(cw - 54, peakSz.Width + 4);
-                Rectangle peakRect = new Rectangle(cw - 6 - peakW, 4, peakW, 13);
+                peakW = Math.Min(Math.Max(10, cw - DpiScaler.Scale(54, sc)), peakSz.Width + s4);
+                Rectangle peakRect = new Rectangle(cw - s6 - peakW, s4, peakW, s13);
                 TextRenderer.DrawText(g, _peakText, PeakFont, peakRect, dimCol,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
             if (!string.IsNullOrEmpty(_title))
             {
-                int titleMaxW = Math.Max(40, cw - 14 - peakW);
-                Rectangle titleRect = new Rectangle(9, 4, titleMaxW, 13);
+                int titleMaxW = Math.Max(DpiScaler.Scale(40, sc), cw - s14 - peakW);
+                Rectangle titleRect = new Rectangle(s9, s4, titleMaxW, s13);
                 TextRenderer.DrawText(g, _title, TitleFont, titleRect, _titleForeColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
 
-            // Row 2 (y = 17..41): Hero Value in tabular monospace (left) + Primary Live Sub-Stat (right)
-            int valRight = 10;
+            // Row 2: Hero Value in tabular monospace (left) + Primary Live Sub-Stat (right)
+            int valRight = DpiScaler.Scale(10, sc);
             string valTxt = _valueLabel.Text;
             if (!string.IsNullOrEmpty(valTxt))
             {
                 Font valDrawFont = _isRpmTile ? ValMonoRpm : ValMonoLarge;
-                Size valSz = TextRenderer.MeasureText(g, valTxt, valDrawFont, new Size(cw - 16, 25),
+                Size valSz = TextRenderer.MeasureText(g, valTxt, valDrawFont, new Size(Math.Max(10, cw - s16), DpiScaler.Scale(25, sc)),
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                int valW = Math.Min(cw - 16, valSz.Width + 2);
-                Rectangle valRect = new Rectangle(9, 17, valW, 24);
+                int valW = Math.Min(Math.Max(10, cw - s16), valSz.Width + s2);
+                Rectangle valRect = new Rectangle(s9, s17, valW, s24);
                 TextRenderer.DrawText(g, valTxt, valDrawFont, valRect, _valueLabel.ForeColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                valRight = 9 + valW + 6;
+                valRight = s9 + valW + s6;
             }
-            if (!string.IsNullOrEmpty(_subText) && cw - 6 - valRight >= 28)
+            if (!string.IsNullOrEmpty(_subText) && cw - s6 - valRight >= DpiScaler.Scale(28, sc))
             {
-                Rectangle subRect = new Rectangle(valRight, 18, cw - 6 - valRight, 22);
+                Rectangle subRect = new Rectangle(valRight, s18, cw - s6 - valRight, s22);
                 Color subFg = _subColor.IsEmpty ? textCol : _subColor;
                 TextRenderer.DrawText(g, _subText, SubFont, subRect, subFg,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
 
-            // Row 3 (y = 42..56): Full-width Detail Line 1
+            // Row 3: Full-width Detail Line 1
             if (!string.IsNullOrEmpty(_detailText))
             {
-                Rectangle detailRect = new Rectangle(9, 42, Math.Max(20, cw - 15), 14);
+                Rectangle detailRect = new Rectangle(s9, s42, Math.Max(20, cw - s15), s14);
                 TextRenderer.DrawText(g, _detailText, DetailFont, detailRect, dimCol,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
 
-            // Row 4 (y = 57..71): Full-width Detail Line 2
+            // Row 4: Full-width Detail Line 2
             if (!string.IsNullOrEmpty(_detailText2))
             {
-                Rectangle detailRect2 = new Rectangle(9, 57, Math.Max(20, cw - 15), 14);
+                Rectangle detailRect2 = new Rectangle(s9, s57, Math.Max(20, cw - s15), s14);
                 Color d2Fg = _detail2Color.IsEmpty ? dimCol : _detail2Color;
                 TextRenderer.DrawText(g, _detailText2, DetailFont, detailRect2, d2Fg,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
 
-            // Row 5 (y = 77..ch-4): Wide, cleanly separated & clipped live sparkline
+            // Row 5: Wide, cleanly separated & clipped live sparkline
             List<int> samples = SamplesProvider != null ? SamplesProvider() : null;
             if (samples != null && samples.Count > 0)
             {
-                Rectangle sparkRect = new Rectangle(6, 77, Math.Max(20, cw - 10), Math.Max(14, ch - 81));
+                Rectangle sparkRect = new Rectangle(s6, s77, Math.Max(20, cw - DpiScaler.Scale(10, sc)), Math.Max(s14, ch - s81));
                 bool isDeciWatts = IsDeciWattsProvider != null && IsDeciWattsProvider();
                 GraphicsState gs = g.Save();
                 try
@@ -349,20 +369,20 @@ namespace MiniFanControl
 
             if (_isSpotlit)
             {
-                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), lineCol, 6, 2f);
+                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), lineCol, s6, 2f * sc);
             }
             else if (_isHovered && !pal.IsHighContrast)
             {
                 Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch),
-                    Win11VisualStyle.Blend(pal.TileBorder, lineCol, 0.72f), 6, 1.4f);
+                    Win11VisualStyle.Blend(pal.TileBorder, lineCol, 0.72f), s6, 1.4f * sc);
             }
             else if (!pal.IsHighContrast)
             {
-                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), pal.TileBorder, 6, 1f);
+                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), pal.TileBorder, s6, 1f * sc);
             }
             else
             {
-                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), SystemColors.WindowFrame, 4, 1f);
+                Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(0, 0, cw, ch), SystemColors.WindowFrame, s4, 1f * sc);
             }
         }
 

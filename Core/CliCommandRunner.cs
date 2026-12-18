@@ -65,11 +65,13 @@ namespace MiniFanControl
                 c == "driver-stop" ||
                 c == "validate-lang" || c == "--validate-lang" ||
                 c == "validate-profiles" || c == "--validate-profiles" ||
+                c == "validate-curves" || c == "--validate-curves" ||
                 c == "service-install" || c == "service-uninstall" || c == "service-status" ||
                 c == "service-start" || c == "service-stop" ||
                 c == "autostart-install" || c == "autostart-uninstall" || c == "autostart-status" ||
                 c == "gen-icon" || c == "--gen-icon" ||
                 c == "soak" || c == "--soak" ||
+                c == "mqtt-status" || c == "mqtt-test" ||
                 c == "latency" || c == "--latency")
             {
                 return false;
@@ -128,8 +130,10 @@ namespace MiniFanControl
             if (cmd == "driver-status") return RunDriverStatus();
             if (cmd == "driver-stop") return RunDriverStop();
             if (cmd == "validate-profiles" || cmd == "--validate-profiles") return RunValidateProfiles();
+            if (cmd == "validate-curves" || cmd == "--validate-curves") return RunValidateCurves();
             if (cmd == "validate-lang" || cmd == "--validate-lang") return RunValidateLang();
             if (cmd == "soak" || cmd == "--soak") return RunSoak(args);
+            if (cmd == "mqtt-status" || cmd == "mqtt-test") return RunMqttCommand(cmd, demoMode);
             if (cmd == "gen-icon" || cmd == "--gen-icon") return RunGenIcon(cmdArg1);
 
             return RunHardwareCommand(cmd, cmdArg1, cmdArg2, args, demoMode, forceWrite);
@@ -170,6 +174,8 @@ namespace MiniFanControl
             Console.WriteLine("  hw-matrix                             Run multi-profile hardware validation matrix");
             Console.WriteLine("  export-profiles [--json]              Export supported hardware profiles & Super I/O IDs");
             Console.WriteLine("  validate-profiles                     Validate external JSON hardware profiles in profiles/");
+            Console.WriteLine("  validate-curves                       Validate community fan curve JSON files in profiles/curves/");
+            Console.WriteLine("  mqtt-status | mqtt-test               Inspect or test configured MQTT / Home Assistant telemetry broker");
             Console.WriteLine("  watchdog --pid <pid> [--timeout <ms>] Out-of-process safety watchdog supervisor");
             Console.WriteLine("  gen-icon [1..3]                       Generate embedded Windows ICO and PNG assets");
             return 0;
@@ -476,6 +482,27 @@ namespace MiniFanControl
             }
             Console.Error.WriteLine("[FAIL] External hardware profile validation errors found:");
             foreach (string err in profErrors)
+                Console.Error.WriteLine("  • " + err);
+            return 1;
+        }
+
+        private static int RunValidateCurves()
+        {
+            string curvesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ExternalProfileRegistry.PROFILES_DIR_NAME, "curves");
+            if (!Directory.Exists(curvesDir))
+            {
+                Console.WriteLine("[INFO] No 'profiles/curves/' directory found. Nothing to validate.");
+                return 0;
+            }
+            int validCount;
+            List<string> errors = CurvePresetSerializer.ValidateCurveDirectory(curvesDir, out validCount);
+            if (errors.Count == 0)
+            {
+                Console.WriteLine(string.Format("[PASS] All community fan curves in 'profiles/curves/' are valid ({0} curve(s) validated).", validCount));
+                return 0;
+            }
+            Console.Error.WriteLine("[FAIL] Community fan curve validation errors found:");
+            foreach (string err in errors)
                 Console.Error.WriteLine("  • " + err);
             return 1;
         }
@@ -861,6 +888,38 @@ namespace MiniFanControl
             EcDiffReport report = EcDifferentialScanner.Analyze(idle, load, sysInfo.MatchedProfile);
             Console.WriteLine(EcDifferentialScanner.GenerateTextReport(report));
             return 0;
+        }
+
+        private static int RunMqttCommand(string cmd, bool demoMode)
+        {
+            AppSettings s = new AppSettings();
+            s.Load(null, null, null, false);
+            MqttConfig cfg = s.Mqtt;
+
+            if (cmd == "mqtt-status")
+            {
+                Console.WriteLine("MiniFanControl MQTT & Home Assistant Telemetry");
+                Console.WriteLine("  Enabled:        " + (cfg.Enabled ? "Yes" : "No"));
+                Console.WriteLine("  Broker:         " + (string.IsNullOrWhiteSpace(cfg.Host) ? "(not configured)" : (cfg.Host + ":" + cfg.Port + (cfg.UseTls ? " [TLS]" : ""))));
+                Console.WriteLine("  Username:       " + (string.IsNullOrWhiteSpace(cfg.Username) ? "(anonymous)" : cfg.Username));
+                Console.WriteLine("  Password Set:   " + (string.IsNullOrEmpty(cfg.Password) ? "No" : "Yes (DPAPI encrypted)"));
+                Console.WriteLine("  Interval:       " + cfg.PublishIntervalSeconds + "s");
+                Console.WriteLine("  State Topic:    " + cfg.StateTopic);
+                Console.WriteLine("  Avail Topic:    " + cfg.AvailabilityTopic);
+                Console.WriteLine("  HA Discovery:   " + (cfg.HomeAssistantDiscovery ? ("Yes (" + cfg.ResolvedHomeAssistantPrefix + ")") : "No"));
+                return 0;
+            }
+
+            FanStatus sample = new DemoBackend().GetStatus();
+            string msg;
+            bool ok = MqttTelemetryPublisher.TestConnection(cfg, sample, demoMode ? "Demo Mode" : Environment.MachineName, s.HasDualFans, out msg);
+            if (ok)
+            {
+                Console.WriteLine("[OK] " + msg);
+                return 0;
+            }
+            Console.Error.WriteLine("[ERROR] " + msg);
+            return 1;
         }
 
         private static int RunIt5570Scan(string[] args, HardwareBackend hw, DemoBackend demo, bool demoMode)

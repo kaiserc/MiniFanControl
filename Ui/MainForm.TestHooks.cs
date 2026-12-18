@@ -45,12 +45,35 @@ namespace MiniFanControl
         internal LiveTelemetryCanvas TestLiveCanvas { get { return _liveCanvas; } }
         internal LivePerformanceCanvas TestPerfCanvas { get { return _perfCanvas; } }
         internal Button TestAutoTuneCustomBtn { get { return _autoTuneCustomBtn; } }
+        internal Button TestImportCurveBtn { get { return _importCurveBtn; } }
+        internal Button TestExportCurveBtn { get { return _exportCurveBtn; } }
         internal Button TestDeleteCustomBtn { get { return _deleteCustomBtn; } }
+        internal Button TestViewModeToggleBtn { get { return _viewModeToggleBtn; } }
+        internal Button TestBasicCalibrateBtn { get { return _basicCalibrateBtn; } }
+        internal Panel TestStatusCardPanel { get { return _statusCardPanel; } }
+        internal TelemetryTileControl TestGpuTile { get { return _gpuTile; } }
+        internal TelemetryTileControl TestFan1Tile { get { return _fan1Tile; } }
+        internal TelemetryTileControl TestFan2Tile { get { return _fan2Tile; } }
+        internal bool TestBasicDashboardMode { get { return _basicDashboardMode; } }
+        internal void TestSetBasicDashboardMode(bool basic) { SetBasicDashboardMode(basic, false); }
         internal ComboBox TestCustomModeCombo { get { return _customModeCombo; } }
         internal ComboBox TestSamplingCombo { get { return _samplingCombo; } }
         internal int TestRefreshIntervalMs { get { return _refreshIntervalMs; } }
         internal void TestSetRefreshInterval(int ms) { SetRefreshInterval(ms); }
         internal void TestRunGuiCalibration() { RunGuiFanCalibration(); }
+        internal void TestRunGuiCalibration(Action onApplied) { RunGuiFanCalibration(onApplied); }
+        internal FanCalibrationDialog TestActiveCalibrationDialog { get { return _activeCalibrationDialog; } }
+        internal void TestSetCalibrationRunning(bool active) { SetCalibrationRunningState(active); }
+        internal void TestFeedCalibrationProgress(FanCalibrationProgress prog) { OnCalibrationProgressUpdate(prog); }
+        internal void TestApplyCalibrationResult(FanCalibrationResult res) { ApplyCalibrationResult(res); }
+        internal TelemetrySessionStats TestSessionStats { get { return _sessionStats; } }
+        internal FanCurveCanvas TestCurveCanvas { get { return _curveCanvas; } }
+        internal ModernSlider TestFan1Slider { get { return _fan1Slider; } }
+        internal ModernSlider TestFan2Slider { get { return _fan2Slider; } }
+        internal Button TestAllAutoBtn { get { return _allAutoBtn; } }
+        internal Button TestWideTrendBtn { get { return _wideTrendBtn; } }
+        internal Button TestWidePerfBtn { get { return _widePerfBtn; } }
+        internal Button[] TestBiosModeButtons { get { return _biosModeButtons; } }
         internal void TestRunAutoTuneCurve() { RunAutoTuneCurve(); }
         internal void TestDeleteSelectedCustomMode() { DeleteSelectedCustomMode(); }
         internal void TestSetGraphViewMode(bool showLive, bool showPerf, int hl) { SetGraphViewMode(showLive, showPerf, hl); }

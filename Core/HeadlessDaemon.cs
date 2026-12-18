@@ -133,7 +133,8 @@ namespace MiniFanControl
             AntiCheatMonitor antiCheat,
             WorkloadProfileSwitcher workloadSwitcher,
             ref FanCurveProfile apuProf,
-            ref FanCurveProfile sysProf)
+            ref FanCurveProfile sysProf,
+            MqttTelemetryPublisher mqttPublisher = null)
         {
             if (newSettings == null || controller == null) return;
             FanCurveProfile nextApu = ResolveProfileByName(newSettings.ApuModeName, builtIns, customProfiles);
@@ -161,6 +162,10 @@ namespace MiniFanControl
                 workloadSwitcher.Enabled = newSettings.AutoSwitchWorkloads;
                 workloadSwitcher.Rules.Clear();
                 workloadSwitcher.Rules.AddRange(newSettings.WorkloadRules);
+            }
+            if (mqttPublisher != null)
+            {
+                mqttPublisher.Configure(newSettings.Mqtt);
             }
         }
 
@@ -251,8 +256,10 @@ namespace MiniFanControl
                 }
             };
 
+            using (MqttTelemetryPublisher mqttPublisher = new MqttTelemetryPublisher())
             using (FanControllerService controller = new FanControllerService(hw, demo, builtIns, demoMode))
             {
+                mqttPublisher.Configure(settings.Mqtt);
                 controller.RefreshIntervalMs = pollMs;
                 controller.HasDualFans = settings.HasDualFans;
                 controller.EnableSlewRateLimiting = settings.EnableSlewRateLimiting;
@@ -363,7 +370,7 @@ namespace MiniFanControl
                                     customProfiles = reloadedCustoms;
                                     ApplyReloadedSettings(
                                         reloaded, intervalOverrideMs, builtIns, customProfiles,
-                                        controller, antiCheat, workloadSwitcher, ref apuProf, ref sysProf);
+                                        controller, antiCheat, workloadSwitcher, ref apuProf, ref sysProf, mqttPublisher);
                                     if (!quiet) Console.WriteLine("[DAEMON] Live-reloaded updated config from " + activeConfigPath);
                                     WatchdogSupervisor.LogWatchdogEvent("Headless daemon hot-reloaded updated config: " + activeConfigPath);
                                 }
@@ -395,6 +402,22 @@ namespace MiniFanControl
                     if (wsAct != WorkloadSwitchAction.None && !quiet && !string.IsNullOrEmpty(wsMsg))
                     {
                         Console.WriteLine("[DAEMON] " + wsMsg);
+                    }
+
+                    if (mqttPublisher.IsEnabled)
+                    {
+                        string hwProfName = demoMode
+                            ? "Demo Mode"
+                            : (hw != null && hw.Profile != null ? hw.Profile.DisplayName : "Unknown");
+                        bool isRo = !demoMode && (hw == null || hw.Profile == null || !hw.Profile.AllowsActiveWriteControl);
+                        mqttPublisher.EnqueueSample(
+                            st,
+                            apuProf != null ? apuProf.Name : "Balanced",
+                            sysProf != null ? sysProf.Name : "Balanced",
+                            hwProfName,
+                            isRo,
+                            controller.ReadOnlyFailsafeLatched,
+                            settings.HasDualFans);
                     }
 
                     if (maxTicks > 0 && tick >= maxTicks)

@@ -255,7 +255,7 @@ namespace MiniFanControl
             long deltaTicks = Stopwatch.GetTimestamp() - lastWriteStopwatchTicks;
             if (deltaTicks <= 0) return fallback;
             double elapsedMs = (deltaTicks * 1000.0) / Stopwatch.Frequency;
-            if (elapsedMs < 50.0) return fallback;
+            // Clamp burst sub-100ms writes to the minimum 100ms slew step instead of granting a full fallbackPollMs jump.
             return Math.Max(100, Math.Min(5000, (int)Math.Round(elapsedMs)));
         }
 
@@ -576,6 +576,16 @@ namespace MiniFanControl
         internal void ExpireValidTempTimestampForTest(TimeSpan age)
         {
             lock (_stateLock) { _lastValidTempUtc = DateTime.UtcNow - age; }
+        }
+
+        internal void BackdateLastSlewWriteTicksForTest(int elapsedMs)
+        {
+            long backdated = Stopwatch.GetTimestamp() - (long)(Stopwatch.Frequency * (Math.Max(0, elapsedMs) / 1000.0));
+            lock (_stateLock)
+            {
+                _lastApuWriteStopwatchTicks = backdated;
+                _lastSysWriteStopwatchTicks = backdated;
+            }
         }
 
         internal void MarkActiveHardwareWritesForTest()

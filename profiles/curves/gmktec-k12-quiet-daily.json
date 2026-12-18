@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "name": "K12 Quiet Daily (Zero-RPM Idle)",
+  "appVersion": "1.7.0",
+  "deviceId": "gmktec-k12",
+  "deviceName": "GMKtec NucBox K12 (Ryzen 7 H 255 / Radeon 780M)",
+  "biosPowerMode": "Balanced",
+  "apuMinSpinPct": 22,
+  "sysMinSpinPct": 22,
+  "apu": "44:0;52:24;65:44;78:72;88:100",
+  "sys": "42:24;55:34;68:50;78:72;88:95",
+  "notes": "Whisper-quiet desktop/browsing curve tuned for GMKtec NucBox K12 with silent Zero-RPM below 44C and gentle RAM/NVMe Sys Fan airflow."
+}

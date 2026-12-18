@@ -2038,7 +2038,8 @@ namespace MiniFanControl
 
                     svc.EvaluateAndApplyFanProfiles(40, true); // initial 35%
                     int initialPct = svc.LastAppliedApuPct;
-                    svc.EvaluateAndApplyFanProfiles(85, true); // curve wants 95%, slew caps to 45%
+                    svc.BackdateLastSlewWriteTicksForTest(1000); // simulate 1.0s elapsed poll interval
+                    svc.EvaluateAndApplyFanProfiles(85, true); // curve wants 95%, 1.0s slew at 10%/s caps to 45%
                     int slewedPct = svc.LastAppliedApuPct;
                     svc.EvaluateAndApplyFanProfiles(92, true); // emergency >=90°C tripwire MUST jump directly to 100%!
                     int tripwirePct = svc.LastAppliedApuPct;
@@ -2461,6 +2462,770 @@ namespace MiniFanControl
             Check(sysRamNvmeOk,
                 "Sys Fan Dedicated max(RAM Stick 1/2, NVMe 1/2) Thermal Tracking (Independent of CPU Load)",
                 sysRamNvmeDetail);
+
+            // 165. Decoupled Modeless Calibration: Live Graph Interaction (Basic & Advanced Maximised) + Targeted Write Lock
+            bool decoupledCalOk = false;
+            string decoupledCalDetail = "";
+            string savedCalDate = FanCurveProfile.LastCalibratedDate;
+            int savedApuFloor = FanCurveProfile.ApuMinSpinPct;
+            int savedSysFloor = FanCurveProfile.SysMinSpinPct;
+            try
+            {
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        bool appliedCbFired = false;
+                        // Open calibration in Basic + Maximised (wide 1920x1080) mode
+                        mf.TestSetBasicDashboardMode(true);
+                        mf.TestApplyWideLayoutSize(1920, 1080);
+
+                        mf.TestRunGuiCalibration(() => { appliedCbFired = true; });
+                        FanCalibrationDialog dlg1 = mf.TestActiveCalibrationDialog;
+                        // Single-instance check: calling again reuses the exact same modeless instance
+                        mf.TestRunGuiCalibration();
+                        FanCalibrationDialog dlg2 = mf.TestActiveCalibrationDialog;
+                        bool singleInstanceOk = (dlg1 != null && ReferenceEquals(dlg1, dlg2) && dlg1.MinimizeBox && dlg1.ShowInTaskbar);
+
+                        // Enter active calibration sweep
+                        mf.TestSetCalibrationRunning(true);
+                        bool pausedWorkerOk = mf.IsCalibrationRunning && mf.TestHwWorkerPaused;
+
+                        // Basic + Maximised: graphs & wide right panel stay enabled and interactive
+                        bool basicGraphsInteractive = mf.TestWideRightPanel.Visible && mf.TestWideRightPanel.Enabled
+                            && mf.TestLiveCanvas.Visible && mf.TestLiveCanvas.Enabled
+                            && mf.TestCurveCanvas.Visible && mf.TestCurveCanvas.Enabled
+                            && mf.TestWideTrendBtn.Enabled && mf.TestWidePerfBtn.Enabled;
+
+                        // Switch to Advanced + Maximised while still calibrating: graphs remain enabled & interactive
+                        mf.TestSetBasicDashboardMode(false);
+                        mf.TestApplyWideLayoutSize(1920, 1080);
+                        bool advGraphsInteractive = mf.TestWideRightPanel.Visible && mf.TestWideRightPanel.Enabled
+                            && mf.TestLiveCanvas.Visible && mf.TestLiveCanvas.Enabled
+                            && mf.TestCurveCanvas.Visible && mf.TestCurveCanvas.Enabled;
+
+                        // Conflicting hardware-write controls must be locked during active sweep
+                        bool writeControlsLocked = !mf.TestFan1Slider.Enabled && !mf.TestFan2Slider.Enabled
+                            && !mf.TestAllAutoBtn.Enabled && !mf.TestAutoTuneCustomBtn.Enabled
+                            && !mf.TestBiosModeButtons[0].Enabled;
+
+                        // Verify manual fan write & Reset Auto are blocked against DemoBackend during sweep
+                        mf.DemoBackend.SetFan(1, 55);
+                        int rpmBefore = mf.DemoBackend.GetStatus().Fan1Pct;
+                        mf.TestSetFanManual(1, 95);
+                        mf.TestApplyAutoAll();
+                        bool directWritesBlocked = (mf.DemoBackend.GetStatus().Fan1Pct == rpmBefore && mf.DemoBackend.GetStatus().Fan1Manual == 1);
+
+                        // Stream live calibration telemetry -> graphs & session history must update live
+                        int samplesBefore = mf.TestSessionStats.SampleCount;
+                        FanStatus calSample = new FanStatus { CpuTemp = 54, GpuTemp = 48, ApuPowerWatts = 14, Fan1Rpm = 0, Fan2Rpm = 0 };
+                        mf.TestFeedCalibrationProgress(new FanCalibrationProgress
+                        {
+                            CurrentPass = 1,
+                            TotalPasses = 3,
+                            CurrentStepPct = 0,
+                            ProgressPercent = 15,
+                            PhaseTitle = "Pass 1/3 • Stopping fans (0% PWM)...",
+                            LiveStatus = calSample
+                        });
+                        bool liveStreamingOk = mf.TestSessionStats.SampleCount == samplesBefore + 1
+                            && mf.TestLiveCanvas.Status.CpuTemp == 54
+                            && mf.TestCurveCanvas.CurrentApuTemp == 54
+                            && mf.TestCurveCanvas.CurrentFan1Rpm == 0;
+
+                        // Finish calibration -> write controls & worker unlock cleanly
+                        mf.TestSetCalibrationRunning(false);
+                        bool unlockedAfterSweep = !mf.IsCalibrationRunning && !mf.TestHwWorkerPaused
+                            && mf.TestFan1Slider.Enabled && mf.TestAllAutoBtn.Enabled
+                            && mf.TestAutoTuneCustomBtn.Enabled && mf.TestBiosModeButtons[0].Enabled;
+
+                        // Apply result -> updates calibration floors and fires chained callback
+                        FanCalibrationResult mockRes = new FanCalibrationResult
+                        {
+                            HasDualFans = true,
+                            ApuMinSpinPct = 24,
+                            SysMinSpinPct = 22,
+                            ApuMaxRpm = 3100,
+                            SysMaxRpm = 1900,
+                            CalibratedAt = "2026-12-18 00:45"
+                        };
+                        mf.TestApplyCalibrationResult(mockRes);
+                        bool applyOk = appliedCbFired && FanCurveProfile.ApuMinSpinPct == 24 && FanCurveProfile.SysMinSpinPct == 22;
+
+                        decoupledCalOk = singleInstanceOk && pausedWorkerOk && basicGraphsInteractive && advGraphsInteractive
+                            && writeControlsLocked && directWritesBlocked && liveStreamingOk && unlockedAfterSweep && applyOk;
+                        decoupledCalDetail = string.Format(
+                            "Single={0}, Paused={1}, BasicGraphs={2}, AdvGraphs={3}, Locked={4}, WritesBlocked={5}, Stream={6}, Unlocked={7}, Apply={8}",
+                            singleInstanceOk, pausedWorkerOk, basicGraphsInteractive, advGraphsInteractive,
+                            writeControlsLocked, directWritesBlocked, liveStreamingOk, unlockedAfterSweep, applyOk);
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+            }
+            catch (Exception ex) { decoupledCalDetail = ex.Message; }
+            finally
+            {
+                FanCurveProfile.LastCalibratedDate = savedCalDate;
+                FanCurveProfile.ApuMinSpinPct = savedApuFloor;
+                FanCurveProfile.SysMinSpinPct = savedSysFloor;
+            }
+            Check(decoupledCalOk,
+                "Decoupled Modeless Calibration (Interactive Maximised Basic/Advanced Graphs, Live Streaming & Write Guard)",
+                decoupledCalDetail);
+
+            // 166. Profile Qualification Write-Authorization Alignment, Burst Slew Clamp & Strict SemVer 2.0.0 Validation
+            bool p0QualOk = false;
+            string p0QualDetail = "";
+            try
+            {
+                // 1. Only physically verified models (GMKtec K12, TOPC TS-12C, KTHIN/Recoreqich K8) allow active writes
+                DeviceProfile mK12 = SystemHardwareInfo.MatchProfile("NucBox K12", "GMKtec", "AMD Ryzen 7 H 255", "GMKtec");
+                DeviceProfile mTs12c = SystemHardwareInfo.MatchProfile("TS-12C", "TOPC", "AMD Ryzen AI 9 HX 370", "TOPC");
+                DeviceProfile mKthinK8 = SystemHardwareInfo.MatchProfile("K8", "Default string", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
+
+                // 2. Unverified models (GMKtec K8 Plus, K11, EVO-X1, ADREAMER AriesBox 10, generic IT5570E, KTHIN K8 Pro) MUST stay read-only
+                DeviceProfile mK8Plus = SystemHardwareInfo.MatchProfile("NucBox K8 Plus", "GMKtec", "AMD Ryzen 7 8845HS", "GMKtec");
+                DeviceProfile mK11 = SystemHardwareInfo.MatchProfile("NucBox K11", "GMKtec", "AMD Ryzen 9 8945HS", "GMKtec");
+                DeviceProfile mEvoX1 = SystemHardwareInfo.MatchProfile("EVO-X1", "GMKtec", "AMD Ryzen AI 9 HX 370", "GMKtec");
+                DeviceProfile mAries = SystemHardwareInfo.MatchProfile("AriesBox 10", "ADREAMER", "AMD Ryzen 7 7840HS", "ADREAMER");
+                DeviceProfile mKthinPro = SystemHardwareInfo.MatchProfile("K8 Pro", "Default string", "AMD Ryzen AI 9 HX PRO 370", "KTHIN");
+                DeviceProfile mGeneric = DeviceProfile.FindProfile("generic-it5570e");
+                DeviceProfile mLegacyK8 = DeviceProfile.FindProfile("gmktec-k8-k11");
+                DeviceProfile mLegacyHx = DeviceProfile.FindProfile("ryzen-hx370-ec");
+
+                bool verifiedWritableOk = mK12.Id == "gmktec-k12" && mK12.AllowsActiveWriteControl
+                    && mTs12c.Id == "topc-ts12c" && mTs12c.AllowsActiveWriteControl
+                    && mKthinK8.Id == "recoreqich-k8" && mKthinK8.AllowsActiveWriteControl
+                    && mLegacyHx.Id == "topc-ts12c" && mLegacyHx.AllowsActiveWriteControl;
+
+                bool unverifiedReadOnlyOk = mK8Plus.Id == "gmktec-k8plus" && !mK8Plus.AllowsActiveWriteControl && mK8Plus.IsReadOnly
+                    && mK11.Id == "gmktec-k11" && !mK11.AllowsActiveWriteControl && mK11.IsReadOnly
+                    && mEvoX1.Id == "gmktec-evox1" && !mEvoX1.AllowsActiveWriteControl && mEvoX1.IsReadOnly
+                    && mAries.Id == "adreamer-ariesbox10" && !mAries.AllowsActiveWriteControl
+                    && mKthinPro.Id == "unknown-safe" && !mKthinPro.AllowsActiveWriteControl
+                    && mGeneric.Id == "generic-it5570e" && !mGeneric.AllowsActiveWriteControl && mGeneric.IsReadOnly
+                    && mLegacyK8.Id == "gmktec-k8plus" && !mLegacyK8.AllowsActiveWriteControl;
+
+                // Confirm HardwareBackend blocks writes on all unverified built-in profiles
+                bool hwFailClosedOk = true;
+                DeviceProfile[] unverifiedSet = new DeviceProfile[] { mK8Plus, mK11, mEvoX1, mGeneric };
+                for (int ui = 0; ui < unverifiedSet.Length; ui++)
+                {
+                    using (HardwareBackend uHw = new HardwareBackend(unverifiedSet[ui]))
+                    {
+                        uHw.EnableSimulationMode();
+                        if (uHw.SetFan(1, 70) || uHw.SetMode(1) || uHw.SetAuto())
+                            hwFailClosedOk = false;
+                    }
+                }
+
+                // 3. Burst slew elapsed clamp: 20ms burst must clamp to 100ms, never fallback to 1000ms
+                long ticks20msAgo = System.Diagnostics.Stopwatch.GetTimestamp() - (long)(System.Diagnostics.Stopwatch.Frequency * 0.020);
+                int burstElapsed = FanControllerService.ComputeSlewElapsedMs(ticks20msAgo, 1000);
+                bool burstSlewOk = (burstElapsed == 100);
+
+                // 4. Strict SemVer 2.0.0 parsing: require exactly 3 core components and valid prerelease/build tokens
+                int svMaj, svMin, svPat;
+                string svPre;
+                bool strictSemverOk = UpdateChecker.TryParseSemVer("v1.6.2-rc.1+build.42", out svMaj, out svMin, out svPat, out svPre)
+                    && svMaj == 1 && svMin == 6 && svPat == 2 && svPre == "rc.1"
+                    && !UpdateChecker.TryParseSemVer("1.6", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("1.6.0.0", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("1.6.0-", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("1.6.0-rc..1", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("1.6.0-01", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("01.6.0", out svMaj, out svMin, out svPat, out svPre)
+                    && !UpdateChecker.TryParseSemVer("1.6.0+", out svMaj, out svMin, out svPat, out svPre);
+
+                p0QualOk = verifiedWritableOk && unverifiedReadOnlyOk && hwFailClosedOk && burstSlewOk && strictSemverOk;
+                p0QualDetail = string.Format("VerifiedWritable={0}, UnverifiedRO={1}, HwFailClosed={2}, BurstSlewMs={3}, StrictSemVer={4}",
+                    verifiedWritableOk, unverifiedReadOnlyOk, hwFailClosedOk, burstElapsed, strictSemverOk);
+            }
+            catch (Exception ex) { p0QualDetail = ex.Message; }
+            Check(p0QualOk,
+                "Hardware Profile Qualification Write Boundary (K8 Plus/K11/EVO-X1/Generic RO), Burst Slew Clamp & Strict SemVer 2.0.0",
+                p0QualDetail);
+
+            // 167. Live Per-Game AMD HKIDs (FSR4/MLFG/MFG/RR/NRC) & Passive CapFrameX Shared-Memory FG Reader
+            bool fgTelemetryOk = false;
+            string fgTelemetryDetail = "";
+            try
+            {
+                int parsedPid;
+                string parsedExe;
+                bool nameOk = RadeonSettingsSensor.TryParseHkidsValueName("1a40*Cyberpunk2077.exe", out parsedPid, out parsedExe)
+                    && parsedPid == 0x1A40 && parsedExe == "Cyberpunk2077.exe"
+                    && !RadeonSettingsSensor.TryParseHkidsValueName("badentry", out parsedPid, out parsedExe);
+
+                // Include last-field-without-trailing-asterisk case (RDNA2 HKIDs fix)
+                string hkidsPayload = "api?dx12*fsr4_upscale?1_active*fsr4_mlfi?1_on*fsr4_mfg?0_off*fsr4_mld?1_on*fsr4_nrc?1_on";
+                bool hUp, hFg, hMfg, hRr, hNrc;
+                bool payloadOk = RadeonSettingsSensor.ParseHkidsEntryValue(hkidsPayload, out hUp, out hFg, out hMfg, out hRr, out hNrc)
+                    && hUp && hFg && !hMfg && hRr && hNrc;
+
+                string liveSummary = RadeonSettingsTelemetry.BuildSummaryWithLiveFsr(
+                    true, true, false, false, false, false, false, true,
+                    true, true, false, true, true,
+                    false, false, false, 0);
+                bool summaryOk = liveSummary.Contains("FSR4") && !liveSummary.Contains("FSR •")
+                    && liveSummary.Contains("FSR4 FG") && liveSummary.Contains("FSR4 RR") && liveSummary.Contains("NRC");
+
+                // Passive CapFrameX Vulkan CFG1 block (48 bytes)
+                byte[] vkBlock = new byte[CapFrameXFrameGenReader.VK_BLOCK_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_MAGIC), 0, vkBlock, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_VERSION), 0, vkBlock, 4, 4);
+                Array.Copy(BitConverter.GetBytes(4321), 0, vkBlock, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_BLOCK_SIZE), 0, vkBlock, 12, 4);
+                Array.Copy(BitConverter.GetBytes(4L), 0, vkBlock, CapFrameXFrameGenReader.VK_PUBLICATION_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(100000UL), 0, vkBlock, CapFrameXFrameGenReader.VK_HEARTBEAT_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(3u), 0, vkBlock, CapFrameXFrameGenReader.VK_TECH_OFFSET, 4);     // FSR
+                Array.Copy(BitConverter.GetBytes(2u), 0, vkBlock, CapFrameXFrameGenReader.VK_ACTIVITY_OFFSET, 4); // Active
+
+                FrameGenTelemetry vkRes;
+                bool vkFreshOk = CapFrameXFrameGenReader.TryParseVulkanBlock(vkBlock, 4321, 101500UL, out vkRes)
+                    && vkRes.IsActive && vkRes.Host == FrameGenHostKind.VulkanLayer && vkRes.FormatBadge() == "FSR FG";
+                bool vkStaleRejected = !CapFrameXFrameGenReader.TryParseVulkanBlock(vkBlock, 4321, 105000UL, out vkRes);
+                // Odd publication seqlock must be rejected
+                Array.Copy(BitConverter.GetBytes(5L), 0, vkBlock, CapFrameXFrameGenReader.VK_PUBLICATION_OFFSET, 8);
+                bool vkSeqlockRejected = !CapFrameXFrameGenReader.TryParseVulkanBlock(vkBlock, 4321, 101500UL, out vkRes);
+
+                // Passive CapFrameX D3D Hook V2 CHS1 block (128 bytes)
+                byte[] hookBlock = new byte[CapFrameXFrameGenReader.HOOK_V2_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.HOOK_MAGIC), 0, hookBlock, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.HOOK_VERSION_V2), 0, hookBlock, 4, 4);
+                Array.Copy(BitConverter.GetBytes(9876), 0, hookBlock, 8, 4);
+                Array.Copy(BitConverter.GetBytes(200000L), 0, hookBlock, CapFrameXFrameGenReader.HOOK_HEARTBEAT_OFFSET, 8);
+                int packedDlssActive = 1 | (2 << 2); // Tech=DLSS(1), Activity=Active(2)
+                Array.Copy(BitConverter.GetBytes(packedDlssActive), 0, hookBlock, CapFrameXFrameGenReader.HOOK_FG_OFFSET, 4);
+
+                FrameGenTelemetry hookRes;
+                bool hookOk = CapFrameXFrameGenReader.TryParseHookStatusBlock(hookBlock, 9876, 200500UL, out hookRes)
+                    && hookRes.IsActive && hookRes.Host == FrameGenHostKind.D3DHook && hookRes.FormatBadge() == "DLSS FG";
+
+                string mergedDlss = HardwareBackend.MergeFeatureAndFrameGenSummary("FreeSync • Anti-Lag", "DLSS FG");
+                string mergedNoDup = HardwareBackend.MergeFeatureAndFrameGenSummary("FreeSync • FSR4 • FSR4 FG", "FSR FG");
+                bool mergeOk = mergedDlss == "FreeSync • Anti-Lag • DLSS FG" && mergedNoDup == "FreeSync • FSR4 • FSR4 FG";
+
+                fgTelemetryOk = nameOk && payloadOk && summaryOk && vkFreshOk && vkStaleRejected && vkSeqlockRejected && hookOk && mergeOk;
+                fgTelemetryDetail = string.Format("Name={0}, Payload={1}, Summary={2}, VkFresh={3}, VkStaleRej={4}, VkSeqRej={5}, Hook={6}, Merge={7}",
+                    nameOk, payloadOk, summaryOk, vkFreshOk, vkStaleRejected, vkSeqlockRejected, hookOk, mergeOk);
+            }
+            catch (Exception ex) { fgTelemetryDetail = ex.Message; }
+            Check(fgTelemetryOk,
+                "Live AMD HKIDs FSR4/MLFG/MFG/RR/NRC Parser & Passive CapFrameX Vulkan/D3D FG Shared-Memory Reader",
+                fgTelemetryDetail);
+
+            // 168. Gaming & Thermal Session Summary Reports, Run History & Continuous CSV/JSONL Disk Logger
+            bool sessionReportsOk = false;
+            string sessionReportsDetail = "";
+            string tmpDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_SessTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tmpDir);
+                TelemetrySessionStats stats = new TelemetrySessionStats();
+                DateTime t0 = DateTime.UtcNow.AddSeconds(-20);
+
+                // Run 1: Cyberpunk2077.exe (2 samples, 1 thermal throttle)
+                stats.Record(new FanStatus
+                {
+                    SampledUtc = t0, CpuTemp = 76, GpuTemp = 72, DdrTemp = 54, NvmeTemp = 51, ApuPowerWatts = 48,
+                    Fan1Rpm = 2400, Fan2Rpm = 1500, RtssFps = 92, RtssFrametimeMs = 10.8, RtssP1LowFps = 74, RtssP01LowFps = 62,
+                    RtssProcessName = "Cyberpunk2077.exe", RadeonFeaturesSummary = "FreeSync • FSR4 • FSR4 FG"
+                });
+                stats.Record(new FanStatus
+                {
+                    SampledUtc = t0.AddSeconds(5), CpuTemp = 91, GpuTemp = 78, DdrTemp = 56, NvmeTemp = 53, ApuPowerWatts = 54,
+                    Fan1Rpm = 3100, Fan2Rpm = 1850, RtssFps = 88, RtssFrametimeMs = 11.4, RtssP1LowFps = 70, RtssP01LowFps = 58,
+                    RtssProcessName = "Cyberpunk2077.exe", IsThermalThrottling = true, RadeonFeaturesSummary = "FreeSync • FSR4 • FSR4 FG"
+                });
+                // Idle gap finalizes Run 1
+                stats.Record(new FanStatus { SampledUtc = t0.AddSeconds(10), CpuTemp = 45, GpuTemp = 42, ApuPowerWatts = 12, Fan1Rpm = 900, RtssFps = -1 });
+                // Run 2: DoomDarkAges.exe (active)
+                stats.Record(new FanStatus
+                {
+                    SampledUtc = t0.AddSeconds(15), CpuTemp = 72, GpuTemp = 68, ApuPowerWatts = 52,
+                    Fan1Rpm = 2600, Fan2Rpm = 1600, RtssFps = 120, RtssFrametimeMs = 8.3, RtssP1LowFps = 96, RtssP01LowFps = 84,
+                    RtssProcessName = "DoomDarkAges.exe", RadeonFeaturesSummary = "FreeSync • FSR FG"
+                });
+
+                List<SessionRunEntry> runs = stats.GetRunHistory(true);
+                bool runsOk = runs.Count == 2
+                    && runs[0].ProcessName == "Cyberpunk2077.exe" && runs[0].MaxCpuTemp == 91 && runs[0].P01LowFps == 58
+                    && runs[1].ProcessName == "DoomDarkAges.exe" && Math.Abs(runs[1].AvgFps - 120.0) < 0.1
+                    && stats.ThermalThrottleSampleCount == 1 && stats.EmergencyTripwireSampleCount == 1;
+
+                string txtPath = Path.Combine(tmpDir, "summary.txt");
+                string jsonPath = Path.Combine(tmpDir, "summary.json");
+                string jsonlBufPath = Path.Combine(tmpDir, "buffer.jsonl");
+                bool summaryExportOk = stats.ExportSessionSummary(txtPath, "GMKtec K12", false)
+                    && stats.ExportSessionSummary(jsonPath, "GMKtec K12", false)
+                    && stats.ExportToJsonl(jsonlBufPath);
+                string txtBody = File.Exists(txtPath) ? File.ReadAllText(txtPath) : "";
+                string jsonBody = File.Exists(jsonPath) ? File.ReadAllText(jsonPath) : "";
+                string jsonlBufBody = File.Exists(jsonlBufPath) ? File.ReadAllText(jsonlBufPath) : "";
+                bool summaryContentOk = txtBody.Contains("RUN HISTORY (2 run(s))") && txtBody.Contains("Cyberpunk2077.exe") && txtBody.Contains("DoomDarkAges.exe")
+                    && jsonBody.Contains("\"schemaVersion\": 1") && jsonBody.Contains("\"runHistory\"") && jsonBody.Contains("FSR4 FG")
+                    && jsonlBufBody.Contains("\"cpuC\":91");
+
+                // Continuous disk logger in CSV and JSONL modes
+                string liveCsv = Path.Combine(tmpDir, "live.csv");
+                string liveJsonl = Path.Combine(tmpDir, "live.jsonl");
+                bool liveLogOk = false;
+                using (SessionTelemetryLogger logger = new SessionTelemetryLogger())
+                {
+                    string logErr;
+                    bool csvStarted = logger.Start(liveCsv, SessionLogFormat.Csv, out logErr);
+                    bool csvW1 = logger.WriteSample(new FanStatus { SampledUtc = t0, CpuTemp = 64, GpuTemp = 60, Fan1Rpm = 1800, RtssFps = 100, RtssProcessName = "Game.exe" });
+                    int csvCnt = logger.WrittenSampleCount;
+                    logger.Stop();
+
+                    bool jsonlStarted = logger.Start(liveJsonl, SessionLogFormat.Jsonl, out logErr);
+                    bool jW1 = logger.WriteSample(new FanStatus { SampledUtc = t0, CpuTemp = 68, GpuTemp = 63, Fan1Rpm = 2000, RtssFps = 110, RtssProcessName = "Game.exe", FrameGenSummary = "DLSS FG" });
+                    logger.Stop();
+
+                    string csvText = File.Exists(liveCsv) ? File.ReadAllText(liveCsv) : "";
+                    string jsonlText = File.Exists(liveJsonl) ? File.ReadAllText(liveJsonl) : "";
+                    liveLogOk = csvStarted && csvW1 && csvCnt == 1 && csvText.Contains("TimestampUtc,CPU_Temp_C") && csvText.Contains("\"Game.exe\"")
+                        && jsonlStarted && jW1 && jsonlText.Contains("\"cpuC\":68") && jsonlText.Contains("\"fg\":\"DLSS FG\"");
+                }
+
+                sessionReportsOk = runsOk && summaryExportOk && summaryContentOk && liveLogOk;
+                sessionReportsDetail = string.Format("Runs={0} ({1}), Export={2}, Content={3}, LiveLogger={4}",
+                    runsOk, runs.Count, summaryExportOk, summaryContentOk, liveLogOk);
+            }
+            catch (Exception ex) { sessionReportsDetail = ex.Message; }
+            finally
+            {
+                try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true); } catch { }
+            }
+            Check(sessionReportsOk,
+                "Gaming & Thermal Session Summary Reports (.txt/.json), Run History & Continuous CSV/JSONL Disk Logger",
+                sessionReportsDetail);
+
+            // 169. OSD OLED Safe Preset & Pixel Shift, In-Overlay Run History Mini-Table & Full-Width Edge Strip Layout
+            bool osdUpgradesOk = false;
+            string osdUpgradesDetail = "";
+            try
+            {
+                // 1) OLED Safe preset & settings round-trip (OsdEdgeStrip, OsdOledSafeMode, OsdOledPixelShift, OsdShowRunHistory)
+                OsdOverlayConfig cfg = new OsdOverlayConfig();
+                bool byNameOk = cfg.ApplyPresetByName("OLED Safe", true)
+                    && cfg.OledSafeMode && cfg.OledPixelShift && !cfg.EdgeStripLayout && cfg.OpacityPct == 65 && cfg.GraphMode == 0;
+                cfg.EdgeStripLayout = true;
+                cfg.ShowRunHistory = true;
+                List<string> lines = new List<string>();
+                cfg.AppendSettings(lines);
+
+                OsdOverlayConfig parsedCfg = new OsdOverlayConfig();
+                for (int li = 0; li < lines.Count; li++)
+                {
+                    int eq = lines[li].IndexOf('=');
+                    if (eq > 0)
+                    {
+                        parsedCfg.TryParseSetting(lines[li].Substring(0, eq), lines[li].Substring(eq + 1));
+                    }
+                }
+                bool roundTripOk = parsedCfg.EdgeStripLayout && parsedCfg.OledSafeMode && parsedCfg.OledPixelShift && parsedCfg.ShowRunHistory;
+
+                // 2) Live overlay: Pixel Shift orbit (±2 px every 60s, clean restore on disable), Edge Strip width, and Run History rendering
+                TelemetrySessionStats osdStats = new TelemetrySessionStats();
+                DateTime baseUtc = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+                osdStats.Record(new FanStatus
+                {
+                    SampledUtc = baseUtc, CpuTemp = 74, GpuTemp = 68, ApuPowerWatts = 46, Fan1Rpm = 2200,
+                    RtssFps = 96, RtssFrametimeMs = 10.4, RtssP1LowFps = 78, RtssP01LowFps = 65, RtssProcessName = "Cyberpunk2077.exe"
+                });
+                osdStats.Record(new FanStatus { SampledUtc = baseUtc.AddSeconds(5), CpuTemp = 45, GpuTemp = 40, RtssFps = -1 });
+                osdStats.Record(new FanStatus
+                {
+                    SampledUtc = baseUtc.AddSeconds(10), CpuTemp = 70, GpuTemp = 65, ApuPowerWatts = 44, Fan1Rpm = 2000,
+                    RtssFps = 124, RtssFrametimeMs = 8.1, RtssP1LowFps = 102, RtssP01LowFps = 88, RtssProcessName = "DoomDarkAges.exe"
+                });
+
+                bool pixelShiftOk = false;
+                bool edgeStripOk = false;
+                bool runHistoryRenderOk = false;
+                using (CapFrameXOverlayForm ov = new CapFrameXOverlayForm())
+                {
+                    ov.Stats = osdStats;
+                    ov.ClampToScreen = false;
+                    ov.Location = new System.Drawing.Point(100, 100);
+                    ov.OledPixelShift = true;
+                    bool step1 = ov.AdvancePixelShiftIfDue(baseUtc, 60);
+                    System.Drawing.Point off1 = ov.CurrentPixelShiftOffset;
+                    bool tooSoon = ov.AdvancePixelShiftIfDue(baseUtc.AddSeconds(30), 60);
+                    bool step2 = ov.AdvancePixelShiftIfDue(baseUtc.AddSeconds(61), 60);
+                    System.Drawing.Point off2 = ov.CurrentPixelShiftOffset;
+                    bool bounded = Math.Abs(off2.X) <= 2 && Math.Abs(off2.Y) <= 2 && ov.Location.X == 100 + off2.X && ov.Location.Y == 100 + off2.Y;
+                    ov.OledPixelShift = false;
+                    ov.AdvancePixelShiftIfDue(baseUtc.AddSeconds(122), 60);
+                    bool restored = ov.Location.X == 100 && ov.Location.Y == 100 && ov.CurrentPixelShiftOffset.X == 0 && ov.CurrentPixelShiftOffset.Y == 0;
+                    pixelShiftOk = step1 && !tooSoon && step2 && bounded && restored && (off1.X != 0 || off1.Y != 0);
+
+                    // Edge Strip + OLED Safe + Run History painting (both horizontal Edge Strip and vertical stack with DF graphs)
+                    ov.EdgeStripLayout = true;
+                    ov.VerticalLayout = false;
+                    ov.OledSafeMode = true;
+                    ov.ShowRunHistory = false;
+                    ov.UpdateDimensions();
+                    int hWithoutHist = ov.TargetHeight;
+                    int stripW = ov.TargetWidth;
+
+                    ov.ShowRunHistory = true;
+                    ov.UpdateDimensions();
+                    int hWithHist = ov.TargetHeight;
+                    edgeStripOk = (stripW >= 640) && (hWithHist > hWithoutHist);
+
+                    using (System.Drawing.Bitmap bmpStrip = new System.Drawing.Bitmap(Math.Max(1, ov.Width), Math.Max(1, ov.Height)))
+                    {
+                        ov.DrawToBitmap(bmpStrip, new System.Drawing.Rectangle(0, 0, bmpStrip.Width, bmpStrip.Height));
+                    }
+
+                    // Also render Vertical Stack + DF Graphs + Run History in OLED Safe mode (validates edge-clamped DF labels & vertical history table)
+                    ov.EdgeStripLayout = false;
+                    ov.VerticalLayout = true;
+                    ov.GraphMode = 2;
+                    ov.ShowFpsGraph = true;
+                    ov.DfGraphStyle = true;
+                    ov.DfCornerInset = false;
+                    ov.UpdateDimensions();
+                    using (System.Drawing.Bitmap bmpVert = new System.Drawing.Bitmap(Math.Max(1, ov.Width), Math.Max(1, ov.Height)))
+                    {
+                        ov.DrawToBitmap(bmpVert, new System.Drawing.Rectangle(0, 0, bmpVert.Width, bmpVert.Height));
+                    }
+                    runHistoryRenderOk = (ov.GetRunHistoryBlockHeight(1.0f) > 30);
+                }
+
+                osdUpgradesOk = byNameOk && roundTripOk && pixelShiftOk && edgeStripOk && runHistoryRenderOk;
+                osdUpgradesDetail = string.Format("Preset={0}, CfgRT={1}, PixelShift={2}, EdgeStrip={3}, RunHistRender={4}",
+                    byNameOk, roundTripOk, pixelShiftOk, edgeStripOk, runHistoryRenderOk);
+            }
+            catch (Exception ex) { osdUpgradesDetail = ex.Message; }
+            Check(osdUpgradesOk,
+                "OSD OLED Safe Preset & Pixel Shift, In-Overlay Run History Mini-Table & Full-Width Edge Strip Layout",
+                osdUpgradesDetail);
+
+            // 170. Zero-Dependency MQTT 3.1.1 Telemetry Publisher, Home Assistant Auto-Discovery & DPAPI Config Round-Trip
+            bool mqttOk = false;
+            string mqttDetail = "";
+            System.Net.Sockets.TcpListener mockBroker = null;
+            try
+            {
+                // 1) DPAPI secret protection + config serialization/sanitization round-trip
+                string encSecret = MqttConfig.ProtectSecret("s3cr3t!Pass");
+                bool dpapiOk = !string.IsNullOrEmpty(encSecret)
+                    && encSecret.StartsWith("dpapi:", StringComparison.Ordinal)
+                    && encSecret.IndexOf("s3cr3t", StringComparison.OrdinalIgnoreCase) < 0
+                    && MqttConfig.UnprotectSecret(encSecret) == "s3cr3t!Pass"
+                    && MqttConfig.UnprotectSecret("plaintext_rejected") == "";
+
+                MqttConfig srcCfg = new MqttConfig
+                {
+                    Enabled = true,
+                    Host = "127.0.0.1",
+                    Port = 1883,
+                    UseTls = false,
+                    Username = "ha_user",
+                    Password = "s3cr3t!Pass",
+                    TopicPrefix = "homelab/mini#bad//fans/",
+                    NodeId = "GMKtec K12.Lab!",
+                    PublishIntervalSeconds = 1,
+                    HomeAssistantDiscovery = true,
+                    HomeAssistantPrefix = "homeassistant"
+                };
+                List<string> cfgLines = new List<string>();
+                srcCfg.AppendSettings(cfgLines);
+                MqttConfig rtCfg = new MqttConfig();
+                for (int i = 0; i < cfgLines.Count; i++)
+                {
+                    int eq = cfgLines[i].IndexOf('=');
+                    if (eq > 0) rtCfg.TryParseSetting(cfgLines[i].Substring(0, eq), cfgLines[i].Substring(eq + 1));
+                }
+                bool cfgOk = rtCfg.Enabled && rtCfg.Host == "127.0.0.1" && rtCfg.Port == 1883
+                    && rtCfg.Username == "ha_user" && rtCfg.Password == "s3cr3t!Pass"
+                    && rtCfg.ResolvedTopicPrefix == "homelab/minibad/fans"
+                    && rtCfg.ResolvedNodeId == "gmktec_k12_lab"
+                    && rtCfg.HomeAssistantDiscovery && rtCfg.PublishIntervalSeconds == 1;
+
+                // 2) Home Assistant discovery & state JSON checks (estimated DDR omitted, measured DDR included)
+                List<HomeAssistantMqttFormatter.DiscoveryEntry> discDual = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "GMKtec NucBox K12", true);
+                List<HomeAssistantMqttFormatter.DiscoveryEntry> discSingle = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "Single Fan PC", false);
+                FanStatus sampleSt = new FanStatus
+                {
+                    SampledUtc = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc),
+                    CpuTemp = 64, GpuTemp = 58, NvmeTemp = 44, DdrTemp = 48, IsDdrEstimated = false,
+                    ApuPowerWatts = 38, CpuLoadPct = 27, GfxActivityPct = 19, RamLoadPct = 42,
+                    Fan1Rpm = 2150, Fan1Pct = 52, Fan2Rpm = 1480, Fan2Pct = 40,
+                    Mode = "Balanced", ModeCode = 0, IsThermalThrottling = false
+                };
+                string stateJson = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true);
+                FanStatus estDdrSt = sampleSt;
+                estDdrSt.IsDdrEstimated = true;
+                string stateJsonEst = HomeAssistantMqttFormatter.BuildStateJson(estDdrSt, "Balanced", "Quiet", "GMKtec NucBox K12", true, true, false);
+                bool fmtOk = discDual.Count == 16 && discSingle.Count == 14
+                    && stateJson.Contains("\"cpu_temp_c\":64") && stateJson.Contains("\"ddr_temp_c\":48") && stateJson.Contains("\"sys_fan_rpm\":1480")
+                    && !stateJsonEst.Contains("\"ddr_temp_c\"") && stateJsonEst.Contains("\"read_only\":true") && stateJsonEst.Contains("\"failsafe_active\":true");
+
+                // 3) End-to-end local loopback mock MQTT 3.1.1 broker test (TestConnection + live worker + LWT offline)
+                mockBroker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                mockBroker.Start();
+                int mockPort = ((System.Net.IPEndPoint)mockBroker.LocalEndpoint).Port;
+
+                List<string> receivedTopics = new List<string>();
+                List<string> receivedPayloads = new List<string>();
+                int connectPacketsSeen = 0;
+                int disconnectPacketsSeen = 0;
+                bool stopBroker = false;
+                object brokerLock = new object();
+
+                Thread brokerThread = new Thread(delegate()
+                {
+                    while (!stopBroker)
+                    {
+                        try
+                        {
+                            if (!mockBroker.Pending()) { Thread.Sleep(10); continue; }
+                            using (System.Net.Sockets.TcpClient c = mockBroker.AcceptTcpClient())
+                            {
+                                c.ReceiveTimeout = 2000;
+                                using (System.Net.Sockets.NetworkStream ns = c.GetStream())
+                                {
+                                    while (!stopBroker)
+                                    {
+                                        int hdr = ns.ReadByte();
+                                        if (hdr < 0) break;
+                                        int remLen = 0, mult = 1;
+                                        int b;
+                                        do
+                                        {
+                                            b = ns.ReadByte();
+                                            if (b < 0) { remLen = -1; break; }
+                                            remLen += (b & 0x7F) * mult;
+                                            mult *= 128;
+                                        } while ((b & 0x80) != 0);
+                                        if (remLen < 0) break;
+
+                                        byte[] body = new byte[remLen];
+                                        int got = 0;
+                                        while (got < remLen)
+                                        {
+                                            int r = ns.Read(body, got, remLen - got);
+                                            if (r <= 0) break;
+                                            got += r;
+                                        }
+                                        if (got < remLen) break;
+
+                                        int pktType = (hdr >> 4) & 0x0F;
+                                        if (pktType == 1) // CONNECT
+                                        {
+                                            Interlocked.Increment(ref connectPacketsSeen);
+                                            ns.Write(new byte[] { 0x20, 0x02, 0x00, 0x00 }, 0, 4);
+                                            ns.Flush();
+                                        }
+                                        else if (pktType == 3 && remLen >= 2) // PUBLISH
+                                        {
+                                            int tLen = (body[0] << 8) | body[1];
+                                            if (2 + tLen <= remLen)
+                                            {
+                                                string topic = System.Text.Encoding.UTF8.GetString(body, 2, tLen);
+                                                string payload = System.Text.Encoding.UTF8.GetString(body, 2 + tLen, remLen - 2 - tLen);
+                                                lock (brokerLock)
+                                                {
+                                                    receivedTopics.Add(topic);
+                                                    receivedPayloads.Add(payload);
+                                                }
+                                            }
+                                        }
+                                        else if (pktType == 12) // PINGREQ
+                                        {
+                                            ns.Write(new byte[] { 0xD0, 0x00 }, 0, 2);
+                                            ns.Flush();
+                                        }
+                                        else if (pktType == 14) // DISCONNECT
+                                        {
+                                            Interlocked.Increment(ref disconnectPacketsSeen);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }) { IsBackground = true };
+                brokerThread.Start();
+
+                rtCfg.Port = mockPort;
+                string testMsg;
+                bool testConnOk = MqttTelemetryPublisher.TestConnection(rtCfg, sampleSt, "GMKtec NucBox K12", true, out testMsg);
+
+                // Now test live non-blocking background MqttTelemetryPublisher + graceful offline on Dispose
+                int livePublished = 0;
+                using (MqttTelemetryPublisher pub = new MqttTelemetryPublisher())
+                {
+                    pub.Configure(rtCfg);
+                    pub.EnqueueSample(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true);
+                    DateTime deadline = DateTime.UtcNow.AddSeconds(3);
+                    while (DateTime.UtcNow < deadline && pub.PublishedCount < 1)
+                    {
+                        Thread.Sleep(25);
+                    }
+                    livePublished = pub.PublishedCount;
+                }
+                Thread.Sleep(80);
+                stopBroker = true;
+                try { brokerThread.Join(500); } catch { }
+
+                bool seenOnline = false, seenOffline = false, seenState = false;
+                int seenHaConfigs = 0;
+                lock (brokerLock)
+                {
+                    for (int i = 0; i < receivedTopics.Count; i++)
+                    {
+                        if (receivedTopics[i] == rtCfg.AvailabilityTopic && receivedPayloads[i] == "online") seenOnline = true;
+                        if (receivedTopics[i] == rtCfg.AvailabilityTopic && receivedPayloads[i] == "offline") seenOffline = true;
+                        if (receivedTopics[i] == rtCfg.StateTopic && receivedPayloads[i].Contains("\"cpu_temp_c\":64")) seenState = true;
+                        if (receivedTopics[i].StartsWith("homeassistant/", StringComparison.Ordinal) && receivedTopics[i].EndsWith("/config", StringComparison.Ordinal)) seenHaConfigs++;
+                    }
+                }
+
+                // 4) Dialog instantiation + CLI preload guard
+                bool uiAndCliOk = !CliCommandRunner.ShouldPreloadDriverForCommand("mqtt-status", false)
+                    && !CliCommandRunner.ShouldPreloadDriverForCommand("mqtt-test", false);
+                using (MqttSettingsDialog dlg = new MqttSettingsDialog(rtCfg, "Connected", sampleSt, "GMKtec NucBox K12", true, ThemePreference.Dark, true))
+                {
+                    uiAndCliOk = uiAndCliOk && dlg.UpdatedConfig != null && dlg.UpdatedConfig.Host == "127.0.0.1";
+                }
+
+                mqttOk = dpapiOk && cfgOk && fmtOk && testConnOk && livePublished >= 1
+                    && connectPacketsSeen >= 2 && disconnectPacketsSeen >= 2
+                    && seenOnline && seenOffline && seenState && seenHaConfigs >= 32 && uiAndCliOk;
+                mqttDetail = string.Format("Dpapi={0}, Cfg={1}, Fmt={2}, TestConn={3}, LivePub={4}, Conn/Disc={5}/{6}, On/Off/St={7}/{8}/{9}, HaDisc={10}, UiCli={11}",
+                    dpapiOk, cfgOk, fmtOk, testConnOk, livePublished, connectPacketsSeen, disconnectPacketsSeen,
+                    seenOnline, seenOffline, seenState, seenHaConfigs, uiAndCliOk);
+            }
+            catch (Exception ex) { mqttDetail = ex.Message; }
+            finally
+            {
+                if (mockBroker != null) { try { mockBroker.Stop(); } catch { } }
+            }
+            Check(mqttOk,
+                "Zero-Dependency MQTT 3.1.1 Telemetry Publisher, Home Assistant Auto-Discovery & DPAPI Config Round-Trip",
+                mqttDetail);
+
+            // 171. PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96<->144<->192 DPI Dialogs, MainForm & Pixel-Unit OSD)
+            bool dpiOk = false;
+            string dpiDetail = "";
+            try
+            {
+                // 1) Manifest declares PerMonitorV2 (when running from repo root with app.manifest present)
+                string manifestPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.manifest");
+                bool manifestOk = true;
+                if (File.Exists(manifestPath))
+                {
+                    string mXml = File.ReadAllText(manifestPath);
+                    manifestOk = mXml.Contains("PerMonitorV2") && mXml.Contains("true/pm") && !mXml.Contains("<gdiScaling");
+                }
+
+                // 2) Math & clamp helpers
+                bool mathOk = DpiScaler.ClampDpi(48) == 96
+                    && DpiScaler.ClampDpi(144) == 144
+                    && DpiScaler.ClampDpi(999) == 384
+                    && DpiScaler.Scale(100, 1.5f) == 150
+                    && DpiScaler.Scale(100, 1.0f) == 100
+                    && DpiScaler.ScaleSize(new System.Drawing.Size(200, 100), 1.5f) == new System.Drawing.Size(300, 150);
+
+                // 3) Secondary dialog zero-drift 96 -> 144 (150%) -> 192 (200%) -> 96 DPI scaling & anti-clipping
+                bool dlgScaleOk = false;
+                using (MqttSettingsDialog dlg = new MqttSettingsDialog(new MqttConfig(), "Idle", new FanStatus(), "GMKtec K12", true, ThemePreference.Dark, true))
+                {
+                    System.Drawing.Size sz96 = dlg.ClientSize;
+                    float sc150 = DpiScaler.ApplyFormScaleForTest(dlg, 144);
+                    System.Drawing.Size sz150 = dlg.ClientSize;
+                    bool inside150 = true;
+                    foreach (System.Windows.Forms.Control c in dlg.Controls)
+                    {
+                        if (c.Right > dlg.ClientSize.Width + 2 || c.Bottom > dlg.ClientSize.Height + 2)
+                            inside150 = false;
+                    }
+                    DpiScaler.ApplyFormScaleForTest(dlg, 192);
+                    System.Drawing.Size sz200 = dlg.ClientSize;
+                    DpiScaler.ApplyFormScaleForTest(dlg, 96);
+                    System.Drawing.Size szBack96 = dlg.ClientSize;
+
+                    dlgScaleOk = Math.Abs(sc150 - 1.5f) < 0.001f
+                        && sz150.Width == DpiScaler.Scale(sz96.Width, 1.5f)
+                        && sz150.Height == DpiScaler.Scale(sz96.Height, 1.5f)
+                        && sz200.Width == DpiScaler.Scale(sz96.Width, 2.0f)
+                        && inside150
+                        && szBack96 == sz96;
+                }
+
+                // 4) MainForm Basic + Advanced layout at 150% (144 DPI) & custom control crisp painting
+                bool mainFormDpiOk = false;
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    float sc150 = DpiScaler.ApplyFormScaleForTest(mf, 144);
+                    int advStatusH150 = mf.TestStatusCardPanel != null ? mf.TestStatusCardPanel.Height : 0;
+                    mf.TestSetBasicDashboardMode(true);
+                    int basicStatusH150 = mf.TestStatusCardPanel != null ? mf.TestStatusCardPanel.Height : 0;
+                    bool disjoint150 = !mf.TestCpuTempBox.Bounds.IntersectsWith(mf.TestFan1Tile.Bounds)
+                        && !mf.TestFan1Tile.Bounds.IntersectsWith(mf.TestFan2Tile.Bounds);
+
+                    // Paint scaled TelemetryTileControl to verify zero exceptions at 150% DPI
+                    using (System.Drawing.Bitmap tileBmp = new System.Drawing.Bitmap(Math.Max(1, mf.TestCpuTempBox.Width), Math.Max(1, mf.TestCpuTempBox.Height)))
+                    {
+                        mf.TestCpuTempBox.DrawToBitmap(tileBmp, new System.Drawing.Rectangle(0, 0, tileBmp.Width, tileBmp.Height));
+                    }
+
+                    mf.TestSetBasicDashboardMode(false);
+                    DpiScaler.ApplyFormScaleForTest(mf, 96);
+                    int advStatusHBack96 = mf.TestStatusCardPanel != null ? mf.TestStatusCardPanel.Height : 0;
+
+                    mainFormDpiOk = Math.Abs(sc150 - 1.5f) < 0.001f
+                        && advStatusH150 == DpiScaler.Scale(254, 1.5f)
+                        && basicStatusH150 == DpiScaler.Scale(144, 1.5f)
+                        && disjoint150
+                        && advStatusHBack96 == 254;
+                }
+
+                // 5) CapFrameXOverlayForm DPI-scaled rendering (Pixel-unit fonts + 150% DPI scale)
+                bool osdDpiOk = false;
+                using (CapFrameXOverlayForm ov = new CapFrameXOverlayForm())
+                {
+                    ov.ClampToScreen = false;
+                    ov.OsdScaleTier = 0; // 100% tier
+                    ov.UpdateDimensions();
+                    int w96 = ov.TargetWidth;
+                    float sc96 = ov.GetScaleMultiplier();
+
+                    DpiScaler.ApplyFormScaleForTest(ov, 144);
+                    ov.UpdateDimensions();
+                    int w150 = ov.TargetWidth;
+                    float sc150 = ov.GetScaleMultiplier();
+                    using (System.Drawing.Bitmap osdBmp = new System.Drawing.Bitmap(Math.Max(1, ov.Width), Math.Max(1, ov.Height)))
+                    {
+                        ov.DrawToBitmap(osdBmp, new System.Drawing.Rectangle(0, 0, osdBmp.Width, osdBmp.Height));
+                    }
+                    osdDpiOk = Math.Abs(sc96 - 1.0f) < 0.01f && Math.Abs(sc150 - 1.5f) < 0.01f && w150 > w96;
+                }
+
+                dpiOk = manifestOk && mathOk && dlgScaleOk && mainFormDpiOk && osdDpiOk;
+                dpiDetail = string.Format("Manifest={0}, Math={1}, DlgZeroDrift={2}, MainForm150={3}, OsdDpi={4}",
+                    manifestOk, mathOk, dlgScaleOk, mainFormDpiOk, osdDpiOk);
+            }
+            catch (Exception ex) { dpiDetail = ex.Message; }
+            Check(dpiOk,
+                "PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96<->144<->192 DPI Dialogs, MainForm & Pixel-Unit OSD)",
+                dpiDetail);
         }
     }
 }

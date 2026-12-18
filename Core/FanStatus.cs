@@ -49,6 +49,8 @@ namespace MiniFanControl
         public int RtssP1LowFps;
         public int RtssP01LowFps;
         public string RtssProcessName;
+        public int ActiveGamePid;        // OS PID of active 3D game (RTSS or ETW)
+        public string FrameGenSummary;   // Passive CapFrameX shared-memory FG badge ("DLSS FG", "XeSS FG", "FSR FG") when active
         public double DisplayLatencyMs;  // Native ETW Present-to-Display scan-out latency (ms)
         public double RenderLatencyMs;   // Native ETW Present-to-MMIO/MPO flip latency (ms)
         public string PresentFlipMode;   // "Indep. Flip", "MPO Flip", "Composed", or ""

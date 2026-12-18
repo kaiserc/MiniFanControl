@@ -102,6 +102,12 @@ namespace MiniFanControl
 
         public bool RunAutoTuneCurveInteractive(IWin32Window owner = null, bool fromSetupAssistant = false)
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — Auto-Tune will unlock as soon as calibration finishes";
+                return false;
+            }
             if (!_isUnitTest)
             {
                 string loadSummary;
@@ -144,9 +150,12 @@ namespace MiniFanControl
                         return false;
                     if (dr == DialogResult.Yes)
                     {
-                        RunGuiFanCalibration();
-                        if (string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
-                            return false;
+                        RunGuiFanCalibration(() =>
+                        {
+                            if (!IsDisposed && !string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
+                                RunAutoTuneCurve();
+                        });
+                        return false;
                     }
                 }
             }
@@ -662,6 +671,12 @@ namespace MiniFanControl
         private void ApplyBiosPowerMode(int code)
         {
             if (code < 0 || code > 2) return;
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — power mode writes are locked until the sweep finishes";
+                return;
+            }
             bool usesWinPower = IsUsingWindowsPowerMode();
             string[] ecNames = { "Balanced (~48W)", "Performance (~60W+)", "Silent (~35W)" };
             try

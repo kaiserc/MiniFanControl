@@ -47,12 +47,13 @@ namespace MiniFanControl
             {
                 using (SaveFileDialog sfd = new SaveFileDialog())
                 {
-                    sfd.Filter = "CSV Files (*.csv)|*.csv|All Files (*.*)|*.*";
+                    sfd.Filter = "CSV Files (*.csv)|*.csv|JSON Lines (*.jsonl)|*.jsonl|All Files (*.*)|*.*";
                     sfd.FileName = string.Format("MiniFanControl-Telemetry-{0:yyyyMMdd-HHmmss}.csv", DateTime.Now);
-                    sfd.Title = "Export Session Telemetry to CSV";
+                    sfd.Title = "Export Session Telemetry (CSV / JSONL)";
                     if (sfd.ShowDialog(this) == DialogResult.OK)
                     {
-                        bool ok = _sessionStats.ExportToCsv(sfd.FileName);
+                        bool isJsonl = sfd.FileName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase);
+                        bool ok = isJsonl ? _sessionStats.ExportToJsonl(sfd.FileName) : _sessionStats.ExportToCsv(sfd.FileName);
                         if (ok)
                         {
                             MessageBox.Show(this,
@@ -61,7 +62,7 @@ namespace MiniFanControl
                         }
                         else
                         {
-                            MessageBox.Show(this, "Failed to write CSV file. Check folder write permissions.", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            MessageBox.Show(this, "Failed to write telemetry file. Check folder write permissions.", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
                 }
@@ -69,6 +70,117 @@ namespace MiniFanControl
             catch (Exception ex)
             {
                 MessageBox.Show(this, "Error exporting telemetry: " + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ShowAndExportSessionSummaryReport()
+        {
+            if (_isUnitTest) return;
+            string sysSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
+            string reportText = _sessionStats.BuildSessionSummaryReport(sysSummary, _useFahrenheit);
+            int runCount = _sessionStats.GetRunHistory(true).Count;
+            string subtitle = string.Format("{0} samples recorded • {1} gaming run(s) tracked", _sessionStats.SampleCount, runCount);
+
+            using (ThemedInfoDialog dlg = new ThemedInfoDialog(
+                "Gaming & Thermal Session Summary",
+                "Gaming & Thermal Session Summary Report",
+                subtitle,
+                reportText,
+                _themePref,
+                _isDarkMode,
+                680,
+                500,
+                "Save Summary (.txt / .json)...",
+                delegate
+                {
+                    try
+                    {
+                        using (SaveFileDialog sfd = new SaveFileDialog())
+                        {
+                            sfd.Filter = "Text Report (*.txt)|*.txt|JSON Summary (*.json)|*.json|Markdown (*.md)|*.md|All Files (*.*)|*.*";
+                            sfd.FileName = string.Format("MiniFanControl-SessionSummary-{0:yyyyMMdd-HHmmss}.txt", DateTime.Now);
+                            sfd.Title = "Save Gaming & Thermal Session Summary";
+                            if (sfd.ShowDialog(this) == DialogResult.OK)
+                            {
+                                if (_sessionStats.ExportSessionSummary(sfd.FileName, sysSummary, _useFahrenheit))
+                                {
+                                    if (_statusBarLabel != null)
+                                        _statusBarLabel.Text = "✓ Saved session summary: " + Path.GetFileName(sfd.FileName);
+                                }
+                                else
+                                {
+                                    MessageBox.Show(this, "Could not save session summary file.", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, "Could not save session summary:\n" + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }))
+            {
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ToggleContinuousSessionLogging(SessionLogFormat format)
+        {
+            if (_sessionLogger.IsLogging)
+            {
+                string prevPath = _sessionLogger.ActiveFilePath;
+                int count = _sessionLogger.WrittenSampleCount;
+                _sessionLogger.Stop();
+                RebuildDriversMenu();
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = string.Format("⏹ Stopped live disk log ({0} samples saved to {1})", count, Path.GetFileName(prevPath ?? ""));
+                return;
+            }
+
+            string targetPath = SessionTelemetryLogger.GetDefaultLogPath(format);
+            string err;
+            if (_sessionLogger.Start(targetPath, format, out err))
+            {
+                RebuildDriversMenu();
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = string.Format("● Live {0} disk logging active → {1}",
+                        format == SessionLogFormat.Jsonl ? "JSONL" : "CSV", Path.GetFileName(targetPath));
+            }
+            else if (!_isUnitTest)
+            {
+                MessageBox.Show(this, "Failed to start live session disk log:\n" + (err ?? "Unknown I/O error"),
+                    "Session Logging", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ShowMqttSettingsDialog()
+        {
+            if (_isUnitTest) return;
+            string hwProfName = _demoMode
+                ? "Demo Mode"
+                : (_hw != null && _hw.Profile != null ? _hw.Profile.DisplayName : (_sysInfo != null ? _sysInfo.GetCompactSummary() : "AMD Ryzen Mini PC"));
+            using (MqttSettingsDialog dlg = new MqttSettingsDialog(
+                _settings.Mqtt,
+                _mqttPublisher.GetStatusSummary(),
+                _lastStatus,
+                hwProfName,
+                _hasDualFans,
+                _themePref,
+                _isDarkMode))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _settings.Mqtt.CopyFrom(dlg.UpdatedConfig);
+                    _mqttPublisher.Configure(_settings.Mqtt);
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    if (_statusBarLabel != null)
+                    {
+                        _statusBarLabel.Text = _settings.Mqtt.Enabled
+                            ? string.Format("📡 MQTT telemetry enabled -> {0}:{1} ({2})", _settings.Mqtt.Host, _settings.Mqtt.Port, _settings.Mqtt.StateTopic)
+                            : "📡 MQTT telemetry publisher disabled";
+                    }
+                }
             }
         }
 
@@ -151,6 +263,117 @@ namespace MiniFanControl
             }
         }
 
+        private void ExportCurveToJsonFile()
+        {
+            try
+            {
+                FanCurveProfile cur = (_curveCanvas != null && _curveCanvas.EditSysFan) ? _sysProfile : _apuProfile;
+                if (cur == null) return;
+
+                string biosPwrName = (_lastActiveBiosModeCode == 1)
+                    ? "Performance"
+                    : (_lastActiveBiosModeCode == 2 ? "Silent" : "Balanced");
+
+                string json = CurvePresetSerializer.ExportToJson(
+                    cur,
+                    _sysInfo != null ? _sysInfo.MatchedProfile : null,
+                    APP_VERSION,
+                    biosPwrName,
+                    "Exported from MiniFanControl");
+
+                using (SaveFileDialog sfd = new SaveFileDialog())
+                {
+                    sfd.Title = "Export Fan Curve to Versioned JSON";
+                    sfd.Filter = "MiniFanControl Curve JSON (*.json)|*.json|All Files (*.*)|*.*";
+                    sfd.DefaultExt = "json";
+                    sfd.FileName = CurvePresetSerializer.BuildSuggestedFileName(cur.Name);
+                    string curvesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles", "curves");
+                    if (Directory.Exists(curvesDir))
+                        sfd.InitialDirectory = curvesDir;
+
+                    if (sfd.ShowDialog(this) != DialogResult.OK)
+                        return;
+
+                    File.WriteAllText(sfd.FileName, json, Encoding.UTF8);
+                    _statusBarLabel.Text = "✓ Exported curve '" + cur.Name + "' -> " + Path.GetFileName(sfd.FileName);
+                    MessageBox.Show(this,
+                        "Exported versioned fan curve JSON (schemaVersion 1):\n\n" + sfd.FileName +
+                        "\n\nYou can share this file in profiles/curves/ or GitHub Discussions — importing on another Mini PC automatically clamps points to that machine's calibrated anti-stall floor.",
+                        "Fan Curve Exported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not export fan curve:\n" + ex.Message, "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ImportCurveFromJsonFile()
+        {
+            try
+            {
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Title = "Import Fan Curve from Versioned JSON";
+                    ofd.Filter = "MiniFanControl Curve JSON (*.json)|*.json|All Files (*.*)|*.*";
+                    string curvesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles", "curves");
+                    if (Directory.Exists(curvesDir))
+                        ofd.InitialDirectory = curvesDir;
+
+                    if (ofd.ShowDialog(this) != DialogResult.OK)
+                        return;
+
+                    string json = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                    CurveImportPackage pkg;
+                    string err;
+                    if (!CurvePresetSerializer.TryImportFromJson(json, FanCurveProfile.ApuMinSpinPct, FanCurveProfile.SysMinSpinPct, out pkg, out err))
+                    {
+                        MessageBox.Show(this, "Invalid curve JSON file:\n\n" + err, "Curve Import Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    StringBuilder preview = new StringBuilder();
+                    preview.AppendLine("Curve Name : " + pkg.Name);
+                    if (!string.IsNullOrEmpty(pkg.DeviceName))
+                        preview.AppendLine("Source PC  : " + pkg.DeviceName);
+                    if (!string.IsNullOrEmpty(pkg.BiosPowerMode))
+                        preview.AppendLine("BIOS Mode  : " + pkg.BiosPowerMode);
+                    preview.AppendLine("APU Points : " + AppSettings.FormatPointList(pkg.ApuPoints));
+                    preview.AppendLine("Sys Points : " + AppSettings.FormatPointList(pkg.SysPoints));
+                    if (!string.IsNullOrEmpty(pkg.Notes))
+                        preview.AppendLine("Notes      : " + pkg.Notes);
+
+                    if (pkg.ClampedApuPointCount > 0 || pkg.ClampedSysPointCount > 0)
+                    {
+                        preview.AppendLine();
+                        preview.AppendFormat(
+                            "Safety Floor Clamping Applied:\n• {0} APU point(s) raised to your local {1}% anti-stall floor\n• {2} Sys point(s) raised to your local {3}% anti-stall floor\n",
+                            pkg.ClampedApuPointCount, pkg.LocalApuMinSpinPct,
+                            pkg.ClampedSysPointCount, pkg.LocalSysMinSpinPct);
+                    }
+
+                    preview.AppendLine();
+                    preview.Append("Import and activate this fan curve now?");
+
+                    if (MessageBox.Show(this, preview.ToString(), "Confirm Fan Curve Import", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                        return;
+
+                    FanCurveProfile imported = pkg.ToProfile();
+                    CurveProfileCatalog.UpsertCustomProfile(_customProfiles, imported);
+                    ActivateCustomProfile(imported);
+                    if (_customModeCombo != null)
+                        PopulateCustomCombo();
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    _statusBarLabel.Text = "✓ Imported curve '" + imported.Name + "' from JSON!";
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not import fan curve JSON:\n" + ex.Message, "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         private void CopyCurveToClipboard()
         {
             try
@@ -180,23 +403,41 @@ namespace MiniFanControl
                     return;
                 }
                 string text = Clipboard.GetText().Trim();
-                string[] parts = text.Split('|');
-                if (parts.Length < 2)
+                FanCurveProfile imported = null;
+                if (text.StartsWith("{", StringComparison.Ordinal))
                 {
-                    MessageBox.Show(this, "Invalid curve snippet format. Expected: Name|Temp:Pwm,...[|Temp:Pwm,...]", "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
+                    CurveImportPackage pkg;
+                    string jsonErr;
+                    if (!CurvePresetSerializer.TryImportFromJson(text, FanCurveProfile.ApuMinSpinPct, FanCurveProfile.SysMinSpinPct, out pkg, out jsonErr))
+                    {
+                        MessageBox.Show(this, "Invalid curve JSON in clipboard:\n" + jsonErr, "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    imported = pkg.ToProfile();
                 }
-                string name = parts[0].Trim();
-                CurvePoint[] apuPts = ParsePointList(parts[1]);
-                CurvePoint[] sysPts = parts.Length >= 3 ? ParsePointList(parts[2]) : FanCurveProfile.ClonePoints(apuPts);
-                if (apuPts.Length < 2)
+                else
                 {
-                    MessageBox.Show(this, "Snippet contains insufficient curve points (minimum 2 required).", "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
+                    string[] parts = text.Split('|');
+                    if (parts.Length < 2)
+                    {
+                        MessageBox.Show(this, "Invalid curve snippet format. Expected JSON or: Name|Temp:Pwm,...[|Temp:Pwm,...]", "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    string name = CurvePresetSerializer.SanitizeImportedName(parts[0]);
+                    CurvePoint[] apuPts = ParsePointList(parts[1]);
+                    CurvePoint[] sysPts = parts.Length >= 3 ? ParsePointList(parts[2]) : FanCurveProfile.ClonePoints(apuPts);
+                    if (apuPts.Length < 2)
+                    {
+                        MessageBox.Show(this, "Snippet contains insufficient curve points (minimum 2 required).", "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    int ignoredApu, ignoredSys;
+                    apuPts = CurvePresetSerializer.SanitizeAndClampPoints(apuPts, FanCurveProfile.ApuMinSpinPct, out ignoredApu);
+                    sysPts = CurvePresetSerializer.SanitizeAndClampPoints(sysPts, FanCurveProfile.SysMinSpinPct, out ignoredSys);
+                    imported = new FanCurveProfile(name, false, -1, apuPts, sysPts);
                 }
 
-                FanCurveProfile imported = new FanCurveProfile(name, false, -1, apuPts, sysPts);
-                _customProfiles.Add(imported);
+                CurveProfileCatalog.UpsertCustomProfile(_customProfiles, imported);
                 ActivateCustomProfile(imported);
                 if (_customModeCombo != null)
                 {
@@ -204,8 +445,8 @@ namespace MiniFanControl
                 }
                 SaveSettings();
                 RebuildDriversMenu();
-                _statusBarLabel.Text = "✓ Imported custom curve '" + name + "'!";
-                MessageBox.Show(this, "Successfully imported and applied custom curve:\n" + name, "Curve Imported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _statusBarLabel.Text = "✓ Imported custom curve '" + imported.Name + "'!";
+                MessageBox.Show(this, "Successfully imported and applied custom curve:\n" + imported.Name, "Curve Imported", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -215,6 +456,12 @@ namespace MiniFanControl
 
         private void ShowEcDifferentialScannerDialog()
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Stop fan calibration before opening the EC Differential Scanner";
+                return;
+            }
             IHardwareBackend backend = _demoMode ? (IHardwareBackend)_demo : (IHardwareBackend)_hw;
             using (var dlg = new EcDifferentialScannerForm(backend, _sysInfo))
             {
@@ -336,6 +583,11 @@ namespace MiniFanControl
 
         public void RunGuiFanCalibration()
         {
+            RunGuiFanCalibration(null);
+        }
+
+        public void RunGuiFanCalibration(Action onApplied)
+        {
             if (IsReadOnlyMonitoringMode)
             {
                 MessageBox.Show(this,
@@ -346,108 +598,276 @@ namespace MiniFanControl
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            bool timerWasEnabled = _refreshTimer != null && _refreshTimer.Enabled;
-            bool pausedForCalibration = false;
-            System.Windows.Forms.Timer calibWatchdogKeepAlive = new System.Windows.Forms.Timer { Interval = 750 };
-            calibWatchdogKeepAlive.Tick += (s, ev) => PulseWatchdogHeartbeat();
+
+            if (onApplied != null)
+            {
+                _pendingCalibrationAppliedCallback += onApplied;
+            }
+
+            // Single-instance modeless dialog: if already open, focus/restore it instead of opening duplicates.
+            if (_activeCalibrationDialog != null && !_activeCalibrationDialog.IsDisposed)
+            {
+                if (_activeCalibrationDialog.WindowState == FormWindowState.Minimized)
+                    _activeCalibrationDialog.WindowState = FormWindowState.Normal;
+                _activeCalibrationDialog.BringToFront();
+                _activeCalibrationDialog.Activate();
+                return;
+            }
 
             try
             {
-                using (FanCalibrationDialog dlg = new FanCalibrationDialog(
+                FanCalibrationDialog dlg = new FanCalibrationDialog(
                     _isDarkMode,
                     _hw,
                     _demo,
                     _demoMode,
-                    prog =>
-                    {
-                        PulseWatchdogHeartbeat();
-                        _statusBarLabel.Text = "↻ " + (prog.PhaseTitle ?? "Calibrating fans...");
-                        FanStatus st = prog.LiveStatus;
-                        if (st.CpuTemp > 0)
-                        {
-                            if (_cpuTile != null) _cpuTile.ValueText = string.Format("{0}°C", st.CpuTemp);
-                            if (_gpuTile != null) _gpuTile.ValueText = st.GpuTemp > 0 ? string.Format("{0}°C", st.GpuTemp) : "N/A";
-                            if (_pwrTile != null) _pwrTile.ValueText = st.ApuPowerWatts > 0 ? string.Format("{0}W", st.ApuPowerWatts) : "--W";
-                            if (_nvmeTile != null) _nvmeTile.ValueText = st.NvmeTemp > 0 ? string.Format("{0}°C", st.NvmeTemp) : "N/A";
-                            if (_ramTile != null) _ramTile.ValueText = st.RamPowerWatts > 0 ? string.Format("~{0:F1}W", st.RamPowerWatts) : "--W";
-                            if (_fan1Tile != null) _fan1Tile.ValueText = string.Format("{0} RPM ↻", st.Fan1Rpm);
-                            if (_fan2Tile != null) _fan2Tile.ValueText = _hasDualFans ? (st.Fan2Rpm > 0 ? string.Format("{0} RPM •", st.Fan2Rpm) : "-- RPM") : "N/A (1-Fan Mode)";
-                            InvalidateAllMetricBoxes();
-                            UpdateTrayIcons(st.CpuTemp, st.GpuTemp);
-                            if (_overlayForm != null && _showOverlay)
-                                _overlayForm.UpdateMetrics(st, "Calib", _hasDualFans);
-                        }
-                    },
+                    OnCalibrationProgressUpdate,
                     _themePref,
                     () => _lastStatus,
-                    active =>
-                    {
-                        if (active)
-                        {
-                            if (_controller != null) _controller.PauseForSuspend();
-                            if (_refreshTimer != null) _refreshTimer.Stop();
-                            pausedForCalibration = true;
-                            PulseWatchdogHeartbeat();
-                            if (!calibWatchdogKeepAlive.Enabled) calibWatchdogKeepAlive.Start();
-                        }
-                        else
-                        {
-                            calibWatchdogKeepAlive.Stop();
-                            PulseWatchdogHeartbeat();
-                            if (pausedForCalibration)
-                            {
-                                if (_controller != null) _controller.ResumeFromSuspend(false);
-                                if (_refreshTimer != null && timerWasEnabled) _refreshTimer.Start();
-                                pausedForCalibration = false;
-                            }
-                        }
-                    }))
-                {
-                    if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null && !dlg.Result.WasCanceled)
-                    {
-                        FanCalibrationResult res = dlg.Result;
-                        _hasDualFans = res.HasDualFans;
-                        FanCurveProfile.ApuMinSpinPct = res.ApuMinSpinPct;
-                        FanCurveProfile.SysMinSpinPct = res.SysMinSpinPct;
-                        FanCurveProfile.ApuMaxRpm = res.ApuMaxRpm;
-                        FanCurveProfile.SysMaxRpm = res.SysMaxRpm;
-                        FanCurveProfile.LastCalibratedDate = !string.IsNullOrEmpty(res.CalibratedAt)
-                            ? res.CalibratedAt
-                            : DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    SetCalibrationRunningState);
 
-                        if (_controller != null) _controller.InvalidateAppliedCache();
-                        ApplyFanLayoutMode();
-                        UpdateCalibrationBadge();
-                        RefreshAutoTunedCurveAfterCalibration();
-                        SaveSettings();
-                        RebuildDriversMenu();
-                        NotifySafetyTrayAlertIfMinimized(
-                            "calibration",
-                            "MiniFanControl — Calibration Complete",
-                            string.Format("Calibrated spin floors: APU {0}%{1}.",
-                                FanCurveProfile.ApuMinSpinPct,
-                                _hasDualFans ? string.Format(", Sys {0}%", FanCurveProfile.SysMinSpinPct) : ""),
-                            ToolTipIcon.Info,
-                            5);
-                    }
+                PositionModelessDialogForGraphAccess(dlg);
+
+                dlg.CalibrationApplied += res => ApplyCalibrationResult(res);
+                dlg.FormClosed += (s, ev) =>
+                {
+                    SetCalibrationRunningState(false);
+                    _pendingCalibrationAppliedCallback = null;
+                    if (ReferenceEquals(_activeCalibrationDialog, dlg))
+                        _activeCalibrationDialog = null;
+                    try { dlg.Dispose(); } catch { }
+                };
+
+                _activeCalibrationDialog = dlg;
+                if (!_isUnitTest)
+                {
+                    dlg.Show(this);
                 }
             }
             catch (Exception ex)
             {
+                SetCalibrationRunningState(false);
+                _pendingCalibrationAppliedCallback = null;
                 MessageBox.Show(this, "Fan Calibration failed:\n" + ex.Message,
                     "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            finally
+        }
+
+        private void PositionModelessDialogForGraphAccess(Form dlg)
+        {
+            if (dlg == null) return;
+            try
             {
-                calibWatchdogKeepAlive.Stop();
-                calibWatchdogKeepAlive.Dispose();
-                PulseWatchdogHeartbeat();
-                if (pausedForCalibration)
+                Rectangle workArea = Screen.FromControl(this).WorkingArea;
+                int clientW = _testClientWidthOverride > 0 ? _testClientWidthOverride : ClientSize.Width;
+                int targetX;
+                if (clientW >= S(1450))
                 {
-                    if (_controller != null) _controller.ResumeFromSuspend(false);
-                    if (_refreshTimer != null && timerWasEnabled)
-                        _refreshTimer.Start();
+                    // In maximised/wide 2-column mode (Basic or Advanced), center over the left column
+                    // so the right-hand Live Trend / Live Perf graph stays completely unobstructed & interactive.
+                    targetX = Left + Math.Max(S(12), (S(1096) - dlg.Width) / 2);
                 }
+                else
+                {
+                    targetX = Left + (Width - dlg.Width) / 2;
+                }
+                int targetY = Top + (Height - dlg.Height) / 2;
+                targetX = Math.Max(workArea.Left + 8, Math.Min(workArea.Right - dlg.Width - 8, targetX));
+                targetY = Math.Max(workArea.Top + 8, Math.Min(workArea.Bottom - dlg.Height - 8, targetY));
+                dlg.StartPosition = FormStartPosition.Manual;
+                dlg.Location = new Point(targetX, targetY);
+            }
+            catch
+            {
+                dlg.StartPosition = FormStartPosition.CenterParent;
+            }
+        }
+
+        internal void OnCalibrationProgressUpdate(FanCalibrationProgress prog)
+        {
+            if (IsDisposed) return;
+            PulseWatchdogHeartbeat();
+
+            string phaseText = !string.IsNullOrEmpty(prog.PhaseTitle) ? prog.PhaseTitle : "Calibrating fans...";
+            if (_statusBarLabel != null)
+            {
+                SetLabelIfChanged(_statusBarLabel, "↻ " + phaseText + "  •  Graphs interactive (fan writes locked)");
+            }
+
+            FanStatus st = prog.LiveStatus;
+            if (st.CpuTemp <= 0 && st.Fan1Rpm <= 0 && st.Fan2Rpm <= 0)
+                return;
+
+            _lastStatus = st;
+
+            // Pace session history recording to _refreshIntervalMs so Live Trend's X-axis timeline stays accurate
+            // while still redrawing live tiles, curve dot, and canvases responsively during the sweep.
+            DateTime nowUtc = DateTime.UtcNow;
+            int minSampleGapMs = Math.Max(200, _refreshIntervalMs - 40);
+            if (_lastCalibrationGraphSampleUtc == DateTime.MinValue ||
+                (nowUtc - _lastCalibrationGraphSampleUtc).TotalMilliseconds >= minSampleGapMs)
+            {
+                _sessionStats.Record(st);
+                _lastCalibrationGraphSampleUtc = nowUtc;
+            }
+
+            if (_trayUpdateThrottle.TryBegin())
+            {
+                UpdateTrayIcons(st.CpuTemp, st.GpuTemp);
+            }
+            if (_overlayForm != null && _showOverlay)
+            {
+                _overlayForm.UpdateMetrics(st, "Calib", _hasDualFans, GetCurrentOsdPowerModeSummary(st));
+            }
+
+            if (!_isUnitTest && (!Visible || WindowState == FormWindowState.Minimized))
+                return;
+
+            ThemePalette pal = CurrentPalette;
+            bool isXmas = (_themePref == ThemePreference.Xmas);
+            Color tempFg = isXmas ? XmasText : (_isDarkMode ? DarkText : LightText);
+            Color dimText = isXmas ? XmasTextDim : (_isDarkMode ? Color.FromArgb(0x93, 0x99, 0xB2) : Color.FromArgb(0x6C, 0x70, 0x86));
+            Color warnRose = isXmas ? XmasRedDeep : Color.FromArgb(0xFB, 0x71, 0x85);
+            string tUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
+            string gpuLbl = st.GpuShortLabel;
+
+            UpdateTelemetryTiles(st, tUnit, gpuLbl, false, false, "Calib", "Calib", pal, tempFg, dimText, warnRose);
+            InvalidateAllMetricBoxes();
+
+            int apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
+            string apuSrc = (st.GpuTemp > st.CpuTemp) ? "iGPU" : "CPU";
+            _lastHeaderFanRpm = st.Fan1Rpm;
+            string sysSrc;
+            int sysThermalSource = FanControllerService.ResolveSysThermalSource(st, apuTemp, _settings.SysIncludeDdrTemp, out sysSrc);
+
+            if (_curveCanvas != null)
+            {
+                _curveCanvas.ApuProfile = _apuProfile;
+                _curveCanvas.SysProfile = _sysProfile;
+                _curveCanvas.CurrentApuTemp = apuTemp;
+                _curveCanvas.CurrentSysTemp = sysThermalSource;
+                _curveCanvas.CurrentApuSource = apuSrc;
+                _curveCanvas.CurrentSysSource = sysSrc;
+                _curveCanvas.CurrentFan1Rpm = st.Fan1Rpm;
+                _curveCanvas.CurrentFan2Rpm = st.Fan2Rpm;
+                _curveCanvas.UseFahrenheit = _useFahrenheit;
+                if (_curveCanvas.Visible)
+                    _curveCanvas.Invalidate();
+            }
+            if (_liveCanvas != null)
+            {
+                _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
+                _liveCanvas.UseFahrenheit = _useFahrenheit;
+                _liveCanvas.Status = st;
+                if (_liveCanvas.Visible)
+                    _liveCanvas.Invalidate();
+            }
+            if (_perfCanvas != null)
+            {
+                _perfCanvas.SampleIntervalMs = _refreshIntervalMs;
+                _perfCanvas.UpdateStatus(st);
+                if (_perfCanvas.Visible)
+                    _perfCanvas.Invalidate();
+            }
+        }
+
+        internal void SetCalibrationRunningState(bool active)
+        {
+            if (IsDisposed) return;
+
+            if (active)
+            {
+                if (_calibrationRunning) return;
+                _calibrationRunning = true;
+                _calibrationSavedTimerEnabled = _refreshTimer != null && _refreshTimer.Enabled;
+                _lastCalibrationGraphSampleUtc = DateTime.MinValue;
+
+                if (_controller != null) _controller.PauseForSuspend();
+                if (_refreshTimer != null) _refreshTimer.Stop();
+                PulseWatchdogHeartbeat();
+
+                if (!_isUnitTest)
+                {
+                    if (_calibrationWatchdogKeepAlive == null)
+                    {
+                        _calibrationWatchdogKeepAlive = new System.Windows.Forms.Timer { Interval = 750 };
+                        _calibrationWatchdogKeepAlive.Tick += (s, ev) => PulseWatchdogHeartbeat();
+                    }
+                    if (!_calibrationWatchdogKeepAlive.Enabled)
+                        _calibrationWatchdogKeepAlive.Start();
+                }
+
+                UpdateWriteControlEnabledStates();
+                RebuildDriversMenu();
+                RebuildTrayContextMenus();
+            }
+            else
+            {
+                if (_calibrationWatchdogKeepAlive != null)
+                {
+                    _calibrationWatchdogKeepAlive.Stop();
+                    _calibrationWatchdogKeepAlive.Dispose();
+                    _calibrationWatchdogKeepAlive = null;
+                }
+                PulseWatchdogHeartbeat();
+
+                if (_calibrationRunning)
+                {
+                    _calibrationRunning = false;
+                    if (!_isSystemSuspended)
+                    {
+                        if (_controller != null) _controller.ResumeFromSuspend(false);
+                        if (_refreshTimer != null && _calibrationSavedTimerEnabled)
+                            _refreshTimer.Start();
+                    }
+                    UpdateWriteControlEnabledStates();
+                    RebuildDriversMenu();
+                    RebuildTrayContextMenus();
+                }
+            }
+        }
+
+        internal void ApplyCalibrationResult(FanCalibrationResult res)
+        {
+            if (IsDisposed || res == null || res.WasCanceled || res.WasThermalAborted)
+                return;
+
+            _hasDualFans = res.HasDualFans;
+            FanCurveProfile.ApuMinSpinPct = res.ApuMinSpinPct;
+            FanCurveProfile.SysMinSpinPct = res.SysMinSpinPct;
+            FanCurveProfile.ApuMaxRpm = res.ApuMaxRpm;
+            FanCurveProfile.SysMaxRpm = res.SysMaxRpm;
+            FanCurveProfile.LastCalibratedDate = !string.IsNullOrEmpty(res.CalibratedAt)
+                ? res.CalibratedAt
+                : DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+            if (_controller != null) _controller.InvalidateAppliedCache();
+            ApplyFanLayoutMode();
+            UpdateCalibrationBadge();
+            RefreshAutoTunedCurveAfterCalibration();
+            SaveSettings();
+            RebuildDriversMenu();
+            NotifySafetyTrayAlertIfMinimized(
+                "calibration",
+                "MiniFanControl — Calibration Complete",
+                string.Format("Calibrated spin floors: APU {0}%{1}.",
+                    FanCurveProfile.ApuMinSpinPct,
+                    _hasDualFans ? string.Format(", Sys {0}%", FanCurveProfile.SysMinSpinPct) : ""),
+                ToolTipIcon.Info,
+                5);
+
+            if (_activeSetupAssistantDialog != null && !_activeSetupAssistantDialog.IsDisposed)
+            {
+                _activeSetupAssistantDialog.RefreshCalibBadge();
+                _activeSetupAssistantDialog.RefreshLiveReadiness();
+            }
+
+            Action pending = _pendingCalibrationAppliedCallback;
+            _pendingCalibrationAppliedCallback = null;
+            if (pending != null)
+            {
+                try { pending(); }
+                catch (Exception ex) { WatchdogSupervisor.LogWatchdogEvent("Calibration applied callback error: " + ex.Message); }
             }
         }
 
@@ -460,16 +880,36 @@ namespace MiniFanControl
         internal void ShowSetupAssistantDialog(bool manual)
         {
             if (_isUnitTest) return;
-            using (SetupAssistantDialog dlg = new SetupAssistantDialog(this, _isDarkMode, _themePref, _showSetupAssistant, IsReadOnlyMonitoringMode, () => _lastStatus))
+            if (_activeSetupAssistantDialog != null && !_activeSetupAssistantDialog.IsDisposed)
             {
-                dlg.ShowDialog(this);
+                if (_activeSetupAssistantDialog.WindowState == FormWindowState.Minimized)
+                    _activeSetupAssistantDialog.WindowState = FormWindowState.Normal;
+                _activeSetupAssistantDialog.BringToFront();
+                _activeSetupAssistantDialog.Activate();
+                return;
+            }
+
+            SetupAssistantDialog dlg = new SetupAssistantDialog(this, _isDarkMode, _themePref, _showSetupAssistant, IsReadOnlyMonitoringMode, () => _lastStatus);
+            dlg.FormClosed += (s, ev) =>
+            {
                 _showSetupAssistant = dlg.ShowOnStartupIfUncalibrated;
                 SaveSettings();
-            }
+                if (ReferenceEquals(_activeSetupAssistantDialog, dlg))
+                    _activeSetupAssistantDialog = null;
+                try { dlg.Dispose(); } catch { }
+            };
+            _activeSetupAssistantDialog = dlg;
+            dlg.Show(this);
         }
 
         private void ToggleDualFanMode()
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Stop fan calibration before changing 1-Fan / 2-Fan layout";
+                return;
+            }
             _hasDualFans = !_hasDualFans;
             if (_controller != null) _controller.InvalidateAppliedCache();
             ApplyFanLayoutMode();
@@ -497,65 +937,166 @@ namespace MiniFanControl
 
             if (_tabApuCurveBtn != null && _tabSysCurveBtn != null && _tabLiveGraphBtn != null && _tabPerfGraphBtn != null && _tabOsdConfigBtn != null)
             {
-                if (_hasDualFans)
+                if (_basicDashboardMode)
                 {
-                    _tabLiveGraphBtn.Location = new Point(8, 8);
-                    _tabLiveGraphBtn.Size = new Size(208, 28);
-                    _tabPerfGraphBtn.Location = new Point(220, 8);
-                    _tabPerfGraphBtn.Size = new Size(208, 28);
-                    _tabPerfGraphBtn.Visible = true;
-                    _tabApuCurveBtn.Location = new Point(432, 8);
-                    _tabApuCurveBtn.Size = new Size(208, 28);
-                    _tabSysCurveBtn.Location = new Point(644, 8);
-                    _tabSysCurveBtn.Size = new Size(208, 28);
-                    _tabSysCurveBtn.Visible = true;
-                    _tabOsdConfigBtn.Location = new Point(856, 8);
-                    _tabOsdConfigBtn.Size = new Size(208, 28);
+                    _tabLiveGraphBtn.Visible = false;
+                    _tabPerfGraphBtn.Visible = false;
+                    _tabOsdConfigBtn.Visible = false;
+                    if (_basicCalibrateBtn != null)
+                    {
+                        _basicCalibrateBtn.Location = new Point(S(748), S(8));
+                        _basicCalibrateBtn.Size = new Size(S(316), S(28));
+                        _basicCalibrateBtn.Visible = true;
+                    }
+                    if (_hasDualFans)
+                    {
+                        _tabApuCurveBtn.Location = new Point(S(8), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(364), S(28));
+                        _tabApuCurveBtn.Visible = true;
+                        _tabSysCurveBtn.Location = new Point(S(378), S(8));
+                        _tabSysCurveBtn.Size = new Size(S(364), S(28));
+                        _tabSysCurveBtn.Visible = true;
+                    }
+                    else
+                    {
+                        _tabApuCurveBtn.Location = new Point(S(8), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(734), S(28));
+                        _tabApuCurveBtn.Visible = true;
+                        _tabSysCurveBtn.Visible = false;
+                    }
                 }
                 else
                 {
-                    _tabLiveGraphBtn.Location = new Point(8, 8);
-                    _tabLiveGraphBtn.Size = new Size(258, 28);
-                    _tabPerfGraphBtn.Location = new Point(274, 8);
-                    _tabPerfGraphBtn.Size = new Size(258, 28);
-                    _tabPerfGraphBtn.Visible = true;
-                    _tabApuCurveBtn.Location = new Point(540, 8);
-                    _tabApuCurveBtn.Size = new Size(258, 28);
-                    _tabSysCurveBtn.Visible = false;
-                    _tabOsdConfigBtn.Location = new Point(806, 8);
-                    _tabOsdConfigBtn.Size = new Size(258, 28);
+                    _tabLiveGraphBtn.Visible = true;
+                    _tabOsdConfigBtn.Visible = true;
+                    if (_basicCalibrateBtn != null) _basicCalibrateBtn.Visible = false;
+                    if (_hasDualFans)
+                    {
+                        _tabLiveGraphBtn.Location = new Point(S(8), S(8));
+                        _tabLiveGraphBtn.Size = new Size(S(208), S(28));
+                        _tabPerfGraphBtn.Location = new Point(S(220), S(8));
+                        _tabPerfGraphBtn.Size = new Size(S(208), S(28));
+                        _tabPerfGraphBtn.Visible = true;
+                        _tabApuCurveBtn.Location = new Point(S(432), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(208), S(28));
+                        _tabSysCurveBtn.Location = new Point(S(644), S(8));
+                        _tabSysCurveBtn.Size = new Size(S(208), S(28));
+                        _tabSysCurveBtn.Visible = true;
+                        _tabOsdConfigBtn.Location = new Point(S(856), S(8));
+                        _tabOsdConfigBtn.Size = new Size(S(208), S(28));
+                    }
+                    else
+                    {
+                        _tabLiveGraphBtn.Location = new Point(S(8), S(8));
+                        _tabLiveGraphBtn.Size = new Size(S(258), S(28));
+                        _tabPerfGraphBtn.Location = new Point(S(274), S(8));
+                        _tabPerfGraphBtn.Size = new Size(S(258), S(28));
+                        _tabPerfGraphBtn.Visible = true;
+                        _tabApuCurveBtn.Location = new Point(S(540), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(258), S(28));
+                        _tabSysCurveBtn.Visible = false;
+                        _tabOsdConfigBtn.Location = new Point(S(806), S(8));
+                        _tabOsdConfigBtn.Size = new Size(S(258), S(28));
+                    }
                 }
             }
 
-            if (_fan1Tile != null && _fan2Tile != null)
+            if (_cpuTile != null && _fan1Tile != null && _fan2Tile != null)
             {
                 const int boxW = 257;
                 const int boxH = 108;
                 const int boxGapX = 6;
+                const int row1Y = 7;
                 const int row2Y = 119;
-                if (_hasDualFans)
+
+                if (_basicDashboardMode)
                 {
-                    _fan1Tile.Location = new Point(12 + (boxW + boxGapX) * 2, row2Y);
-                    _fan1Tile.Size = new Size(boxW, boxH);
-                    _fan2Tile.Location = new Point(12 + (boxW + boxGapX) * 3, row2Y);
-                    _fan2Tile.Size = new Size(boxW, boxH);
-                    _fan2Tile.Visible = true;
+                    if (_gpuTile != null) _gpuTile.Visible = false;
+                    if (_ramTile != null) _ramTile.Visible = false;
+                    if (_nvmeTile != null) _nvmeTile.Visible = false;
+                    if (_pwrTile != null) _pwrTile.Visible = false;
+                    if (_ambientTile != null) _ambientTile.Visible = false;
+
+                    if (_hasDualFans)
+                    {
+                        const int basicW = 344;
+                        const int basicGap = 7;
+                        _cpuTile.Location = new Point(S(12), S(row1Y));
+                        _cpuTile.Size = new Size(S(basicW), S(boxH));
+                        _cpuTile.Visible = true;
+                        _fan1Tile.Location = new Point(S(12 + basicW + basicGap), S(row1Y));
+                        _fan1Tile.Size = new Size(S(basicW), S(boxH));
+                        _fan1Tile.Visible = true;
+                        _fan2Tile.Location = new Point(S(12 + (basicW + basicGap) * 2), S(row1Y));
+                        _fan2Tile.Size = new Size(S(basicW), S(boxH));
+                        _fan2Tile.Visible = true;
+                    }
+                    else
+                    {
+                        const int basicSingleW = 519;
+                        const int basicSingleGap = 8;
+                        _cpuTile.Location = new Point(S(12), S(row1Y));
+                        _cpuTile.Size = new Size(S(basicSingleW), S(boxH));
+                        _cpuTile.Visible = true;
+                        _fan1Tile.Location = new Point(S(12 + basicSingleW + basicSingleGap), S(row1Y));
+                        _fan1Tile.Size = new Size(S(basicSingleW), S(boxH));
+                        _fan1Tile.Visible = true;
+                        _fan2Tile.Visible = false;
+                    }
+
+                    if (_statusCardPanel != null) _statusCardPanel.Height = S(144);
+                    SetStatusSummaryRowY(121);
                 }
                 else
                 {
-                    int spanW = boxW * 2 + boxGapX;
-                    _fan2Tile.Visible = false;
-                    _fan1Tile.Location = new Point(12 + (boxW + boxGapX) * 2, row2Y);
-                    _fan1Tile.Size = new Size(spanW, boxH);
+                    _cpuTile.Location = new Point(S(12), S(row1Y));
+                    _cpuTile.Size = new Size(S(boxW), S(boxH));
+                    _cpuTile.Visible = true;
+                    if (_gpuTile != null) { _gpuTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row1Y)); _gpuTile.Size = new Size(S(boxW), S(boxH)); _gpuTile.Visible = true; }
+                    if (_ramTile != null) { _ramTile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row1Y)); _ramTile.Size = new Size(S(boxW), S(boxH)); _ramTile.Visible = true; }
+                    if (_nvmeTile != null) { _nvmeTile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row1Y)); _nvmeTile.Size = new Size(S(boxW), S(boxH)); _nvmeTile.Visible = true; }
+                    if (_pwrTile != null) { _pwrTile.Location = new Point(S(12), S(row2Y)); _pwrTile.Size = new Size(S(boxW), S(boxH)); _pwrTile.Visible = true; }
+                    if (_ambientTile != null) { _ambientTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row2Y)); _ambientTile.Size = new Size(S(boxW), S(boxH)); _ambientTile.Visible = true; }
+
+                    if (_hasDualFans)
+                    {
+                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y));
+                        _fan1Tile.Size = new Size(S(boxW), S(boxH));
+                        _fan1Tile.Visible = true;
+                        _fan2Tile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row2Y));
+                        _fan2Tile.Size = new Size(S(boxW), S(boxH));
+                        _fan2Tile.Visible = true;
+                    }
+                    else
+                    {
+                        int spanW = boxW * 2 + boxGapX;
+                        _fan2Tile.Visible = false;
+                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y));
+                        _fan1Tile.Size = new Size(S(spanW), S(boxH));
+                        _fan1Tile.Visible = true;
+                    }
+
+                    if (_statusCardPanel != null) _statusCardPanel.Height = S(254);
+                    SetStatusSummaryRowY(231);
                 }
             }
 
-            if (_fan2Slider != null) _fan2Slider.Enabled = _hasDualFans;
-            if (_fan2AutoBtn != null) _fan2AutoBtn.Enabled = _hasDualFans;
+            UpdateWriteControlEnabledStates();
 
             UpdateCurveTabStyles();
             UpdateCurveHint();
             UpdateCalibrationBadge();
+        }
+
+        private void SetStatusSummaryRowY(int logicalY)
+        {
+            int sy = S(logicalY);
+            if (_statusModeStaticLbl != null) _statusModeStaticLbl.Location = new Point(S(12), sy);
+            if (_modeLabel != null) _modeLabel.Location = new Point(S(62), sy);
+            if (_statusApuStaticLbl != null) _statusApuStaticLbl.Location = new Point(S(332), sy);
+            if (_pct1Label != null) _pct1Label.Location = new Point(S(400), sy);
+            if (_statusSysStaticLbl != null) _statusSysStaticLbl.Location = new Point(S(630), sy);
+            if (_pct2Label != null) _pct2Label.Location = new Point(S(694), sy);
         }
 
         private static ToolStripMenuItem AddToolMenuItem(ContextMenuStrip menu, string text, string tooltip, EventHandler onClick)
@@ -645,16 +1186,68 @@ namespace MiniFanControl
                 "Clears recorded session Min / Avg / Peak temperatures, power, FPS lows, and RPM stats.",
                 (s, e) => ResetSessionPeaks());
 
-            string exportCsvLabel = string.Format("📊 Export Session Telemetry to CSV ({0} samples logged)...", _sessionStats.LoggedRecordCount);
+            string exportCsvLabel = string.Format("📊 Export Session Telemetry (CSV / JSONL — {0} samples)...", _sessionStats.LoggedRecordCount);
             AddToolMenuItem(menu,
                 exportCsvLabel,
-                "Saves all recorded live telemetry samples from this session to a CSV file for Excel or benchmark analysis.",
+                "Saves all recorded live telemetry samples from this session to a CSV or JSONL file for Excel or benchmark analysis.",
                 (s, e) => ExportSessionTelemetryToCsv());
+
+            int trackedRuns = _sessionStats.GetRunHistory(true).Count;
+            string summaryLabel = trackedRuns > 0
+                ? string.Format("📋 Gaming & Thermal Session Summary ({0} run{1})...", trackedRuns, trackedRuns == 1 ? "" : "s")
+                : "📋 Gaming & Thermal Session Summary Report...";
+            AddToolMenuItem(menu,
+                summaryLabel,
+                "Views or exports a structured summary of session peaks/averages, thermal safety events, and per-game Run History (.txt / .json).",
+                (s, e) => ShowAndExportSessionSummaryReport());
+
+            if (_sessionLogger.IsLogging)
+            {
+                string stopLogLabel = string.Format("⏹ Stop Live Disk Log ({0} • {1} rows)",
+                    _sessionLogger.ActiveFormat == SessionLogFormat.Jsonl ? "JSONL" : "CSV",
+                    _sessionLogger.WrittenSampleCount);
+                AddToolMenuItem(menu,
+                    stopLogLabel,
+                    "Flushes and closes the active continuous telemetry log file:\r\n" + (_sessionLogger.ActiveFilePath ?? ""),
+                    (s, e) => ToggleContinuousSessionLogging(_sessionLogger.ActiveFormat));
+            }
+            else
+            {
+                ToolStripMenuItem diskLogSub = new ToolStripMenuItem("⏺ Start Continuous Disk Session Log");
+                diskLogSub.ToolTipText = "Streams live telemetry samples directly to disk in CSV or JSONL under %LocalAppData%\\MiniFanControl\\logs\\.";
+                diskLogSub.AutoToolTip = false;
+                diskLogSub.DropDownItems.Add("CSV Log (.csv — Excel / CapFrameX compatible)", null, (s, e) => ToggleContinuousSessionLogging(SessionLogFormat.Csv));
+                diskLogSub.DropDownItems.Add("JSONL Log (.jsonl — Grafana / scripts)", null, (s, e) => ToggleContinuousSessionLogging(SessionLogFormat.Jsonl));
+                menu.Items.Add(diskLogSub);
+            }
+
+            string mqttLabel = _settings.Mqtt.Enabled
+                ? string.Format("📡 MQTT & Home Assistant ({0})...", _mqttPublisher.GetStatusSummary())
+                : "📡 MQTT & Home Assistant Telemetry (Disabled)...";
+            AddToolMenuItem(menu,
+                mqttLabel,
+                "Configure opt-in read-only MQTT 3.1.1 telemetry publishing & Home Assistant Auto-Discovery (shared by GUI and MiniFanControlService).",
+                (s, e) => ShowMqttSettingsDialog());
 
             AddToolMenuItem(menu,
                 "✨ Auto-Tune Optimal Fan Curve (from Telemetry & Calibration)...",
                 "Synthesizes a quiet 5-point fan curve around your calibrated spin floor and current BIOS TDP envelope.\r\n⚠ Best run when your PC is idle so your idle thermal baseline is accurate.",
                 (s, e) => RunAutoTuneCurveInteractive(this, false));
+
+            AddToolMenuItem(menu,
+                _basicDashboardMode ? "✦ Switch to Advanced Dashboard (Full 8 Sensors & OSD Studio)" : "◉ Switch to Basic Dashboard (3-Tile Essentials)",
+                "Toggles between Basic Mode (CPU + Fan tiles, simplified curve, Calibrate & Auto-Tune) and Advanced Mode (all 8 sensors, Live Trend, Perf, OSD Studio & manual sliders).",
+                (s, e) => SetBasicDashboardMode(!_basicDashboardMode, true));
+
+            AddToolMenuItem(menu,
+                "💾 Export Active Fan Curve to JSON File...",
+                "Saves the active APU + Sys curve to a shareable versioned .json file (schemaVersion 1) with hardware & calibration metadata.",
+                (s, e) => ExportCurveToJsonFile());
+
+            AddToolMenuItem(menu,
+                "📂 Import Fan Curve from JSON File...",
+                "Loads a shared MiniFanControl curve (.json) file and automatically clamps non-zero points to your local calibrated anti-stall floor.",
+                (s, e) => ImportCurveFromJsonFile());
 
             AddToolMenuItem(menu,
                 "📋 Copy Active Fan Curve to Clipboard (Share Curve)...",
@@ -736,6 +1329,12 @@ namespace MiniFanControl
                 "Runs synthetic sensors and simulated fans without touching real hardware — useful for testing curves, OSD, and themes safely.",
                 (s, e) =>
                 {
+                    if (_calibrationRunning)
+                    {
+                        if (_statusBarLabel != null)
+                            _statusBarLabel.Text = "↻ Stop fan calibration before toggling Offline Demo Mode";
+                        return;
+                    }
                     _demoMode = !_demoMode;
                     if (_controller != null) _controller.ClearStaleWriteErrors();
                     UpdateReadOnlyUiState();
@@ -1083,6 +1682,12 @@ namespace MiniFanControl
         private void ShowKernelDriverSecurityDialog(bool isStartupPrompt = false)
         {
             if (_isUnitTest) return;
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Stop fan calibration before modifying kernel drivers";
+                return;
+            }
             using (KernelDriverDialog dlg = new KernelDriverDialog(
                 _isDarkMode,
                 _themePref,
@@ -1399,7 +2004,9 @@ namespace MiniFanControl
             linksItem.DropDownItems.Add("☕ Support MiniFanControl (Ko-fi)...", null, (s, e) => OpenUrlSafe(URL_KOFI_DONATE));
             menu.Items.Add(linksItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Reset to Auto", null, (s, e) => ApplyAutoAll());
+            ToolStripMenuItem resetAutoItem = new ToolStripMenuItem("Reset to Auto", null, (s, e) => ApplyAutoAll());
+            resetAutoItem.Enabled = !_calibrationRunning;
+            menu.Items.Add(resetAutoItem);
             menu.Items.Add("Exit (Restore BIOS Auto)", null, (s, e) =>
             {
                 _forceFullExit = true;

@@ -363,7 +363,8 @@ namespace MiniFanControl
                 string tblOut = DeviceProfile.ExportKnownProfilesTable();
                 exportProfOk = !string.IsNullOrEmpty(jsonOut)
                     && jsonOut.Contains("\"gmktec-k12\"")
-                    && jsonOut.Contains("\"ryzen-hx370-ec\"")
+                    && jsonOut.Contains("\"topc-ts12c\"")
+                    && jsonOut.Contains("\"gmktec-evox1\"")
                     && jsonOut.Contains("\"probedSuperIoFamilies\"")
                     && tblOut.Contains("gmktec-k12")
                     && tblOut.Contains("0x86xx");
@@ -1359,7 +1360,7 @@ namespace MiniFanControl
                 "Unverified Desktop Hardware (unknown-safe) Read-Only Monitoring Without Failsafe Spam",
                 roDesktopDetail);
 
-            // 98. High-DPI GDI Scaling Manifest & MainForm AutoScaleMode Guard
+            // 98. High-DPI PerMonitorV2 Manifest & MainForm AutoScaleMode Guard
             bool dpiGuardOk = false;
             string dpiGuardDetail = "";
             try
@@ -1371,8 +1372,8 @@ namespace MiniFanControl
                 if (File.Exists(manifestPath))
                 {
                     string xml = File.ReadAllText(manifestPath);
-                    manifestOk = xml.Contains("<gdiScaling") && xml.Contains(">true</gdiScaling>") &&
-                                 xml.Contains(">false</dpiAware>");
+                    manifestOk = xml.Contains("PerMonitorV2") && xml.Contains(">true/pm</dpiAware>") &&
+                                 !xml.Contains("<gdiScaling");
                 }
                 bool formScaleNone = false;
                 using (MainForm f = new MainForm(true, false, true))
@@ -1380,11 +1381,11 @@ namespace MiniFanControl
                     formScaleNone = (f.AutoScaleMode == AutoScaleMode.None);
                 }
                 dpiGuardOk = manifestOk && formScaleNone;
-                dpiGuardDetail = string.Format("ManifestGdiScaling={0}, MainFormAutoScaleNone={1}", manifestOk, formScaleNone);
+                dpiGuardDetail = string.Format("ManifestPerMonitorV2={0}, MainFormAutoScaleNone={1}", manifestOk, formScaleNone);
             }
             catch (Exception ex) { dpiGuardDetail = ex.Message; }
             Check(dpiGuardOk,
-                "High-DPI GDI Scaling Manifest & MainForm AutoScaleMode Layout Integrity",
+                "High-DPI PerMonitorV2 Manifest & MainForm AutoScaleMode Layout Integrity",
                 dpiGuardDetail);
 
             // 99. Desktop PC OSD Polish: Discrete GPU Detection, Hotspot ASCII Label, Read-Only Row Trimming, Consistent Frametime & 1% Low History

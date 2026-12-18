@@ -1014,8 +1014,10 @@ namespace MiniFanControl
             RtssTelemetry rtss = default(RtssTelemetry);
             EtwLatencyTelemetry etw = default(EtwLatencyTelemetry);
             RadeonSettingsTelemetry rad = default(RadeonSettingsTelemetry);
+            FrameGenTelemetry cfxFg = default(FrameGenTelemetry);
             CpuCoreTelemetry cpuCores = default(CpuCoreTelemetry);
             string activeGameProc = null;
+            int activeGamePid = 0;
 
             if (!_isSimulatedMode)
             {
@@ -1030,7 +1032,10 @@ namespace MiniFanControl
                     rtss = FpsMonitor.GetTelemetry();
                     etw = EtwLatencyMonitor.GetTelemetry(AllowEtwAutoStart);
                     activeGameProc = !string.IsNullOrEmpty(rtss.ProcessName) ? rtss.ProcessName : etw.ProcessName;
+                    activeGamePid = rtss.ProcessId > 0 ? rtss.ProcessId : (int)etw.ProcessId;
                     rad = RadeonSettingsSensor.Sample(activeGameProc);
+                    if (activeGamePid > 0)
+                        cfxFg = CapFrameXFrameGenReader.SampleForProcess(activeGamePid);
                 }
                 else if (Profile == null || Profile.HasDualFans)
                 {
@@ -1164,6 +1169,8 @@ namespace MiniFanControl
                 RtssP1LowFps = rtss.IsAvailable ? rtss.P1LowFps : (etw.HasLiveFrames ? etw.P1LowFps : 0),
                 RtssP01LowFps = rtss.IsAvailable ? rtss.P01LowFps : (etw.HasLiveFrames ? etw.P01LowFps : 0),
                 RtssProcessName = !string.IsNullOrEmpty(activeGameProc) ? activeGameProc : null,
+                ActiveGamePid = activeGamePid,
+                FrameGenSummary = cfxFg.FormatBadge(),
                 DisplayLatencyMs = etw.HasLiveFrames ? etw.DisplayLatencyMs : 0.0,
                 RenderLatencyMs = etw.HasLiveFrames ? etw.RenderLatencyMs : 0.0,
                 PresentFlipMode = etw.HasLiveFrames ? (etw.FlipMode ?? "") : "",
@@ -1223,9 +1230,9 @@ namespace MiniFanControl
                 RamUsedGb = mem.IsAvailable ? mem.UsedGb : 0.0,
                 RamTotalGb = mem.IsAvailable ? mem.TotalGb : 0.0,
                 RamLoadPct = mem.IsAvailable ? mem.LoadPct : 0,
-                RadeonFeaturesAvailable = rad.IsAvailable,
+                RadeonFeaturesAvailable = rad.IsAvailable || cfxFg.IsActive,
                 RadeonAdrenalinInstalled = rad.AdrenalinInstalled,
-                RadeonFeaturesSummary = rad.Summary,
+                RadeonFeaturesSummary = MergeFeatureAndFrameGenSummary(rad.Summary, cfxFg.FormatBadge()),
                 RadeonSoftwareVer = rad.SoftwareVersion,
                 RadeonFreeSync = rad.FreeSync,
                 RadeonAntiLag = rad.AntiLag,
@@ -1250,6 +1257,21 @@ namespace MiniFanControl
 
             return st;
 
+        }
+
+        internal static string MergeFeatureAndFrameGenSummary(string radeonSummary, string fgBadge)
+        {
+            if (string.IsNullOrEmpty(fgBadge))
+                return radeonSummary;
+            if (string.IsNullOrEmpty(radeonSummary) || string.Equals(radeonSummary, "Default", StringComparison.OrdinalIgnoreCase))
+                return fgBadge;
+            if (fgBadge.Equals("FSR FG", StringComparison.OrdinalIgnoreCase) &&
+                (radeonSummary.IndexOf("FSR4 FG", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 radeonSummary.IndexOf("FSR4 MFG", StringComparison.OrdinalIgnoreCase) >= 0))
+                return radeonSummary;
+            if (radeonSummary.IndexOf(fgBadge, StringComparison.OrdinalIgnoreCase) >= 0)
+                return radeonSummary;
+            return radeonSummary + " • " + fgBadge;
         }
 
 

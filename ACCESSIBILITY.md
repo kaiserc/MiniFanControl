@@ -7,15 +7,16 @@
 ## Supported Environments
 
 - **Operating System:** Windows 10 and Windows 11 (x64)
-- **UI Framework:** Windows Forms (.NET Framework 4.8 and .NET 10.0-windows)
-- **Visual Themes:** 6 built-in themes (**System Auto**, **Dark**, **Light**, **AMD Radeon**, **MSI Afterburner**, and **Xmas Edition**) to support readability across lighting conditions and contrast preferences
+- **UI Framework:** Windows Forms (.NET Framework 4.8 and .NET 10.0-windows) with native **`PerMonitorV2` High-DPI Scaling** (100%–200%+ / 4K crispness and live `WM_DPICHANGED` monitor-switch rescaling)
+- **Visual Themes:** 6 built-in themes (**System Auto**, **Dark**, **Light**, **AMD Radeon**, **MSI Afterburner**, and **Xmas Edition**) plus **Basic / Advanced Dashboard Mode** progressive disclosure to reduce visual density when desired
 
 ---
 
 ## Accessibility Features
 
 - **Contrast & Theming:** Multiple high-contrast UI themes (`ThemePreference.cs`) to support readability in different lighting conditions and color preferences.
-- **Accessible Controls & Labels:** Standard Windows Forms controls and custom controls (`ModernSlider`, `FanCurveCanvas`, `LiveTelemetryCanvas`) with descriptive labels, tooltips, keyboard `TabStop` / UIA role metadata, and localization support (`Localization.cs`).
+- **Native PerMonitorV2 High-DPI Scaling & Basic Mode:** Deterministic 96-DPI-baseline scaling (`DpiScaler.cs`) scales dialogs, `MainForm`, custom-painted tiles/sliders/canvases, and `GraphicsUnit.Pixel` In-Game OSD fonts cleanly across 100%–200%+ and mixed-DPI multi-monitor setups without bitmap blurriness. **Basic Mode** collapses the dashboard to 3 large hero tiles (`CPU`, `APU FAN`, `SYS FAN`) and simplified controls for reduced visual clutter.
+- **Accessible Controls & Labels:** Standard Windows Forms controls and custom controls (`ModernSlider`, `FanCurveCanvas`, `LiveTelemetryCanvas`, `LivePerformanceCanvas`) with descriptive labels, tooltips, keyboard `TabStop` / UIA role metadata, and localization support (`Localization.cs` + 6 community packs in `lang/`).
 - **CLI & Headless Support:** Core diagnostics, self-tests, profile exports, and fan/hardware queries can be run from the command line via `minifan-helper.exe` without requiring the graphical interface.
 
 ---

@@ -105,6 +105,7 @@ namespace MiniFanControl
 
             AcceptButton = okBtn;
             CancelButton = cancelBtn;
+            DpiScaler.Attach(this);
         }
 
         protected override void OnHandleCreated(EventArgs e)

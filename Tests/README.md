@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (162/162 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (171/171 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,26 +7,27 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 162 automated self-tests (standalone Windows build)
+# Run all 171 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
 dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
 
-# Run the 7-profile hardware validation matrix
+# Run the 9-profile hardware validation matrix
 .\minifan-helper.exe hw-matrix
 
 # Run the demo-mode GDI/USER handle, thread & managed heap soak gate
 .\minifan-helper.exe soak --seconds 10
 
-# Validate community language files and external hardware profiles
+# Validate community language files, external hardware profiles, and shared fan curves
 .\minifan-helper.exe validate-lang
 .\minifan-helper.exe validate-profiles
+.\minifan-helper.exe validate-curves
 ```
 
 ---
 
-## Full 162-Test Catalog
+## Full 171-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -130,7 +131,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 95. **Windows 11 DWM Visual Style (`Win11VisualStyle`)**: Verifies `COLORREF`, rounded cards, and null-form safety.
 96. **Opt-In Anti-Cheat Persistence & `MainForm` Win11 DWM Handle Integration**: Verifies `AutoPauseForAntiCheat` opt-in default.
 97. **Unverified Desktop Hardware (`unknown-safe`) Read-Only Guard**: Verifies zero failsafe spam on read-only desktops.
-98. **High-DPI GDI Scaling Manifest & `MainForm` Layout Integrity**: Verifies `gdiScaling=true` and `AutoScaleMode.None`.
+98. **High-DPI PerMonitorV2 Manifest & `MainForm` Layout Integrity**: Verifies `PerMonitorV2` (`true/pm`, without legacy `gdiScaling`) and `AutoScaleMode.None` (preventing WinForms font-distortion so `DpiScaler` owns deterministic 96-DPI-baseline scaling).
 99. **Desktop PC OSD Polish & Consistent Frametime**: Verifies discrete GPU labels, ASCII hotspot, and 1% Low history.
 100. **Native Windows ETW Display Latency Tracker & x64 Struct Alignment**: Verifies Win64 ETW struct sizes and MPO/FreeSync latency math.
 101. **ETW Display Latency Stats, OSD Studio Persistence, Overlay/LivePerf Render & Status JSON**: Verifies end-to-end latency telemetry.
@@ -171,7 +172,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#162`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#164`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -197,3 +198,12 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 160. **WatchdogHost IPC Failsafe Event & Worker Read-Only Latch Coordination**: Verifies `FanControllerService` observes `ExternalWatchdogFailsafeCheck()`, latches read-only without colliding on EC/fans after an external watchdog BIOS Auto restore, and clears cleanly on `ClearStaleWriteErrors()`.
 161. **Strict K8 Allowlist, NVMe/DDR 30s TTL, ≥85°C Chassis Assist, Sustained Stall Hold & Stopwatch Slew**: Verifies hypothetical unverified K8 variants (`K8 Pro`, `K8 Plus`, `KTHIN K8S`) stay fail-closed in `unknown-safe`, confirms 30 s auxiliary sensor staleness fallback, verifies `≥ 85 °C` APU chassis assist (`APU - 15 °C`) on Fan 2, confirms sustained `100%` stall hold + `80%` paired-fan compensation across normal curve ticks until RPM recovers, and verifies `Stopwatch` elapsed slew timing.
 162. **External Profile Trust Boundary, Frozen Capabilities, MMIO Allowlist & SemVer Prerelease Precedence**: Verifies external `profiles/*.json` profiles cannot self-assert `isReadOnly: false` or `isVerified: true` (always frozen `CommunityExternal` + read-only), confirms `FreezeCapabilities()` blocks post-freeze capability mutation, verifies `NativeInpOut.RegisterAllowedEcMmioWindow` rejects arbitrary physical addresses outside the application-owned EC MMIO allowlist (`0xFE0B0400`, ≤ `0x100`), confirms read-only profiles never register MMIO windows in `EnsureOpen()`, and validates full SemVer 2.0.0 §11 prerelease precedence (`rc.2 > rc.1`, `beta.10 > beta.2`, `1.7.0 > 1.7.0-rc.1`).
+163. **Versioned Curve JSON Export/Import, Local Anti-Stall Floor Clamping & Community Library Validation**: Verifies `CurvePresetSerializer` round-trip (`schemaVersion: 1`), confirms non-zero imported points below the local calibrated anti-stall floor are safely clamped up while preserving `0%` zero-RPM points, enforces monotonic sorting and `🔒` stripping, rejects bad schemas/unknown keys/`<2` points fail-closed, and validates all shipped curves in `profiles/curves/`.
+164. **Basic / Advanced Progressive-Disclosure Dashboard Mode, Non-Overlapping Bounds & Persistence**: Verifies `AppSettings.BasicDashboardMode` save/load round-trip, confirms Basic Mode collapses the telemetry card cleanly to 3 non-overlapping hero tiles (`CPU`, `APU FAN`, `SYS FAN`), hides advanced tabs/manual sliders while exposing `🎯 Calibrate Fans (3-Pass)` and keeping the wide Live Trend/Perf dock when maximized, verifies zero overlap on the updated custom curve + `⬇ Import` / `⬆ Export` toolbar, and confirms full restoration on switching back to Advanced Mode.
+165. **Decoupled Modeless Calibration (Interactive Maximised Basic/Advanced Graphs, Live Streaming & Write Guard)**: Verifies `RunGuiFanCalibration()` launches a single-instance minimizable modeless dialog without blocking `MainForm`, keeps `_liveCanvas`, `_perfCanvas`, `_curveCanvas`, and `_wideRightPanel` enabled and interactive in both Basic + Maximised and Advanced + Maximised modes, streams live calibration telemetry into `_sessionStats` and canvases, locks only conflicting hardware-write controls/paths during active sweeps, and restores write access and fires chained apply callbacks on completion.
+166. **Hardware Profile Qualification Write Boundary (K8 Plus/K11/EVO-X1/Generic RO), Burst Slew Clamp & Strict SemVer 2.0.0**: Verifies only physically verified models (`gmktec-k12`, `topc-ts12c`, `recoreqich-k8`) grant `AllowsActiveWriteControl == true` while unverified models (`gmktec-k8plus`, `gmktec-k11`, `gmktec-evox1`, `adreamer-ariesbox10`, `generic-it5570e`, `unknown-safe`, and legacy `gmktec-k8-k11`) stay fail-closed read-only and reject all `HardwareBackend` write calls; verifies sub-100 ms burst writes clamp to `100 ms` in `ComputeSlewElapsedMs`; and enforces strict 3-part SemVer 2.0.0 core + prerelease/build identifier validation in `UpdateChecker.TryParseSemVer`.
+167. **Live AMD HKIDs FSR4/MLFG/MFG/RR/NRC Parser & Passive CapFrameX Vulkan/D3D FG Shared-Memory Reader**: Verifies hook-free parsing of `HKCU\Software\AMD\HKIDs` (`<hexPid>*<exeName>` and `*`-delimited payload including final fields without trailing `*`) for live per-game `FSR4`, `FSR4 FG`, `FSR4 MFG`, `FSR4 RR`, and `NRC` badges; validates passive read-only binary parsing of CapFrameX's Vulkan `CFG1` (with seqlock and 3 s heartbeat freshness) and D3D V2 `CHS1` shared-memory frame-generation channels (`DLSS FG` / `XeSS FG` / `FSR FG`); and verifies deduplicated badge merging.
+168. **Gaming & Thermal Session Summary Reports (.txt/.json), Run History & Continuous CSV/JSONL Disk Logger**: Verifies automatic per-game `SessionRunEntry` Run History tracking across multi-game sessions, thermal throttle & ≥90°C tripwire event counting, `.txt` / `.json` Gaming & Thermal Session Summary export, buffer JSONL export, and continuous streaming `SessionTelemetryLogger` writes in both CSV and JSONL formats.
+169. **OSD OLED Safe Preset & Pixel Shift, In-Overlay Run History Mini-Table & Full-Width Edge Strip Layout**: Verifies `OsdOverlayConfig.ApplyPresetOledSafe` / `ApplyPresetByName("OLED Safe")`, settings persistence round-trip (`OsdEdgeStrip`, `OsdOledSafeMode`, `OsdOledPixelShift`, `OsdShowRunHistory`), 12-step ±2 px orbital 60 s pixel-shift cadence + exact origin restoration on disable, full-width Edge Strip sizing, OLED low-luminance painting, edge-clamped Digital Foundry chart labels, and Run History mini-table rendering in both horizontal and vertical layouts.
+170. **Zero-Dependency MQTT 3.1.1 Telemetry Publisher, Home Assistant Auto-Discovery & DPAPI Config Round-Trip**: Verifies Win32 DPAPI secret encryption (`dpapi:` prefix, plaintext exclusion, fail-closed rejection), `MqttConfig` topic/slug sanitization and config persistence round-trip, Home Assistant `sensor` + `binary_sensor` discovery generation, end-to-end MQTT 3.1.1 `CONNECT`/`CONNACK`/`PUBLISH`/`DISCONNECT` + LWT `online`/`offline` delivery against an ephemeral local loopback TCP mock broker (both one-shot `TestConnection` and live background `MqttTelemetryPublisher`), dialog construction, and CLI driver-preload gating.
+171. **PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96↔144↔192 DPI Dialogs, MainForm & Pixel-Unit OSD)**: Verifies `app.manifest` declares native `PerMonitorV2`, validates `DpiScaler` clamping/math, confirms zero-drift `96 → 144 (150%) → 192 (200%) → 96 DPI` transitions with zero clipping on dialogs, verifies `MainForm` Advanced & Basic Mode dynamic scaling + `TelemetryTileControl` rendering at 150% DPI, and confirms `CapFrameXOverlayForm` scales smoothly at 150% DPI with `GraphicsUnit.Pixel` fonts.

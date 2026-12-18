@@ -8,6 +8,7 @@ namespace MiniFanControl
     public class OsdOverlayConfig
     {
         public bool VerticalLayout = true;
+        public bool EdgeStripLayout = false; // Full-width top/bottom horizontal performance strip
         public int OverlayX = 24;
         public int OverlayY = 24;
         public int ScaleTier = 1; // 0 = 100%, 1 = 125%, 2 = 150%, 3 = 185%
@@ -15,6 +16,9 @@ namespace MiniFanControl
         public int GraphHeight = 140; // 75=Compact, 105=Medium, 140=Large, 180=XL
         public int OpacityPct = 80; // 35..100
         public bool MatchTheme = true;
+        public bool OledSafeMode = false;    // Low-luminance muted OLED palette (subtle transparent frame, no bright borders)
+        public bool OledPixelShift = false;  // Gentle 1px orbital pixel-shift every 60s for OLED burn-in protection
+        public bool ShowRunHistory = false;  // Compact in-overlay Run History mini-table (last 3 gaming runs)
 
         public bool ShowCpu = true;
         public bool ShowCpuCores = false;
@@ -139,6 +143,10 @@ namespace MiniFanControl
             GraphHeight = 140;
             OpacityPct = 80;
             VerticalLayout = true;
+            EdgeStripLayout = false;
+            OledSafeMode = false;
+            OledPixelShift = false;
+            ShowRunHistory = false;
         }
 
         public void SelectAllMetrics(bool hasDualFans)
@@ -201,6 +209,8 @@ namespace MiniFanControl
         {
             DeselectAllMetrics();
             VerticalLayout = false;
+            EdgeStripLayout = false;
+            OledSafeMode = false;
             ScaleTier = 0;
             GraphMode = 0;
             GraphHeight = 75;
@@ -229,6 +239,8 @@ namespace MiniFanControl
         {
             DeselectAllMetrics();
             VerticalLayout = true;
+            EdgeStripLayout = false;
+            OledSafeMode = false;
             ScaleTier = 1;
             GraphMode = 1;
             GraphHeight = 105;
@@ -275,6 +287,8 @@ namespace MiniFanControl
         {
             DeselectAllMetrics();
             VerticalLayout = true;
+            EdgeStripLayout = false;
+            OledSafeMode = false;
             ScaleTier = 1;
             GraphMode = 2;
             GraphHeight = 140;
@@ -314,6 +328,42 @@ namespace MiniFanControl
             DfCornerInset = false;
         }
 
+        /// <summary>
+        /// OLED-safe minimal overlay: muted low-luminance palette, 1 px orbital pixel-shift burn-in guard,
+        /// translucent framing, and essential FPS + CPU/GPU/Fan metrics only.
+        /// </summary>
+        public void ApplyPresetOledSafe(bool hasDualFans)
+        {
+            DeselectAllMetrics();
+            VerticalLayout = false;
+            EdgeStripLayout = false;
+            OledSafeMode = true;
+            OledPixelShift = true;
+            ShowRunHistory = false;
+            ScaleTier = 0;
+            GraphMode = 0;
+            GraphHeight = 75;
+            OpacityPct = 65;
+            ShowLiveTrend = false;
+            ShowFpsGraph = false;
+            ShowFps = true;
+            ShowFrametimeMs = true;
+            ShowLows = true;
+            ShowFpsAvg = false;
+            ShowLatency = false;
+            ShowCpu = true;
+            ShowCpuLoad = false;
+            ShowGpu = true;
+            ShowGpuLoad = false;
+            ShowGpuHotspot = false;
+            ShowApuFan = true;
+            ShowSysFan = hasDualFans;
+            ShowClocks = false;
+            ShowDriverVer = false;
+            ShowGameName = false;
+            ShowPeaks = false;
+        }
+
         public void ApplyToOverlay(CapFrameXOverlayForm overlay, ThemePreference themePref, bool hasDualFans, bool useFahrenheit)
         {
             if (overlay == null) return;
@@ -322,6 +372,10 @@ namespace MiniFanControl
             overlay.GraphMode = GraphMode;
             overlay.GraphHeight = GraphHeight;
             overlay.VerticalLayout = VerticalLayout;
+            overlay.EdgeStripLayout = EdgeStripLayout;
+            overlay.OledSafeMode = OledSafeMode;
+            overlay.OledPixelShift = OledPixelShift;
+            overlay.ShowRunHistory = ShowRunHistory;
             overlay.MatchAppTheme = MatchTheme;
             if (MatchTheme)
             {
@@ -401,6 +455,10 @@ namespace MiniFanControl
             GraphHeight = overlay.GraphHeight;
             OpacityPct = overlay.OpacityPct;
             VerticalLayout = overlay.VerticalLayout;
+            EdgeStripLayout = overlay.EdgeStripLayout;
+            OledSafeMode = overlay.OledSafeMode;
+            OledPixelShift = overlay.OledPixelShift;
+            ShowRunHistory = overlay.ShowRunHistory;
             MatchTheme = overlay.MatchAppTheme;
             ShowCpu = overlay.ShowCpu;
             ShowCpuCores = overlay.ShowCpuCores;
@@ -471,6 +529,10 @@ namespace MiniFanControl
         {
             int intVal;
             if (k == "OverlayVertical") { VerticalLayout = ParseBool(v); return true; }
+            if (k == "OsdEdgeStrip") { EdgeStripLayout = ParseBool(v); return true; }
+            if (k == "OsdOledSafeMode") { OledSafeMode = ParseBool(v); return true; }
+            if (k == "OsdOledPixelShift") { OledPixelShift = ParseBool(v); return true; }
+            if (k == "OsdShowRunHistory") { ShowRunHistory = ParseBool(v); return true; }
             if (k == "OverlayX" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { OverlayX = Math.Max(0, Math.Min(3800, intVal)); return true; }
             if (k == "OverlayY" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { OverlayY = Math.Max(0, Math.Min(2100, intVal)); return true; }
             if (k == "OsdScaleTier" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { ScaleTier = Math.Max(0, Math.Min(3, intVal)); return true; }
@@ -592,12 +654,21 @@ namespace MiniFanControl
                 ApplyPresetFullAudit(hasDualFans);
                 return true;
             }
+            if (p.Equals("OLED Safe", StringComparison.OrdinalIgnoreCase) || p.Equals("OLED", StringComparison.OrdinalIgnoreCase) || p.Equals("OLED Minimal", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPresetOledSafe(hasDualFans);
+                return true;
+            }
             return false;
         }
 
         public void AppendSettings(List<string> lines)
         {
             lines.Add("OverlayVertical=" + (VerticalLayout ? "1" : "0"));
+            lines.Add("OsdEdgeStrip=" + (EdgeStripLayout ? "1" : "0"));
+            lines.Add("OsdOledSafeMode=" + (OledSafeMode ? "1" : "0"));
+            lines.Add("OsdOledPixelShift=" + (OledPixelShift ? "1" : "0"));
+            lines.Add("OsdShowRunHistory=" + (ShowRunHistory ? "1" : "0"));
             lines.Add("OverlayX=" + OverlayX.ToString(CultureInfo.InvariantCulture));
             lines.Add("OverlayY=" + OverlayY.ToString(CultureInfo.InvariantCulture));
             lines.Add("OsdScaleTier=" + ScaleTier.ToString(CultureInfo.InvariantCulture));

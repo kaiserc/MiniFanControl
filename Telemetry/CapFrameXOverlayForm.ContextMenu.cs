@@ -284,6 +284,7 @@ namespace MiniFanControl
             presetsMenu.DropDownItems.Add("Compact Gaming (Sparklines + DF Corner)", null, (s, e) => ApplyPresetFromMenu(1));
             presetsMenu.DropDownItems.Add("Digital Foundry (Twin FT + FPS Graphs)", null, (s, e) => ApplyPresetFromMenu(2));
             presetsMenu.DropDownItems.Add("Full Audit (All Sensors + Both Graphs)", null, (s, e) => ApplyPresetFromMenu(3));
+            presetsMenu.DropDownItems.Add("OLED Safe (Low-Luminance + Pixel Shift)", null, (s, e) => ApplyPresetFromMenu(4));
             menu.Items.Add(presetsMenu);
             menu.Items.Add(new ToolStripSeparator());
 
@@ -453,6 +454,8 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(metricsMenu, "Radeon Driver Version", () => ShowDriverVersion, v => ShowDriverVersion = v);
             AddMetricToggleMenuItem(metricsMenu, "Radeon Features (Tags: FreeSync, Anti-Lag, AFMF, Chill, Boost, RSR, RIS)", () => ShowRadeonSettings, v => ShowRadeonSettings = v);
             AddMetricToggleMenuItem(metricsMenu, "Extended Radeon Tags (SAM, EnhSync, FRTC)", () => ShowRadeonExtendedTags, v => ShowRadeonExtendedTags = v);
+            metricsMenu.DropDownItems.Add(new ToolStripSeparator());
+            AddMetricToggleMenuItem(metricsMenu, "Run History Mini-Table (Last 3 Games)", () => ShowRunHistory, v => ShowRunHistory = v);
             metricsMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(metricsMenu);
 
@@ -550,13 +553,44 @@ namespace MiniFanControl
             snapMenu.DropDownItems.Add("Bottom-Right", null, (s, e) => { if (RequestSnapLocation != null) RequestSnapLocation(this, 3); });
             menu.Items.Add(snapMenu);
 
-            menu.Items.Add("Switch Layout (Horizontal Bar / Vertical Stack)", null, (s, e) =>
+            ToolStripMenuItem layoutMenu = new ToolStripMenuItem("Layout Mode");
+            AddCheckedActionItem(layoutMenu, "Horizontal Bar", () => !VerticalLayout && !EdgeStripLayout, () =>
             {
-                VerticalLayout = !VerticalLayout;
+                VerticalLayout = false;
+                EdgeStripLayout = false;
                 UpdateDimensions();
                 Invalidate();
                 if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
             });
+            AddCheckedActionItem(layoutMenu, "Vertical Stack", () => VerticalLayout && !EdgeStripLayout, () =>
+            {
+                VerticalLayout = true;
+                EdgeStripLayout = false;
+                UpdateDimensions();
+                Invalidate();
+                if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
+            });
+            AddCheckedActionItem(layoutMenu, "Edge Strip (Full-Width Top / Bottom)", () => EdgeStripLayout, () =>
+            {
+                VerticalLayout = false;
+                EdgeStripLayout = true;
+                UpdateDimensions();
+                Invalidate();
+                if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
+            });
+            layoutMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
+            menu.Items.Add(layoutMenu);
+
+            ToolStripMenuItem oledMenu = new ToolStripMenuItem("OLED Burn-In Protection");
+            AddMetricToggleMenuItem(oledMenu, "OLED Safe Low-Luminance Mode", () => OledSafeMode, v => OledSafeMode = v);
+            AddMetricToggleMenuItem(oledMenu, "OLED Pixel Shift (±2 px every 60s)", () => OledPixelShift, v =>
+            {
+                OledPixelShift = v;
+                if (!v) AdvancePixelShiftIfDue(DateTime.UtcNow, 60);
+            });
+            oledMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
+            menu.Items.Add(oledMenu);
+
             menu.Items.Add("Lock OSD (Click-Through Mode)", null, (s, e) =>
             {
                 if (RequestToggleLock != null) RequestToggleLock(this, EventArgs.Empty);
@@ -593,7 +627,8 @@ namespace MiniFanControl
             if (presetIndex == 0) tmp.ApplyPresetMinimalFps();
             else if (presetIndex == 1) tmp.ApplyPresetCompactGaming(HasDualFans);
             else if (presetIndex == 2) tmp.ApplyPresetDigitalFoundry();
-            else tmp.ApplyPresetFullAudit(HasDualFans);
+            else if (presetIndex == 3) tmp.ApplyPresetFullAudit(HasDualFans);
+            else tmp.ApplyPresetOledSafe(HasDualFans);
 
             ThemePreference curPref = IsXmasTheme ? ThemePreference.Xmas
                 : (IsRadeonTheme ? ThemePreference.Radeon

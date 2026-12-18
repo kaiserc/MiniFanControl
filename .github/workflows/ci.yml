@@ -91,6 +91,7 @@ jobs:
         run: |
           minifan-helper.exe validate-lang
           minifan-helper.exe validate-profiles
+          minifan-helper.exe validate-curves
           minifan-helper.exe soak --seconds 10
 
       - name: Upload Unsigned Core Binaries (for SignPath)

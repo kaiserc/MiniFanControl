@@ -26,10 +26,11 @@ Welcome to the comprehensive user guide and hardware tuning reference for **Mini
    - [OSD Studio Tab Overview](#osd-studio-tab-overview)
    - [Display Modes (Graph, Sparklines, Text)](#display-modes-graph-sparklines-text)
    - [Scale Tiers (100% Std to 185% 4K)](#scale-tiers-100-std-to-185-4k)
-   - [Layout Directions: Horizontal Bar vs. Vertical Stack](#layout-directions-horizontal-bar-vs-vertical-stack)
+   - [Layout Directions: Horizontal Bar, Vertical Stack & Edge Strip](#layout-directions-horizontal-bar-vertical-stack--edge-strip)
+   - [OLED Burn-In Protection & Run History Mini-Table](#oled-burn-in-protection--run-history-mini-table)
    - [Repositioning, Quick Snaps & Click-Through Lock](#repositioning-quick-snaps--click-through-lock)
    - [Global Keyboard Hotkeys](#global-keyboard-hotkeys)
-6. [Multi-Tool Coexistence & Hardware Bus Mutexes](#6-multi-tool-coexistence--hardware-bus-mutexes)
+6. [Multi-Tool Coexistence, Session Reports & MQTT / Home Assistant](#6-multi-tool-coexistence-session-reports--mqtt--home-assistant)
 7. [Command-Line Interface (`minifan-helper.exe`)](#7-command-line-interface-minifan-helperexe)
 8. [Supporting New Ryzen Mini PCs & Hardware Probing](#8-supporting-new-ryzen-mini-pcs--hardware-probing)
 9. [Offline Demo & Simulation Mode](#9-offline-demo--simulation-mode)
@@ -164,7 +165,7 @@ The synthesis engine (`Curves/CurvePoint.cs`) evaluates live system telemetry an
 
 MiniFanControl respects Windows 11 **Memory Integrity** (Hypervisor-Protected Code Integrity / HVCI) and Microsoft's **Vulnerable Driver Blocklist**:
 - **Keep Memory Integrity Enabled**: We strongly recommend keeping Core Isolation and Memory Integrity **ENABLED**.
-- **Automatic Safe Read-Only Fallback**: If Windows blocks inpoutx64.sys, MiniFanControl safely falls back to Read-Only Telemetry Monitoring Mode. APU power, silicon temperatures, GPU load, and clocks continue updating natively via AMD's official WHQL-certified driver (tiadlxx.dll / mdfendrm.sys) with zero kernel port access.
+- **Automatic Safe Read-Only Fallback**: If Windows blocks `inpoutx64.sys` and PawnIO is not installed, MiniFanControl safely falls back to Read-Only Telemetry Monitoring Mode. APU power, silicon temperatures, GPU load, and clocks continue updating natively via AMD's official WHQL-certified driver (`atiadlxx.dll` / `amdfendrm.sys`) with zero kernel port access.
 - **Checking Driver & Security Status in the GUI**:
   Click **Tools & Drivers ▾ → 🛡️ Kernel Driver & HVCI Security Status...** anytime to inspect the active driver engine, Windows HVCI state, and security recommendations.
 
@@ -226,7 +227,8 @@ MiniFanControl features a custom high-contrast interface designed for maximum re
 - **Animated Glowing Fan Logo**: Indicates real-time monitoring activity. Clicking the logo opens the **About** dialog.
 - **Hardware Badge**: Displays the detected PC product model and processor (e.g., `NucBox K12 • Ryzen 7 8845HS` or `Ryzen AI 9 HX 370`). Clicking the badge opens the **Detected Hardware & Multi-Model Info** dialog.
 - **Subtitle**: Displays active EC register mapping profile, system-wide mutex state, and architecture.
-- **Tools & Drivers ▾ Dropdown**: Quick access to fan calibration, hardware probe exporter, demo simulation mode, global hotkeys toggle, and official GMKtec/AMD driver download pages.
+- **Basic / Advanced Mode Toggle (`◉ Basic` / `✦ Advanced`)**: 1-click progressive disclosure switch — **Basic Mode** simplifies the dashboard to 3 large hero tiles (`CPU`, `APU FAN`, `SYS FAN`) plus prominent **Calibrate Fans** and **Auto-Tune** controls, while **Advanced Mode** reveals all 8 silicon/storage tiles, Live Trend, Live Perf, OSD Studio, and manual PWM sliders.
+- **Tools & Drivers ▾ Dropdown**: Quick access to fan calibration, 1-click versioned curve JSON import/export (`profiles/curves/`), hardware probe exporter, demo simulation mode, global hotkeys toggle, and official GMKtec/AMD driver download pages.
 - **Theme Switcher**: Cycles through six carefully tuned themes (matching the `Theme` setting `0..5`):
   - **System Auto**: Automatically follows Windows light/dark system preference.
   - **Dark**: High-contrast slate and midnight blue for low-light environments.
@@ -279,6 +281,7 @@ Mini PC cooling architectures can be controlled via built-in BIOS modes or custo
   - Click **`+ New`** to create a named profile (e.g. `Ultra Quiet`, `Night Download`, `Aggressive Gaming`).
   - Drag points directly on the curve canvas to shape your target response curve.
   - Click **`Use Curve`** to activate the profile.
+  - Use **`⬇ Import`** and **`⬆ Export`** (or **Tools & Drivers ▾**) to share curves as strict versioned JSON (`schemaVersion: 1`, starter library in `profiles/curves/`). Imported non-zero points are automatically clamped up to your machine's local calibrated anti-stall floor.
   - The software applies a **4°C asymmetric cooldown hysteresis buffer** so fan speeds do not rapidly oscillate under intermittent burst workloads.
 
 ### Combined Live Telemetry Graph & Metric Spotlighting
@@ -310,7 +313,7 @@ The clean 2-column options panel configures Windows integration:
 - **Show CPU / iGPU temp in taskbar**: Creates individual high-contrast numeric tray icons in your Windows taskbar.
 - **Show CapFrameX OSD overlay**: Enables the transparent floating on-screen display.
 - **Lock OSD (click-through)**: Disables mouse input on the overlay so clicks pass directly into full-screen games.
-- **Start automatically on Windows login**: Adds or removes the Windows Run registry autostart entry.
+- **Start automatically on Windows login**: Registers or removes a clean native Windows **Task Scheduler 2.0 COM** (`Schedule.Service`) logon task — zero `schtasks.exe` child spawning and full over-the-shoulder UAC desktop-user targeting.
 - **Hide to system tray**: Minimizes the window to the notification area instead of closing it when the window is closed or minimized.
 
 ---
@@ -323,16 +326,18 @@ Brushless DC mini-blower fans have a physical electromagnetic **stall dead-zone*
 - Different hardware revisions and bearing types have different minimum spin thresholds.
 
 ### Running Calibration
-MiniFanControl includes an automated **3-Pass Fan Calibration Engine**:
-1. Open the **Tools & Drivers ▾** menu and select **`Calibrate Fans (Measure Min Spin & Max RPM)...`** (or run `minifan-helper.exe calibrate`).
-2. The calibration engine steps each fan through ascending PWM thresholds, measuring exact tachometer feedback over multiple verification passes. It automatically accounts for mechanical blower inertia and secondary fan tachometer settling delays (1–2 seconds) across each step.
-3. **Hardware Inverted Duty Compensation**: For platforms utilizing Super I/O chips like the ITE IT8613E (where `0x00` represents 100% full speed and `0xFF` represents stop), the engine automatically calculates inverted register values: `duty = 255 - ((pct * 255) / 100)`, guaranteeing monotonic, safe PWM sweeps.
-4. It identifies:
+MiniFanControl includes a **decoupled, modeless 3-Pass Fan Calibration Engine**:
+1. Open the **Tools & Drivers ▾** menu and select **`Calibrate Fans (Measure Min Spin & Max RPM)...`** (or click **`🎯 Calibrate Fans (3-Pass)`** in Basic Mode, or run `minifan-helper.exe calibrate`).
+2. **Idle Pre-Flight Advisory & 0-RPM Warning**: Because calibration briefly drops each fan to **0 RPM** to detect its true breakaway PWM threshold, the dialog displays a non-blocking live thermal/workload advisory recommending calibration at idle (and automatically aborts to 100% if CPU temperature reaches **≥88°C**).
+3. **Interactive Modeless Window**: While calibration runs, the window stays minimizable and modeless (docked cleanly over the left column in maximised/wide view) so **Live Trend**, **Live Perf**, and **Fan Curve** graphs remain fully interactive and stream live calibration telemetry while only conflicting manual hardware-write controls are temporarily locked.
+4. The calibration engine steps each fan through ascending PWM thresholds, measuring exact tachometer feedback over 3 verification passes. It automatically accounts for mechanical blower inertia and secondary fan tachometer settling delays across each step.
+5. **Hardware Inverted Duty Compensation**: For platforms utilizing Super I/O chips like the ITE IT8613E (where `0x00` represents 100% full speed and `0xFF` represents stop), the engine automatically calculates inverted register values: `duty = 255 - ((pct * 255) / 100)`, guaranteeing monotonic, safe PWM sweeps.
+6. It identifies:
    - **`ApuMinSpinPct`**: The lowest PWM % where Fan 1 reliably spins up.
    - **`SysMinSpinPct`**: The lowest PWM % where Fan 2 reliably spins up.
    - **`+2% Safety Margin`**: Adds a safety buffer to guarantee fans never stall.
    - **Max RPM**: Confirms peak operational velocity.
-5. Results and calibration timestamps are saved to `minifancontrol.cfg`. Custom fan curves automatically enforce this minimum floor outside of the 0% zero-RPM idle band.
+7. Results and calibration timestamps are saved to `minifancontrol.cfg`. Custom fan curves automatically enforce this minimum floor outside of the 0% zero-RPM idle band.
 
 ### 1-Fan vs 2-Fan Automatic Detection
 During calibration, if the secondary fan tachometer register remains at 0 RPM across all PWM steps, MiniFanControl automatically detects that the PC is a single-fan model:
@@ -397,7 +402,7 @@ MiniFanControl incorporates a completely non-invasive, zero-dependency gaming te
 ### Advanced Gaming & Hardware Metrics
 - **Chassis Ambient Temperature**: When enabled via `[✓] Chassis Ambient`, displays live internal motherboard chassis temperature (`AMB 41°C`) sourced from Super I/O IT8613 Channel 6 (`0x2E`). Plotted as an amber trace on the OSD live trend graph.
 - **Stacked Dual SODIMM Readout**: Displays independent temperatures for both DDR5 memory modules (e.g. `RAM 41°/48°C @ 5600MT/s`) with peak tracking (`▲48°C`), alerting you if the bottom stick in a stacked mini PC enclosure is accumulating heat.
-- **AMD FSR & Radeon Feature Badges**: Renders dedicated badges for active AMD technologies, such as FidelityFX Super Resolution (`FSR`), Radeon Super Resolution (`RSR`), and FreeSync.
+- **Live AMD `HKIDs` FSR4 & Passive Frame-Generation Badges**: Renders dedicated hook-free badges for active AMD Adrenalin features (`FreeSync`, `Anti-Lag`, `AFMF`, `Chill`, `Boost`, `RSR`, `RIS`, `SAM`, `EnhSync`, `FRTC`), live per-game **FSR 4 Upscaling (`FSR4`)**, **ML Frame Generation (`FSR4 FG`)**, **Multi-Frame Generation (`FSR4 MFG`)**, **Ray Regeneration (`FSR4 RR`)**, and **Neural Radiance Caching (`NRC`)** parsed from `HKCU\Software\AMD\HKIDs`, plus passive read-only **CapFrameX Vulkan / D3D shared-memory Frame-Generation** badges (`DLSS FG`, `XeSS FG`, `FSR FG`) with zero DLL injection.
 - **Multi-NVMe I/O Throughput**: Displays active disk transfer rates (e.g. `NVMe 41°C (R: 120MB/s, W: 45MB/s)`), allowing you to correlate gaming stutter or thermal spikes with background storage activity.
 - **VRM Power Stage Current & MOSFET Peak**: Displays current delivered to the APU power stage (e.g. `VRM 3.8A (32°C) ▲37°C`) to monitor power delivery limits under boost.
 
@@ -418,17 +423,23 @@ Optimized font sizes and graph dimensions for any display resolution:
 - **`150% XL`**: High-visibility scaling for 1440p/4K high-DPI desktop setups.
 - **`185% 4K`**: Extra-large bold HUD designed for 4K TV gaming from the couch.
 
-### Layout Directions: Horizontal Bar vs. Vertical Stack
-- **`▬ Horiz Bar`**: Arranges all metrics in a sleek, horizontal ribbon along the top or bottom of your screen.
-- **`▮ Vert Stack`**: Stacks metrics vertically, perfect for docking along the left or right screen border.
+### Layout Directions: Horizontal Bar, Vertical Stack & Edge Strip
+- **`▬ Horizontal`**: Arranges all metrics in a compact floating horizontal ribbon sized to your visible metrics.
+- **`▮ Vertical Stack`**: Stacks metrics vertically, ideal for docking along the left or right screen corner.
+- **`⬌ Edge Strip`**: Full-width horizontal strip spanning the top or bottom monitor edge (great for ultrawide monitors and single-line gaming telemetry).
+
+### OLED Burn-In Protection & Run History Mini-Table
+- **1-Click `OLED Safe` Preset** (in OSD Studio, right-click menu, or per-game `WorkloadRule` as `"OLED Safe"`): Switches to a low-luminance muted OLED palette (`65%` opacity, no bright accent bars/borders) and enables **Pixel Shift**.
+- **`OLED Low-Lum Mode`**: Softens foreground luminance and removes high-contrast accent stripes/borders without changing your chosen metric layout.
+- **`OLED Pixel Shift (60s)`**: Gently orbits the overlay by `1 px` every `60` seconds within a `±2 px` radius to prevent static pixel burn-in, automatically restoring the exact origin when turned off or dragged/snapped.
+- **`Run History (Last 3)` Mini-Table**: Appends a compact 3-row comparison block at the bottom of the OSD displaying your latest game runs (`Game`, `Avg / 1% / 0.1% FPS`, peak CPU temp, and peak APU watts).
 
 ### Repositioning, Quick Snaps & Click-Through Lock
-- **Free Dragging**: Click and drag the overlay with your mouse anywhere across any connected monitor.
-- **Quick Snap Buttons**: Instantly jump the overlay to any corner:
-  - **`↖ TL`**: Top-Left
-  - **`↗ TR`**: Top-Right
-  - **`↙ BL`**: Bottom-Left
-  - **`↘ BR`**: Bottom-Right
+- **Non-Activating Drag & Right-Click (`WS_EX_NOACTIVATE` + `MA_NOACTIVATE`)**: Dragging the overlay or opening its right-click menu never steals window focus or alt-tabs running games.
+- **Free Dragging**: Click and drag the overlay with your mouse anywhere across any connected monitor (live `WM_DPICHANGED` automatically re-scales the OSD crisply across mixed-DPI monitors).
+- **Quick Snap Buttons**: Instantly jump the overlay to 6 anchor positions:
+  - **`↖ TL`** (Top-Left), **`⬆ TC`** (Center-Top), **`↗ TR`** (Top-Right)
+  - **`↙ BL`** (Bottom-Left), **`⬇ BC`** (Center-Bottom), **`↘ BR`** (Bottom-Right)
 - **Click-Through Lock (`WS_EX_TRANSPARENT`)**:
   - Once positioned, toggle **`Lock OSD (click-through)`** in Options or the OSD Studio header.
   - When locked, mouse clicks pass directly through the overlay to underlying windows and games without stealing focus.
@@ -443,15 +454,15 @@ Control your thermal environment without leaving full-screen games:
 
 *(Global hotkeys can be toggled on or off via the `Tools & Drivers ▾` menu).*
 
-### In-App Keyboard Navigation & Accessibility
-MiniFanControl supports full keyboard navigation, Windows **High Contrast** themes, DPI scaling (`AutoScaleMode.Dpi`), and UI Automation (`AccessibleName` / `AccessibleRole`):
+### In-App Keyboard Navigation, High-DPI & Accessibility
+MiniFanControl supports full keyboard navigation, Windows **High Contrast** themes, native **`PerMonitorV2` High-DPI Scaling** (100%–200%+ / 4K crispness with live `WM_DPICHANGED` monitor-switch rescaling via `DpiScaler.cs`), **Basic / Advanced Mode** progressive disclosure, and UI Automation (`AccessibleName` / `AccessibleRole`):
 - **Telemetry Metric Cards**: Use `Tab` to focus any of the 8 metric boxes (`CPU`, `iGPU`, `RAM`, `NVMe`, `PWR`, `Chassis`, `APU`, `SYS`) and press **`Enter`** or **`Space`** to activate its chart highlight or reset manual override.
 - **Fan Curve Canvas (`APU Fan` / `Sys Fan`)**: Focus the curve graph and press **`PageUp` / `PageDown`** or **`[` / `]`** to select control points, and **`Arrow` keys** to adjust temperature/PWM (`Hold Ctrl` for fine `1°C` / `1%` steps).
 - **Live Trend & Live Performance Charts**: Focus the canvas and press **`R`** to reset session peaks/lows, or **`V`** (Live Perf tab) to toggle split view.
 
 ---
 
-## 6. Multi-Tool Coexistence & Hardware Bus Mutexes
+## 6. Multi-Tool Coexistence, Session Reports & MQTT / Home Assistant
 
 ### Storage & PCIe Bus Safety (Safe AMD Driver Telemetry)
 MiniFanControl uses AMD's official driver interface (`atiadlxx.dll` / `amdfendrm.sys`) for APU telemetry and CPU/iGPU temperatures. Unlike naive utilities that constantly pound raw hardware PCI configuration ports (`0xCF8/0xCFC`), MiniFanControl avoids uncoordinated port I/O during active polling. This completely eliminates race conditions with the Windows NVMe storage driver (`stornvme.sys`), protecting high-speed PCIe SSDs from transaction timeouts or in-page errors.
@@ -470,6 +481,17 @@ MiniFanControl eliminates this by implementing the industry-standard HWiNFO-comp
 - Once finished, MiniFanControl releases the mutex immediately.
 - This allows MiniFanControl to run 24/7 alongside your favorite benchmarking and monitoring suites with zero collisions.
 
+### Gaming & Thermal Session Summary Reports, Run History & Disk Logging
+MiniFanControl automatically tracks per-game performance & thermal sessions in memory and supports opt-in disk logging:
+- **Gaming & Thermal Session Summary Report**: Open **Tools & Drivers ▾ → 📋 Gaming & Thermal Session Summary Report...** to view or export (`.txt` / `.json`) session Min/Avg/Peak temperatures (CPU, iGPU, NVMe, DDR5), APU power, fan RPM, thermal-throttle / ≥90°C tripwire event counts, and automatic per-game **Run History** (process, duration, Avg / 1% / 0.1% FPS, peaks, active FSR/FG features).
+- **Continuous Disk Session Logging**: Start opt-in continuous **CSV** (`.csv`, Excel / CapFrameX compatible) or **JSONL** (`.jsonl`, Grafana / scripts) streaming logs via **Tools & Drivers ▾ → ⏺ Start Continuous Disk Session Log** (saved under `%LocalAppData%\MiniFanControl\logs\`).
+
+### MQTT 3.1.1 Telemetry & Home Assistant Auto-Discovery
+For 24/7 homelabs, NAS boxes, and headless local-LLM Mini PCs (running either the GUI or `MiniFanControlService`), MiniFanControl includes a **zero-dependency, opt-in, strictly outbound read-only MQTT 3.1.1 publisher**:
+1. Open **Tools & Drivers ▾ → 📡 MQTT & Home Assistant...** to configure your broker host/port, optional **TLS** (`mqtts`, validating server certificates), credentials (encrypted at rest via **Windows DPAPI** `MqttPasswordEnc=dpapi:...` so GUI and `MiniFanControlService` share config safely), topic prefix, node ID, and publish interval (`1–300 s`, default `5 s`).
+2. Click **🔌 Test Connection** to verify broker reachability and publish initial discovery configs immediately (or run `minifan-helper.exe mqtt-test` from the CLI).
+3. With **Home Assistant Auto-Discovery** enabled, MiniFanControl publishes retained discovery configs under `<haPrefix>/sensor/<node>/.../config` and `binary_sensor` (`thermal_throttling`, `failsafe_active`) — grouping up to **16 sensors** under a single Mini PC device card with automatic LWT `online`/`offline` availability tracking.
+
 ---
 
 ## 7. Command-Line Interface (`minifan-helper.exe`)
@@ -477,8 +499,9 @@ MiniFanControl eliminates this by implementing the industry-standard HWiNFO-comp
 For power users, scripting, task schedulers, and headless servers, `minifan-helper.exe` provides a comprehensive command-line interface:
 
 ```powershell
-# Display live temperatures, fan RPMs, and active mode as clean JSON
+# Display live temperatures, fan RPMs, and active mode as clean JSON (or continuous JSONL stream)
 .\minifan-helper.exe status
+.\minifan-helper.exe status --stream --interval 1000
 
 # Set active thermal mode (0 = Balanced, 1 = Performance, 2 = Silent)
 .\minifan-helper.exe mode 0
@@ -493,14 +516,22 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 # Run the 3-pass automated fan calibration engine
 .\minifan-helper.exe calibrate
 
-# Export full 256-byte EC register hex dump & system diagnostic info (or structured JSON)
-.\minifan-helper.exe dump
+# Manage Background Windows Service, COM Autostart & MQTT / Home Assistant telemetry
+.\minifan-helper.exe service-install
+.\minifan-helper.exe service-status
+.\minifan-helper.exe autostart-install
+.\minifan-helper.exe mqtt-status
+.\minifan-helper.exe mqtt-test
+
+# Diagnostics, hardware probe submission & CI validators
 .\minifan-helper.exe dump --json
+.\minifan-helper.exe submit-report
+.\minifan-helper.exe validate-curves
+.\minifan-helper.exe validate-lang
+.\minifan-helper.exe validate-profiles
+.\minifan-helper.exe soak --seconds 10
 
-# Watch all 256 EC registers live in console for 15 seconds to trace changes
-.\minifan-helper.exe watch
-
-# Execute the 101-point automated hardware safety & curve verification suite
+# Execute the 171-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -514,32 +545,31 @@ MiniFanControl features built-in multi-architecture hardware detection across se
 1. **GMKtec NucBox K12 (Ryzen 7 H 255 / Radeon 780M) — Hands-On Verified**:
    - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC at `0xFE0B0400` / ACPI Port `0x62`/`0x66` (verified on BIOS 1.07 & 2.07 / EC v2.02, Dual Fans).
 
-2. **TOPC TS-12C — Hands-On Verified** *(plus **GMKtec EVO-X1** shared-platform profile, awaiting physical unit verification)* **(Ryzen AI 9 HX 370)**:
+2. **TOPC TS-12C (`topc-ts12c`) — Hands-On Verified Writable** **(Ryzen AI 9 HX 370)**:
    - Architecture: AMD Zen 5 (12 cores / 24 threads) + RDNA 3.5 Radeon 890M.
-   - Controller: ITE IT8613E LPC Super I/O at Port `0x2E` / base `0x0A30` + EC registers (Dual Fans).
+   - Controller: ITE IT8613E LPC Super I/O at Port `0x2E` / base `0x0A30` + EC registers (Dual Fans, active-low inverted PWM polarity).
    - Telemetry: AMD SMN `0x00059800` (Zen 5 Tctl silicon register) + AMD ADL2 / PMLOG.
 
-3. **KTHIN K8 / Recoreqich K8 (Ryzen AI 9 HX PRO 370 / Radeon 890M) — Hands-On Verified**:
+3. **KTHIN K8 / Recoreqich K8 (`recoreqich-k8`) — Hands-On Verified Writable** **(Ryzen AI 9 HX PRO 370 / Radeon 890M)**:
    - Architecture: AMD Zen 5 + ITE IT5570E EC v1.09 at ACPI `0x62`/`0x66` (BIOS 1.09, Dual Fans: APU DCR7 + Sys DCR2).
 
-4. **ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS) — Hands-On Tested (Single Fan, Safe Read-Only)**:
+4. **ADREAMER AriesBox 10 / PB07 (`adreamer-ariesbox10`) — Hands-On Tested (Single Fan, Safe Read-Only)**:
    - Architecture: AMD Zen 4 (8 cores / 16 threads) + RDNA 3 Radeon 780M (single-fan chassis).
    - Controller: ITE IT5570E EC (detected at LPC `0x4E`; BIOS `104` does not map fan control on ACPI EC `0x32`–`0x38`, so MiniFanControl enforces Safe Read-Only monitoring until I2EC registers are verified via `minifan-helper.exe it5570-scan --diff`).
    - Telemetry: EC `0x70` CPU temp + AMD SMN `0x00059800` (Zen 4 Tctl) + AMD ADL2 Radeon 780M telemetry.
 
-5. **GMKtec NucBox K8 Plus / K11 (Ryzen 8845HS / 8945HS) — Shared-Platform Profile (Awaiting Physical Unit Verification)**:
-   - Architecture: AMD Zen 4 Hawk Point + ITE IT5570E EC (pre-configured based on expected shared K12 EC platform).
+5. **GMKtec NucBox K8 Plus (`gmktec-k8plus`), K11 (`gmktec-k11`) & EVO-X1 (`gmktec-evox1`) — Safe Read-Only (Awaiting Physical Unit Verification)**:
+   - Separate fail-closed read-only profiles awaiting community hardware probe reports (`submit-report`) to physically verify register layouts before unlocking fan writes.
 
-6. **Generic AMD Ryzen Mini PC (ITE IT5570E / AMI Aptio V)**:
-   - Manual opt-in fallback target for AMI Aptio V based Ryzen Mini PCs (unrecognized systems default to Safe Read-Only Telemetry Mode).
+6. **Generic AMD Ryzen Mini PC (`generic-it5570e`) — Safe Read-Only**:
+   - Read-only telemetry fallback for unrecognized AMI Aptio V Ryzen Mini PCs; never unlocks unverified hardware writes.
 
 ### Testing on a New Mini PC
 To run MiniFanControl on a new machine:
-1. Copy **`MiniFanControl.exe`** and **`inpoutx64.dll`** to a folder on the new PC.
-2. Launch `MiniFanControl.exe` as Administrator.
-3. MiniFanControl will automatically detect the APU, DMI strings, and probe low-level LPC / Super I/O / EC registers.
-4. **Tools & Drivers ▾ ▸ Hardware Profile & EC Target**: You can verify or manually switch the active profile with one click.
-5. **Tools & Drivers ▾ ▸ Export Hardware & EC Probe Report...**: Generates `ec-probe-report.txt` and `sio-diag.txt` with full register dumps for verification.
+1. Install EV-signed **[PawnIO](https://pawnio.eu)** (Windows 11 HVCI compatible) and launch **`MiniFanControl.exe`** (Run as Administrator for full EC probing; unrecognized models stay safely in Read-Only mode).
+2. MiniFanControl will automatically detect the APU, DMI strings, and probe low-level LPC / Super I/O / EC registers.
+3. **Tools & Drivers ▾ ▸ Hardware Profile & EC Target**: Inspect the matched profile and trust level (`BuiltInVerified` vs `CommunityExternal` / `Unknown`).
+4. **Tools & Drivers ▾ ▸ Submit Hardware Profile to GitHub (1-Click)** (or `minifan-helper.exe submit-report`): Generates a PII-redacted `ec-probe-report.txt` & JSON submission so your Mini PC can be verified and promoted.
 
 ---
 
@@ -592,7 +622,8 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 ### General & Hardware Settings
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `HardwareProfile` | String | `auto` | Active device profile (`auto`, `gmktec-k12`, `recoreqich-k8` [KTHIN K8], `ryzen-hx370-ec`, `gmktec-k8-k11`, `adreamer-ariesbox10`, `generic-it5570e`, `unknown-safe`) |
+| `HardwareProfile` | String | `auto` | Active device profile (`auto`, `gmktec-k12`, `topc-ts12c`, `recoreqich-k8` [KTHIN K8], `gmktec-k8plus`, `gmktec-k11`, `gmktec-evox1`, `adreamer-ariesbox10`, `generic-it5570e`, `unknown-safe`; legacy aliases `ryzen-hx370-ec` / `gmktec-k8-k11` supported) |
+| `BasicDashboardMode` | Integer | `0` | `1` = Basic Mode (3-tile essentials + Calibrate/Auto-Tune), `0` = Advanced Mode (all 8 sensors, Live Trend, Perf, OSD Studio & manual sliders) |
 | `HasDualFans` | Integer | `1` | `1` = Dual fans present (APU + Sys Fan), `0` = Single fan detected |
 | `RefreshIntervalMs`| Integer | `1000` | Telemetry polling rate in milliseconds (`100`–`10000`) |
 | `RestoreAutoOnExit`| Integer | `1` | `1` = Restore native BIOS EC control (`0x00`) on exit/crash, `0` = Retain last manual setting |
@@ -612,11 +643,15 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 |---|---|---|---|
 | `ShowOverlay` / `LockOverlay` | Integer | `0` | Toggle floating OSD HUD and `WS_EX_TRANSPARENT` click-through lock |
 | `OverlayVertical` | Integer | `1` | `1` = Vertical stack (`▮`), `0` = Horizontal bar (`▬`) |
+| `OsdEdgeStrip` | Integer | `0` | `1` = Full-width top/bottom Edge Strip (`⬌`) spanning monitor working area |
+| `OsdOledSafeMode` | Integer | `0` | `1` = Muted low-luminance OLED palette without bright accent bars/borders |
+| `OsdOledPixelShift` | Integer | `0` | `1` = Orbital `1 px` shift within `±2 px` every `60` seconds for OLED burn-in protection |
+| `OsdShowRunHistory` | Integer | `0` | `1` = Append compact 3-row recent game Run History mini-table at bottom of OSD |
 | `OverlayX` / `OverlayY` | Integer | `100, 100` | Screen coordinates (pixels) |
-| `OsdScaleTier` | Integer | `1` | `0` = 100% Std, `1` = 125% Lg, `2` = 150% XL, `3` = 185% 4K |
+| `OsdScaleTier` | Integer | `1` | `0` = 100% Std, `1` = 125% Lg, `2` = 150% XL, `3` = 185% 4K (scaled crisply with monitor DPI under `PerMonitorV2`) |
 | `OsdGraphMode` | Integer | `3` | `0` = Text Only, `1` = Sparklines, `2` = Combined, `3` = Both, `4` = Graphs Only |
 | `OsdGraphHeight` | Integer | `105` | Base graph height (`75`, `105`, `140`, `180`) |
-| `OsdOpacityPct` | Integer | `90` | Overlay background opacity (`20%`–`100%`) |
+| `OsdOpacityPct` | Integer | `90` | Overlay background opacity (`35%`–`100%`) |
 | `OsdShowPeaks` / `OsdPeakTrackerMode` | Integer | `1` / `0` | `0` = Peaks (`▲`), `1` = Lows (`▼`), `2` = Min/Max (`▼▲`), `3` = Session Avg (`~`) |
 | `OsdShowCpuCores` / `OsdShowCpuThreads` | Integer | `0` / `0` | Compact multi-column per-core / per-thread grids with live load %, `APERF/MPERF` clocks, sparklines, trackers & hybrid Zen5/Zen5c (or Intel P/E) badges |
 | `OsdShowPowerMode` | Integer | `1` | Display active Windows / BIOS power mode (`Sil` / `Bal` / `Perf`), merged as `Pwr / Fan` when `OsdShowMode=1` |
@@ -630,7 +665,18 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `ApuMinSpinPct` / `SysMinSpinPct` | Integer | `24` / `22` | Calibrated minimum PWM spin-up floor % (prevents motor stall) |
 | `ApuMaxRpm` / `SysMaxRpm` | Integer | `3150` / `1940` | Calibrated max fan RPM |
 | `ApuMode` / `SysMode` | String | `Balanced` | Active curve mode (`Balanced`, `Performance`, `Silent`, `AI Workload`, or custom name) |
-| `CustomProfile` | String | `Name\|APU\|SYS` | Format: `Name\|42:0;55:30;68:50;80:75;90:100\|42:0;55:30;68:50;80:75;90:100` |
+| `CustomProfileJson` | JSON | — | Versioned single-line curve JSON (`schemaVersion: 1`; legacy `CustomProfile=` also readable) |
+
+### MQTT & Home Assistant Telemetry (Opt-In Read-Only)
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `MqttEnabled` | Integer | `0` | `1` = Enable outbound read-only MQTT 3.1.1 telemetry publisher (GUI & `MiniFanControlService`), `0` = Disabled |
+| `MqttHost` / `MqttPort` | String / Int | `""` / `1883` | Broker hostname/IP and TCP port (`1`–`65535`; typically `8883` with TLS) |
+| `MqttUseTls` | Integer | `0` | `1` = Enable TLS encryption (`SslStream` with strict server certificate validation) |
+| `MqttUsername` / `MqttPasswordEnc` | String | `""` | Optional credentials; password is stored exclusively as Windows DPAPI ciphertext (`dpapi:<base64>`) |
+| `MqttTopicPrefix` / `MqttNodeId` | String | `minifancontrol` / host | State topic `<prefix>/<node>/state` and LWT availability `<prefix>/<node>/availability` |
+| `MqttIntervalSec` | Integer | `5` | Telemetry publish cadence in seconds (`1`–`300`) |
+| `MqttHaDiscovery` / `MqttHaPrefix` | Int / String | `1` / `homeassistant` | Publish retained Home Assistant MQTT Auto-Discovery configs (`16` dual-fan / `14` single-fan entities) |
 
 ---
 

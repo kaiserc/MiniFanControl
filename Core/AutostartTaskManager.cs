@@ -486,6 +486,13 @@ namespace MiniFanControl
 
             if (!completed)
             {
+                // If the COM worker completed just after the join timeout, verify actual scheduler state
+                // before reporting a false-negative registration failure to the user.
+                if (IsTaskRegistered(taskName))
+                {
+                    error = null;
+                    return true;
+                }
                 error = "Timed out registering Windows Scheduled Task.";
                 return false;
             }
@@ -547,6 +554,11 @@ namespace MiniFanControl
 
             if (!completed)
             {
+                if (!IsTaskRegistered(taskName))
+                {
+                    error = null;
+                    return true;
+                }
                 error = "Timed out deleting Windows Scheduled Task.";
                 return false;
             }

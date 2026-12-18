@@ -133,8 +133,13 @@ namespace MiniFanControl
 
         private Rectangle GetPlotRect()
         {
-            int top = _legendRows > 1 ? 48 : 30;
-            return new Rectangle(38, top, Math.Max(60, Width - 82), Math.Max(40, Height - top - 20));
+            float sc = DpiScaler.GetControlScale(this);
+            int top = DpiScaler.Scale(_legendRows > 1 ? 48 : 30, sc);
+            return new Rectangle(
+                DpiScaler.Scale(38, sc),
+                top,
+                Math.Max(DpiScaler.Scale(60, sc), Width - DpiScaler.Scale(82, sc)),
+                Math.Max(DpiScaler.Scale(40, sc), Height - top - DpiScaler.Scale(20, sc)));
         }
 
         protected override void OnMouseLeave(EventArgs e)

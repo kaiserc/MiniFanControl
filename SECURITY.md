@@ -93,4 +93,6 @@ Recommended SignPath `<zip-file>` artifact configuration (works for both the cor
 
 - All sensor telemetry, fan curves, and configuration files (`minifancontrol.cfg`) remain strictly local on the user's machine.
 - Hardware profile reports (`minifan-helper.exe submit-report`) are generated locally with PII/serial-number redaction and are only shared if the user explicitly chooses to paste/attach them in a public GitHub issue.
-- The only optional outbound network request made by the application is a read-only check against the public GitHub Releases API (`api.github.com/repos/kaiserc/MiniFanControl/releases/latest`) to notify users of new versions.
+- The only optional outbound network requests made by the application are:
+  1. A read-only check against the public GitHub Releases API (`api.github.com/repos/kaiserc/MiniFanControl/releases/latest`) to notify users of new versions.
+  2. An **opt-in, disabled-by-default** read-only **MQTT 3.1.1 telemetry publisher** (`MqttEnabled=0`) that connects strictly to the user's own configured MQTT broker (optional TLS with server certificate validation, passwords encrypted at rest via Windows DPAPI `MqttPasswordEnc=dpapi:...`, strictly outbound telemetry with zero inbound command execution).

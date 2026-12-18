@@ -140,10 +140,11 @@ namespace MiniFanControl
 
         private RectangleF GetTrackRect()
         {
-            const float padX = 10f;
-            float trackH = 6f;
+            float sc = DpiScaler.GetControlScale(this);
+            float padX = 10f * sc;
+            float trackH = 6f * sc;
             float trackY = (Height - trackH) / 2f;
-            float trackW = Math.Max(16f, Width - padX * 2f);
+            float trackW = Math.Max(16f * sc, Width - padX * 2f);
             return new RectangleF(padX, trackY, trackW, trackH);
         }
 
@@ -417,16 +418,19 @@ namespace MiniFanControl
                 }
             }
 
+            float sc = DpiScaler.GetControlScale(this);
+            int rad = Math.Max(2, DpiScaler.Scale(3, sc));
+
             // Crisp hairline border on track
-            Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(track.X, track.Y, track.Width + 1, track.Height + 1), trackBorder, 3, 1f);
+            Win11VisualStyle.DrawRoundedCardBorder(g, new Rectangle(track.X, track.Y, track.Width + 1, track.Height + 1), trackBorder, rad, 1f * sc);
 
             // 4. Thumb with hover/drag halo
             float thumbCy = trackF.Top + trackF.Height / 2f;
-            float thumbR = (_dragging || _hovered) && Enabled ? 7.5f : 6.5f;
+            float thumbR = ((_dragging || _hovered) && Enabled ? 7.5f : 6.5f) * sc;
 
             if ((_dragging || _hovered || Focused) && Enabled && !hc)
             {
-                float haloR = thumbR + (_dragging ? 4.0f : 2.8f);
+                float haloR = thumbR + (_dragging ? 4.0f : 2.8f) * sc;
                 using (SolidBrush haloBr = new SolidBrush(Color.FromArgb(_dragging ? 65 : 38, accent)))
                 {
                     g.FillEllipse(haloBr, thumbX - haloR, thumbCy - haloR, haloR * 2f, haloR * 2f);
@@ -448,7 +452,7 @@ namespace MiniFanControl
             {
                 g.FillEllipse(outerBr, thumbX - thumbR, thumbCy - thumbR, thumbR * 2f, thumbR * 2f);
             }
-            float innerR = Math.Max(3.0f, thumbR - 2.0f);
+            float innerR = Math.Max(3.0f * sc, thumbR - 2.0f * sc);
             using (SolidBrush innerBr = new SolidBrush(thumbFill))
             {
                 g.FillEllipse(innerBr, thumbX - innerR, thumbCy - innerR, innerR * 2f, innerR * 2f);
@@ -461,20 +465,20 @@ namespace MiniFanControl
             }
 
             // 5. Compact live value pill while dragging
-            if (_dragging && Enabled && Height >= 26)
+            if (_dragging && Enabled && Height >= DpiScaler.Scale(26, sc))
             {
                 string tip = FormatValueText(_value);
-                Size sz = TextRenderer.MeasureText(g, tip, CalloutFont, new Size(80, 16), TextFormatFlags.NoPadding);
-                int pw = sz.Width + 8;
-                int ph = 14;
+                Size sz = TextRenderer.MeasureText(g, tip, CalloutFont, new Size(DpiScaler.Scale(80, sc), DpiScaler.Scale(16, sc)), TextFormatFlags.NoPadding);
+                int pw = sz.Width + DpiScaler.Scale(8, sc);
+                int ph = Math.Max(DpiScaler.Scale(14, sc), sz.Height + 2);
                 int px = (int)Math.Round(Math.Max(2f, Math.Min(Width - pw - 2f, thumbX - pw / 2f)));
                 int py = 0;
                 Rectangle pillRect = new Rectangle(px, py, pw, ph);
                 using (SolidBrush pBg = new SolidBrush(hc ? SystemColors.Info : pal.TooltipBg))
                 {
-                    Win11VisualStyle.FillRoundedRect(g, pBg, pillRect, 3);
+                    Win11VisualStyle.FillRoundedRect(g, pBg, pillRect, rad);
                 }
-                Win11VisualStyle.DrawRoundedCardBorder(g, pillRect, hc ? SystemColors.WindowFrame : accent, 3, 1f);
+                Win11VisualStyle.DrawRoundedCardBorder(g, pillRect, hc ? SystemColors.WindowFrame : accent, rad, 1f * sc);
                 TextRenderer.DrawText(g, tip, CalloutFont, pillRect, hc ? SystemColors.InfoText : pal.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "name": "HX 370 Gaming Acoustic Knee",
+  "appVersion": "1.7.0",
+  "deviceId": "ryzen-hx370-ec",
+  "deviceName": "Ryzen AI 9 HX 370 Mini PC (TOPC TS-12C / EVO-X1 / KTHIN K8)",
+  "biosPowerMode": "Performance",
+  "apuMinSpinPct": 24,
+  "sysMinSpinPct": 24,
+  "apu": "40:28;55:42;70:58;80:80;88:100",
+  "sys": "40:32;52:44;64:60;74:78;84:96",
+  "notes": "Holds APU blower below the 58% acoustic knee up to 70C during gaming while keeping DDR5/NVMe Sys Fan proactive under sustained GPU+RAM bandwidth."
+}

@@ -71,6 +71,12 @@ namespace MiniFanControl
         /// <summary>Absolute minimum commanded PWM (%) before runtime stall detection arms.</summary>
         public const int FanStallMinCommandPct = 35;
 
+        /// <summary>Lower bound (%) for a calibrated fan anti-stall spin floor.</summary>
+        public const int MinCalibratedSpinFloorPct = 14;
+
+        /// <summary>Upper bound (%) for a calibrated fan anti-stall spin floor.</summary>
+        public const int MaxCalibratedSpinFloorPct = 45;
+
         /// <summary>Interval between periodic SetAuto() retries while latched in failsafe read-only mode.</summary>
         public static readonly TimeSpan LatchedAutoRetryInterval = TimeSpan.FromSeconds(5);
 

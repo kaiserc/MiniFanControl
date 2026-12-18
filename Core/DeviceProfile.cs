@@ -135,19 +135,13 @@ namespace MiniFanControl
             {
                 Id = "gmktec-k12",
                 DisplayName = "GMKtec NucBox K12 (Ryzen 7 H 255 / Radeon 780M)",
-                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Dual Fans (APU + RAM/NVMe)"
+                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Dual Fans (APU + RAM/NVMe) • Physically Verified"
             }, true),
             CreateBuiltIn(new DeviceProfile
             {
-                Id = "gmktec-k8-k11",
-                DisplayName = "GMKtec NucBox K8 Plus / K11 (Ryzen 8845HS / 8945HS)",
-                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Dual Fans (APU + System)"
-            }, true),
-            CreateBuiltIn(new DeviceProfile
-            {
-                Id = "ryzen-hx370-ec",
-                DisplayName = "Ryzen AI 9 HX 370 Mini PC (GMKtec EVO-X1 / TOPC TS-12C)",
-                ChipsetNotes = "ITE IT8613E Super I/O @ 0x2E/0x0A30 + EC • Single/Dual Blower • Radeon 890M via ADL2 / PMLOG",
+                Id = "topc-ts12c",
+                DisplayName = "TOPC TS-12C (Ryzen AI 9 HX 370 / Radeon 890M)",
+                ChipsetNotes = "ITE IT8613E Super I/O @ 0x2E/0x0A30 + EC • Dual Blower (Inverted PWM) • Physically Verified",
                 HasDualFans = true,
                 UsesSuperIoControl = true
             }, true),
@@ -155,7 +149,7 @@ namespace MiniFanControl
             {
                 Id = "recoreqich-k8",
                 DisplayName = "KTHIN K8 / Recoreqich K8 (Ryzen AI 9 HX PRO 370 / Radeon 890M)",
-                ChipsetNotes = "ITE IT5570E EC v1.09 @ ACPI 0x62/0x66 (LPC 0x4E) • Dual Fans (APU DCR7 + Sys DCR2) • BIOS Mode 0x31/0x32",
+                ChipsetNotes = "ITE IT5570E EC v1.09 @ ACPI 0x62/0x66 (LPC 0x4E) • Dual Fans (APU DCR7 + Sys DCR2) • Physically Verified",
                 RegGpuTemp = 0x00,
                 RegVrmTemp = 0x00,
                 RegAmbientTemp = 0x00,
@@ -166,6 +160,26 @@ namespace MiniFanControl
             }, true),
             CreateBuiltIn(new DeviceProfile
             {
+                Id = "gmktec-k8plus",
+                DisplayName = "GMKtec NucBox K8 Plus (Ryzen 7 8845HS — Awaiting Verification, Read-Only)",
+                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Read-Only pending physical hardware verification"
+            }, false),
+            CreateBuiltIn(new DeviceProfile
+            {
+                Id = "gmktec-k11",
+                DisplayName = "GMKtec NucBox K11 (Ryzen 9 8945HS — Awaiting Verification, Read-Only)",
+                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Read-Only pending physical hardware verification"
+            }, false),
+            CreateBuiltIn(new DeviceProfile
+            {
+                Id = "gmktec-evox1",
+                DisplayName = "GMKtec EVO-X1 (Ryzen AI 9 HX 370 — Awaiting Verification, Read-Only)",
+                ChipsetNotes = "ITE IT8613E Super I/O + EC • Read-Only pending physical hardware verification",
+                HasDualFans = true,
+                UsesSuperIoControl = true
+            }, false),
+            CreateBuiltIn(new DeviceProfile
+            {
                 Id = "adreamer-ariesbox10",
                 DisplayName = "ADREAMER AriesBox 10 / PB07 (Ryzen 7 7840HS — Safe Read-Only)",
                 ChipsetNotes = "ITE IT5570E EC @ LPC 0x4E (BIOS 104: ACPI 0x32..0x38 unmapped; Read-Only until I2EC fan registers verified)",
@@ -174,9 +188,9 @@ namespace MiniFanControl
             CreateBuiltIn(new DeviceProfile
             {
                 Id = "generic-it5570e",
-                DisplayName = "Generic AMD Ryzen Mini PC (ITE IT5570E / AMI Aptio V)",
-                ChipsetNotes = "Standard AMD LPC/eSPI EC window @ 0xFE0B0400"
-            }, true),
+                DisplayName = "Generic AMD Ryzen Mini PC (ITE IT5570E — Safe Read-Only)",
+                ChipsetNotes = "Standard AMD LPC/eSPI EC window @ 0xFE0B0400 • Read-Only pending exact-platform verification"
+            }, false),
             CreateBuiltIn(new DeviceProfile
             {
                 Id = "unknown-safe",
@@ -218,9 +232,18 @@ namespace MiniFanControl
                 {
                     return ext;
                 }
+                // Legacy config aliases for renamed/split profiles:
+                // - "ryzen-hx370-ec" -> physically verified TOPC TS-12C
+                // - "gmktec-k8-k11"  -> read-only GMKtec K8 Plus (never promotes unverified hardware)
+                string lookupId = id;
+                if (id.Equals("ryzen-hx370-ec", StringComparison.OrdinalIgnoreCase))
+                    lookupId = "topc-ts12c";
+                else if (id.Equals("gmktec-k8-k11", StringComparison.OrdinalIgnoreCase))
+                    lookupId = "gmktec-k8plus";
+
                 foreach (DeviceProfile p in KnownProfiles)
                 {
-                    if (p.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+                    if (p.Id.Equals(lookupId, StringComparison.OrdinalIgnoreCase))
                         return p;
                 }
             }
@@ -774,15 +797,19 @@ namespace MiniFanControl
             {
                 return extMatch;
             }
-            if (combined.Contains("EVO-X1") || combined.Contains("TS-12C"))
-                return DeviceProfile.FindProfile("ryzen-hx370-ec");
+            if (combined.Contains("TS-12C"))
+                return DeviceProfile.FindProfile("topc-ts12c");
+            if (combined.Contains("EVO-X1") || combined.Contains("EVO_X1"))
+                return DeviceProfile.FindProfile("gmktec-evox1");
             if (combined.Contains("ADREAMER") || combined.Contains("ARIESBOX") || combined.Contains("PB07"))
                 return DeviceProfile.FindProfile("adreamer-ariesbox10");
+            if (combined.Contains("NUCBOX K11") || combined.Contains("NUCBOX_K11")
+                || (combined.Contains("GMKTEC") && (combined.Contains("K11") || combined.Contains("8945"))))
+                return DeviceProfile.FindProfile("gmktec-k11");
             if (combined.Contains("NUCBOX K8") || combined.Contains("NUCBOX_K8")
                 || combined.Contains("K8 PLUS") || combined.Contains("K8_PLUS")
-                || combined.Contains("NUCBOX K11") || combined.Contains("NUCBOX_K11")
-                || (combined.Contains("GMKTEC") && (combined.Contains("K8") || combined.Contains("K11") || combined.Contains("8845") || combined.Contains("8945"))))
-                return DeviceProfile.FindProfile("gmktec-k8-k11");
+                || (combined.Contains("GMKTEC") && (combined.Contains("K8") || combined.Contains("8845"))))
+                return DeviceProfile.FindProfile("gmktec-k8plus");
             if (combined.Contains("NUCBOX K12") || combined.Contains("NUCBOX_K12")
                 || (combined.Contains("GMKTEC") && (combined.Contains("K12") || combined.Contains("H 255") || combined.Contains("H255"))))
                 return DeviceProfile.FindProfile("gmktec-k12");
@@ -849,7 +876,7 @@ namespace MiniFanControl
 
         public string BuildProbeReportJson(HardwareBackend hw, DemoBackend demo, bool demoMode)
         {
-            bool allowWrites = (MatchedProfile != null && !MatchedProfile.IsReadOnly && MatchedProfile.Id == "ryzen-hx370-ec");
+            bool allowWrites = (MatchedProfile != null && MatchedProfile.AllowsActiveWriteControl && MatchedProfile.UsesSuperIoControl);
             bool s2eOk = false, s4eOk = false;
             ushort s2eChip = 0, s2eBase = 0, s4eChip = 0, s4eBase = 0;
 
@@ -950,7 +977,7 @@ namespace MiniFanControl
                     diagSb.AppendFormat("  ACPI EC Secondary (0x6C/0x6E) : Status=0x{0:X2}, Data=0x{1:X2}\r\n", sc6E, dt6C);
 
                     ushort s2eChip, s2eBase;
-                    bool allowWrites = (MatchedProfile != null && !MatchedProfile.IsReadOnly && MatchedProfile.Id == "ryzen-hx370-ec");
+                    bool allowWrites = (MatchedProfile != null && MatchedProfile.AllowsActiveWriteControl && MatchedProfile.UsesSuperIoControl);
                     bool s2eOk = HardwareBackend.ProbeSuperIo(0x2E, out s2eChip, out s2eBase, allowWrites);
                     string s2eName = DescribeSuperIoChip(s2eChip);
                     string s2eStatus = s2eOk ? "FOUND" : (s2eChip != 0 ? "CHIP DETECTED (NO LDN4)" : "Not Detected");

@@ -226,10 +226,11 @@ namespace MiniFanControl
 
             DeviceProfile pTopcPhx7940 = SystemHardwareInfo.MatchProfile("PHX", "TOPC", "AMD Ryzen 9 7940HS");
 
-            Check(pK12.Id == "gmktec-k12" && pK12Dmi.Id == "gmktec-k12"
-                && pK8.Id == "gmktec-k8-k11" && pK8Fallback.Id == "gmktec-k8-k11"
-                && pHx370.Id == "ryzen-hx370-ec" && pTopc.Id == "ryzen-hx370-ec"
-                && pAdreamer.Id == "adreamer-ariesbox10"
+            Check(pK12.Id == "gmktec-k12" && pK12.AllowsActiveWriteControl && pK12Dmi.Id == "gmktec-k12" && pK12Dmi.AllowsActiveWriteControl
+                && pK8.Id == "gmktec-k8plus" && !pK8.AllowsActiveWriteControl && pK8Fallback.Id == "gmktec-k8plus" && !pK8Fallback.AllowsActiveWriteControl
+                && pHx370.Id == "gmktec-evox1" && !pHx370.AllowsActiveWriteControl
+                && pTopc.Id == "topc-ts12c" && pTopc.AllowsActiveWriteControl
+                && pAdreamer.Id == "adreamer-ariesbox10" && !pAdreamer.AllowsActiveWriteControl
                 && pRecoreqichK8.Id == "recoreqich-k8" && pRecoreqichK8.AllowsActiveWriteControl && pRecoreqichK8.HasDualFans
                 && pUnverifiedKthin.Id == "unknown-safe" && pUnverifiedHx370.Id == "unknown-safe"
                 && pSzqftx8845.Id == "unknown-safe" && pTianbeiH255.Id == "unknown-safe" && pTopcPhx7940.Id == "unknown-safe",
@@ -1366,7 +1367,7 @@ namespace MiniFanControl
                 testHw.EnableSimulationMode();
                 testHw.Profile = prof;
 
-                if (prof.Id == "ryzen-hx370-ec")
+                if (prof.AllowsActiveWriteControl && prof.UsesSuperIoControl)
                 {
                     testHw.SuperIoBaseAddr = 0x0A30;
                     testHw.SetFan(1, 0);
@@ -1404,7 +1405,7 @@ namespace MiniFanControl
             }
 
             Check(matrixAllPassed,
-                "Multi-Profile Hardware Validation Matrix (7 Hardware Profiles)",
+                string.Format("Multi-Profile Hardware Validation Matrix ({0} Hardware Profiles)", DeviceProfile.KnownProfiles.Length),
                 matrixLog.ToString());
 
             // 36. Native Task Scheduler 2.0 COM Autostart Interop & CLI Guard Verification
@@ -1708,6 +1709,179 @@ namespace MiniFanControl
                 "External Profile Trust Boundary, Frozen Capabilities, MMIO Allowlist & SemVer Prerelease Precedence",
                 string.Format("ExtRO={0}, WritesBlk={1}, FrozenThrows={2}, UserRO={3}, MmioAllowlist={4}, SemVerPre={5}",
                     extCannotSelfVerify, extWritesBlocked, frozenThrowsOnMutate, userCreatedReadOnly, arbitraryMmioRejected, semverPreOk));
+
+            // =========================================================================
+            // 41. Versioned Curve JSON Export/Import, Local Anti-Stall Clamping & profiles/curves/ Validation
+            // =========================================================================
+            bool curveJsonOk = false;
+            string curveJsonDetails = "";
+            try
+            {
+                FanCurveProfile srcCurve = new FanCurveProfile(
+                    "🔒 Quiet Bench Curve",
+                    false,
+                    -1,
+                    new CurvePoint[] { new CurvePoint(42, 0), new CurvePoint(52, 16), new CurvePoint(65, 22), new CurvePoint(80, 75), new CurvePoint(90, 100) },
+                    new CurvePoint[] { new CurvePoint(40, 18), new CurvePoint(60, 48), new CurvePoint(80, 82) });
+
+                string exported = CurvePresetSerializer.ExportToJson(
+                    srcCurve, DeviceProfile.KnownProfiles[0], "1.7.0", "Balanced", "Shared test curve");
+                bool exportHasFields = !string.IsNullOrEmpty(exported)
+                    && exported.Contains("\"schemaVersion\": 1")
+                    && exported.Contains("Quiet Bench Curve")
+                    && !exported.Contains("🔒");
+
+                CurveImportPackage pkg;
+                string impErr;
+                bool importedOk = CurvePresetSerializer.TryImportFromJson(exported, 28, 25, out pkg, out impErr) && pkg != null;
+                bool clampOk = importedOk
+                    && pkg.Name == "Quiet Bench Curve"
+                    && pkg.ApuPoints.Length == 5
+                    && pkg.ApuPoints[0].Pct == 0       // Zero-RPM preserved
+                    && pkg.ApuPoints[1].Pct == 28      // 16% -> clamped to local 28% floor
+                    && pkg.ApuPoints[2].Pct == 28      // 22% -> clamped to local 28% floor
+                    && pkg.ApuPoints[3].Pct == 75
+                    && pkg.ClampedApuPointCount == 2
+                    && pkg.SysPoints[0].Pct == 25      // 18% -> clamped to local 25% floor
+                    && pkg.ClampedSysPointCount == 1;
+
+                // Unsorted & non-monotonic points must be sanitized monotonically
+                string unsortedJson = "{\"schemaVersion\":1,\"name\":\"Messy\",\"apu\":\"70:50;50:60;85:100\"}";
+                CurveImportPackage messyPkg;
+                string messyErr;
+                bool monoOk = CurvePresetSerializer.TryImportFromJson(unsortedJson, 22, 22, out messyPkg, out messyErr)
+                    && messyPkg != null
+                    && messyPkg.ApuPoints.Length == 3
+                    && messyPkg.ApuPoints[0].Temp == 50 && messyPkg.ApuPoints[0].Pct == 60
+                    && messyPkg.ApuPoints[1].Temp == 70 && messyPkg.ApuPoints[1].Pct == 60
+                    && messyPkg.ApuPoints[2].Temp == 85 && messyPkg.ApuPoints[2].Pct == 100;
+
+                // Bad schemaVersion, unknown key, and <2 points must be rejected fail-closed
+                CurveImportPackage badPkg;
+                string badErr;
+                bool rejectsBad = !CurvePresetSerializer.TryImportFromJson("{\"schemaVersion\":99,\"name\":\"Bad\",\"apu\":\"40:30;80:100\"}", 22, 22, out badPkg, out badErr)
+                    && !CurvePresetSerializer.TryImportFromJson("{\"schemaVersion\":1,\"name\":\"Bad\",\"apu\":\"40:30;80:100\",\"evil\":true}", 22, 22, out badPkg, out badErr)
+                    && !CurvePresetSerializer.TryImportFromJson("{\"schemaVersion\":1,\"name\":\"Bad\",\"apu\":\"40:30\"}", 22, 22, out badPkg, out badErr);
+
+                string curvesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles", "curves");
+                if (!Directory.Exists(curvesDir))
+                {
+                    string repoCurves = Path.Combine(Environment.CurrentDirectory, "profiles", "curves");
+                    if (Directory.Exists(repoCurves)) curvesDir = repoCurves;
+                }
+                int shippedCount;
+                List<string> dirErrors = CurvePresetSerializer.ValidateCurveDirectory(curvesDir, out shippedCount);
+                bool shippedOk = (!Directory.Exists(curvesDir)) || (dirErrors.Count == 0 && shippedCount >= 3);
+
+                curveJsonOk = exportHasFields && clampOk && monoOk && rejectsBad && shippedOk;
+                curveJsonDetails = string.Format("Export={0}, Clamp={1}, Mono={2}, RejectBad={3}, Shipped={4} ({5} curves)",
+                    exportHasFields, clampOk, monoOk, rejectsBad, shippedOk, shippedCount);
+            }
+            catch (Exception ex)
+            {
+                curveJsonOk = false;
+                curveJsonDetails = ex.Message;
+            }
+
+            Check(curveJsonOk,
+                "Versioned Curve JSON Export/Import, Local Anti-Stall Floor Clamping & Community Library Validation",
+                curveJsonDetails);
+
+            // =========================================================================
+            // 42. Basic / Advanced Progressive-Disclosure Dashboard Mode, Geometry & Persistence
+            // =========================================================================
+            bool basicModeOk = false;
+            string basicModeDetails = "";
+            string tempBasicCfg = Path.Combine(Path.GetTempPath(), "mfc-basic-mode-test-" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                // 1. Settings persistence round-trip
+                AppSettings saveSet = new AppSettings { BasicDashboardMode = true };
+                List<string> lines = new List<string>
+                {
+                    "ConfigSchemaVersion=" + SafetyPolicy.ConfigSchemaVersion.ToString(CultureInfo.InvariantCulture),
+                    "BasicDashboardMode=1"
+                };
+                File.WriteAllLines(tempBasicCfg, lines.ToArray());
+                AppSettings loadSet = new AppSettings();
+                loadSet.LoadFromPath(tempBasicCfg, null, null, null, false);
+                bool persistOk = loadSet.BasicDashboardMode;
+
+                // 2. MainForm Basic <-> Advanced layout transitions & non-overlapping bounds
+                bool basicLayoutOk = false;
+                bool advRestoreOk = false;
+                bool toolbarNoOverlapOk = false;
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1600, 900);
+
+                        // Enter Basic Mode
+                        mf.TestSetBasicDashboardMode(true);
+                        Rectangle cpuB = mf.TestCpuTempBox.Bounds;
+                        Rectangle f1B = mf.TestFan1Tile.Bounds;
+                        Rectangle f2B = mf.TestFan2Tile.Bounds;
+                        bool basicTilesDisjoint = !cpuB.IntersectsWith(f1B) && !cpuB.IntersectsWith(f2B) && !f1B.IntersectsWith(f2B);
+                        basicLayoutOk = mf.TestBasicDashboardMode
+                            && mf.TestStatusCardPanel != null && mf.TestStatusCardPanel.Height == 144
+                            && mf.TestCpuTempBox.Visible && mf.TestFan1Tile.Visible && mf.TestFan2Tile.Visible
+                            && !mf.TestGpuTile.Visible
+                            && !mf.TestTabLiveGraphBtn.Visible && !mf.TestTabPerfGraphBtn.Visible && !mf.TestTabOsdConfigBtn.Visible
+                            && mf.TestBasicCalibrateBtn != null && mf.TestBasicCalibrateBtn.Visible
+                            && !mf.TestFanCardPanel.Visible
+                            && mf.TestWideRightPanel.Visible
+                            && basicTilesDisjoint;
+
+                        // Verify Row 3 custom curve + Import/Export toolbar has zero overlaps
+                        Rectangle cboB = mf.TestCustomModeCombo.Bounds;
+                        Rectangle autoB = mf.TestAutoTuneCustomBtn.Bounds;
+                        Rectangle impB = mf.TestImportCurveBtn.Bounds;
+                        Rectangle expB = mf.TestExportCurveBtn.Bounds;
+                        Rectangle delB = mf.TestDeleteCustomBtn.Bounds;
+                        toolbarNoOverlapOk = !cboB.IntersectsWith(autoB)
+                            && !autoB.IntersectsWith(impB)
+                            && !impB.IntersectsWith(expB)
+                            && !expB.IntersectsWith(delB)
+                            && delB.Right <= 1068;
+
+                        // Return to Advanced Mode
+                        mf.TestSetBasicDashboardMode(false);
+                        advRestoreOk = !mf.TestBasicDashboardMode
+                            && mf.TestStatusCardPanel.Height == 254
+                            && mf.TestGpuTile.Visible
+                            && mf.TestTabLiveGraphBtn.Visible && mf.TestTabPerfGraphBtn.Visible && mf.TestTabOsdConfigBtn.Visible
+                            && !mf.TestBasicCalibrateBtn.Visible
+                            && mf.TestWideRightPanel.Visible;
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+
+                basicModeOk = persistOk && basicLayoutOk && toolbarNoOverlapOk && advRestoreOk;
+                basicModeDetails = string.Format("Persist={0}, BasicLayout={1}, ToolbarNoOverlap={2}, AdvRestore={3}",
+                    persistOk, basicLayoutOk, toolbarNoOverlapOk, advRestoreOk);
+            }
+            catch (Exception ex)
+            {
+                basicModeOk = false;
+                basicModeDetails = ex.Message;
+            }
+            finally
+            {
+                try { if (File.Exists(tempBasicCfg)) File.Delete(tempBasicCfg); } catch { }
+            }
+
+            Check(basicModeOk,
+                "Basic / Advanced Progressive-Disclosure Dashboard Mode, Non-Overlapping Bounds & Persistence",
+                basicModeDetails);
 
         }
     }

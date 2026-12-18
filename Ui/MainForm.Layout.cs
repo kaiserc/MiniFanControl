@@ -128,12 +128,13 @@ namespace MiniFanControl
             _activePopupTooltipText = text;
             if (string.IsNullOrEmpty(text)) return;
 
-            Size textSize = TextRenderer.MeasureText(text, ToolTipBodyFont, new Size(440, 800),
+            float sc = DpiScaler.GetControlScale(this);
+            Size textSize = TextRenderer.MeasureText(text, ToolTipBodyFont, new Size(DpiScaler.Scale(440, sc), DpiScaler.Scale(800, sc)),
                 TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
 
             int chartKind = GetTooltipChartKind(e.AssociatedControl);
-            int w = Math.Max(textSize.Width + 20, chartKind > 0 ? 330 : 120);
-            int h = textSize.Height + 16 + (chartKind > 0 ? 60 : 0);
+            int w = Math.Max(textSize.Width + DpiScaler.Scale(20, sc), chartKind > 0 ? DpiScaler.Scale(330, sc) : DpiScaler.Scale(120, sc));
+            int h = textSize.Height + DpiScaler.Scale(16, sc) + (chartKind > 0 ? DpiScaler.Scale(60, sc) : 0);
             e.ToolTipSize = new Size(w, h);
         }
 
@@ -148,6 +149,7 @@ namespace MiniFanControl
             Color border = pal.TooltipBorder;
             Color fg = pal.Text;
 
+            float sc = DpiScaler.GetControlScale(this);
             Rectangle bounds = e.Bounds;
             using (SolidBrush bgBr = new SolidBrush(bg))
             {
@@ -155,20 +157,20 @@ namespace MiniFanControl
             }
             using (SolidBrush topAccent = new SolidBrush(pal.Accent))
             {
-                g.FillRectangle(topAccent, bounds.X, bounds.Y, bounds.Width, 2);
+                g.FillRectangle(topAccent, bounds.X, bounds.Y, bounds.Width, Math.Max(2, DpiScaler.Scale(2, sc)));
             }
-            Win11VisualStyle.DrawRoundedCardBorder(g, bounds, border, 6, 1.2f);
+            Win11VisualStyle.DrawRoundedCardBorder(g, bounds, border, DpiScaler.Scale(6, sc), 1.2f * sc);
 
             int chartKind = GetTooltipChartKind(e.AssociatedControl);
-            int textHeight = bounds.Height - (chartKind > 0 ? 64 : 10);
-            Rectangle textRect = new Rectangle(bounds.X + 10, bounds.Y + 8, bounds.Width - 20, Math.Max(20, textHeight));
+            int textHeight = bounds.Height - (chartKind > 0 ? DpiScaler.Scale(64, sc) : DpiScaler.Scale(10, sc));
+            Rectangle textRect = new Rectangle(bounds.X + DpiScaler.Scale(10, sc), bounds.Y + DpiScaler.Scale(8, sc), bounds.Width - DpiScaler.Scale(20, sc), Math.Max(DpiScaler.Scale(20, sc), textHeight));
             string drawText = !string.IsNullOrEmpty(_activePopupTooltipText) ? _activePopupTooltipText : e.ToolTipText;
             TextRenderer.DrawText(g, drawText, ToolTipBodyFont, textRect, fg,
                 TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
 
             if (chartKind > 0)
             {
-                Rectangle chartRect = new Rectangle(bounds.X + 10, bounds.Bottom - 54, bounds.Width - 20, 46);
+                Rectangle chartRect = new Rectangle(bounds.X + DpiScaler.Scale(10, sc), bounds.Bottom - DpiScaler.Scale(54, sc), bounds.Width - DpiScaler.Scale(20, sc), DpiScaler.Scale(46, sc));
                 bool ramHasTemp = (_sessionStats.RamTempHistory.Count > 0);
                 List<int> samples = chartKind == 1 ? _sessionStats.CpuHistory
                     : (chartKind == 2 ? _sessionStats.GpuHistory
@@ -193,7 +195,7 @@ namespace MiniFanControl
             _showingOsdConfig = false;
             if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
 
-            if (ClientSize.Width >= 1450 && (showLive || showPerf))
+            if (ClientSize.Width >= S(1450) && (showLive || showPerf))
             {
                 _wideRightShowPerf = showPerf;
                 if (showLive && highlightMetric > 0 && _liveCanvas != null)
@@ -211,7 +213,7 @@ namespace MiniFanControl
             {
                 _highlightedMetric = highlightMetric > 0 ? highlightMetric : 1;
             }
-            else if (ClientSize.Width < 1450)
+            else if (ClientSize.Width < S(1450))
             {
                 _highlightedMetric = 0;
             }
@@ -273,7 +275,22 @@ namespace MiniFanControl
 
         private void OnTelemetryTileActivated(int metricKind)
         {
-            bool isWide = ClientSize.Width >= 1450;
+            bool isWide = ClientSize.Width >= S(1450);
+            if (_basicDashboardMode && !isWide)
+            {
+                if (_curveCanvas != null)
+                {
+                    if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
+                        _curveCanvas.EditSysFan = true;
+                    else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
+                        _curveCanvas.EditSysFan = false;
+                }
+                SetGraphViewMode(false, 0);
+                PopulateCustomCombo();
+                if (_curveCanvas != null) _curveCanvas.Invalidate();
+                return;
+            }
+
             bool liveVisible = _showingLiveTelemetry || (isWide && !_wideRightShowPerf);
             if (liveVisible && _highlightedMetric == metricKind)
             {
@@ -644,7 +661,7 @@ namespace MiniFanControl
                 Text = topHeaderTitle,
                 Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 Location = new Point(102, 16),
-                Size = new Size(678, 24),
+                Size = new Size(566, 24),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand,
                 UseMnemonic = false
@@ -672,8 +689,25 @@ namespace MiniFanControl
                 string.Format("EC Map: {0}\r\nActive Driver: {1}\r\nSync: Global\\Access_EC Mutex • 64-bit\r\nClick for Hardware & Multi-Model Details",
                     _sysInfo.MatchedProfile.DisplayName, initialDrv));
 
-            // Row 1 Right (y = 12): Tools & Drivers + Theme Selector
+            // Row 1 Right (y = 12): Basic/Advanced Toggle + Tools & Drivers + Theme Selector
             RebuildDriversMenu();
+
+            _viewModeToggleBtn = new Button
+            {
+                Text = _basicDashboardMode ? "◉ Basic" : "✦ Advanced",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
+                Location = new Point(674, 12),
+                Size = new Size(108, 28),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _viewModeToggleBtn.FlatAppearance.BorderSize = 0;
+            _viewModeToggleBtn.Click += (s, e) => SetBasicDashboardMode(!_basicDashboardMode, true);
+            Controls.Add(_viewModeToggleBtn);
+            _viewModeToggleBtn.BringToFront();
+            _uiToolTip.SetToolTip(_viewModeToggleBtn,
+                "Toggle Dashboard View Mode:\r\n• Basic Mode: Clean 3-tile essentials (CPU + Fans), simplified curve view, and prominent Calibrate & Auto-Tune buttons.\r\n• Advanced Mode: Full 8-sensor telemetry grid, Live Trend, Live Perf, OSD Studio, and manual PWM sliders.");
 
             _driversMenuBtn = new Button
             {
@@ -761,8 +795,9 @@ namespace MiniFanControl
                 biosX += w + 4;
             }
 
-            // 1. Hardware & Live Telemetry Section (top = 90, card = 110..364, height = 254) — 2x4 Metric Grid
+            // 1. Hardware & Live Telemetry Section (top = 90, card = 110..364, height = 254; collapses to 144 in Basic Mode)
             Panel statusCard = CreateSectionCard("System Telemetry & Live Hardware Sensors", 90, 254);
+            _statusCardPanel = statusCard;
 
             const int boxW = 257;
             const int boxH = 108;
@@ -841,6 +876,7 @@ namespace MiniFanControl
             // Row 3: Active Fan Modes & Duty Status
             Label modeStaticLbl = AddStaticLabel(statusCard, "Mode:", 12, 231, 52, 19);
             modeStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+            _statusModeStaticLbl = modeStaticLbl;
             _modeLabel = new Label
             {
                 Text = "--",
@@ -853,6 +889,7 @@ namespace MiniFanControl
 
             Label apuStaticLbl = AddStaticLabel(statusCard, "APU Fan:", 332, 231, 68, 19);
             apuStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+            _statusApuStaticLbl = apuStaticLbl;
             _pct1Label = new Label
             {
                 Text = "--",
@@ -865,6 +902,7 @@ namespace MiniFanControl
 
             Label sysStaticLbl = AddStaticLabel(statusCard, "Sys Fan:", 630, 231, 64, 19);
             sysStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+            _statusSysStaticLbl = sysStaticLbl;
             _pct2Label = new Label
             {
                 Text = "--",
@@ -875,9 +913,10 @@ namespace MiniFanControl
             };
             statusCard.Controls.Add(_pct2Label);
 
-            // 2. Modes & Fan Curve Section (top = 370, card = 390..756, height = 366; expands to 476 when Manual Fan hidden)
+            // 2. Modes & Fan Curve Section (top = 370, card = 390..756, height = 366; shifts up in Basic Mode)
             Panel modeCard = CreateSectionCard("Modes, Fan Curves & Live Telemetry Graph", 370, 366);
             _modeCardPanel = modeCard;
+            _modeHeaderLabel = _sectionHeaders.Count > 0 ? _sectionHeaders[_sectionHeaders.Count - 1] : null;
 
             // Row 1 (y=8): Tab Selector Row — flush-aligned across x=8..1064 (5 × 208px with 4px gaps)
             _tabLiveGraphBtn = new Button
@@ -966,6 +1005,23 @@ namespace MiniFanControl
             };
             modeCard.Controls.Add(_tabOsdConfigBtn);
 
+            _basicCalibrateBtn = new Button
+            {
+                Text = "🎯 Calibrate Fans (3-Pass)",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+                Location = new Point(748, 8),
+                Size = new Size(316, 28),
+                Cursor = Cursors.Hand,
+                Visible = false,
+                UseMnemonic = false
+            };
+            _basicCalibrateBtn.FlatAppearance.BorderSize = 0;
+            _basicCalibrateBtn.Click += (s, e) => RunGuiFanCalibration();
+            modeCard.Controls.Add(_basicCalibrateBtn);
+            _uiToolTip.SetToolTip(_basicCalibrateBtn,
+                "Runs the 3-pass Fan Calibration Wizard to measure your fans' exact minimum spin-up PWM floor.\r\n⚠ Fans drop to 0 RPM briefly during calibration — run when idle with no heavy load.");
+
             // Row 2 (y=42): Built-in Mode Buttons for the currently selected fan tab — flush-aligned to x=8..1064
             string[] modeTitles = { "⚖ Balanced", "⚡ Performance", "🌙 Silent", "🤖 AI Workload" };
             for (int i = 0; i < 4; i++)
@@ -987,15 +1043,15 @@ namespace MiniFanControl
                 _modeButtons[i] = btn;
             }
 
-            // Row 3 (y=76): Custom Modes Row for the currently selected fan tab — flush-aligned to x=8..1064
-            _customLabel = AddStaticLabel(modeCard, "Custom:", 8, 79, 68, 22);
+            // Row 3 (y=76): Custom Modes & 1-Click JSON Import/Export Row — flush-aligned to x=8..1064
+            _customLabel = AddStaticLabel(modeCard, "Custom:", 8, 79, 64, 22);
 
             _customModeCombo = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                Location = new Point(78, 77),
-                Size = new Size(486, 24)
+                Location = new Point(74, 77),
+                Size = new Size(346, 24)
             };
             Win11VisualStyle.EnableThemedComboBox(_customModeCombo, () => CurrentPalette);
             _customModeCombo.SelectedIndexChanged += OnCustomComboSelected;
@@ -1006,8 +1062,8 @@ namespace MiniFanControl
                 Text = "Use Curve",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Location = new Point(572, 76),
-                Size = new Size(106, 26),
+                Location = new Point(426, 76),
+                Size = new Size(96, 26),
                 Cursor = Cursors.Hand
             };
             _activateCustomBtn.FlatAppearance.BorderSize = 0;
@@ -1026,8 +1082,8 @@ namespace MiniFanControl
                 Text = "✨ Auto-Tune",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Location = new Point(686, 76),
-                Size = new Size(146, 26),
+                Location = new Point(528, 76),
+                Size = new Size(136, 26),
                 Cursor = Cursors.Hand
             };
             _autoTuneCustomBtn.FlatAppearance.BorderSize = 0;
@@ -1041,21 +1097,53 @@ namespace MiniFanControl
                 Text = "+ New",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Location = new Point(840, 76),
-                Size = new Size(96, 26),
+                Location = new Point(670, 76),
+                Size = new Size(78, 26),
                 Cursor = Cursors.Hand
             };
             _addCustomBtn.FlatAppearance.BorderSize = 0;
             _addCustomBtn.Click += (s, e) => PromptCreateCustomMode();
             modeCard.Controls.Add(_addCustomBtn);
 
+            _importCurveBtn = new Button
+            {
+                Text = "⬇ Import",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Location = new Point(754, 76),
+                Size = new Size(102, 26),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _importCurveBtn.FlatAppearance.BorderSize = 0;
+            _importCurveBtn.Click += (s, e) => ImportCurveFromJsonFile();
+            modeCard.Controls.Add(_importCurveBtn);
+            _uiToolTip.SetToolTip(_importCurveBtn,
+                "Import a shared versioned MiniFanControl curve (.json) file.\r\nAutomatically validates schema and clamps non-zero points to your local calibrated anti-stall floor.");
+
+            _exportCurveBtn = new Button
+            {
+                Text = "⬆ Export",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Location = new Point(862, 76),
+                Size = new Size(102, 26),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _exportCurveBtn.FlatAppearance.BorderSize = 0;
+            _exportCurveBtn.Click += (s, e) => ExportCurveToJsonFile();
+            modeCard.Controls.Add(_exportCurveBtn);
+            _uiToolTip.SetToolTip(_exportCurveBtn,
+                "Export the active APU + Sys fan curve to a versioned .json file (includes hardware & calibration metadata for community sharing).");
+
             _deleteCustomBtn = new Button
             {
                 Text = "Del",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-                Location = new Point(944, 76),
-                Size = new Size(120, 26),
+                Location = new Point(970, 76),
+                Size = new Size(94, 26),
                 Cursor = Cursors.Hand
             };
             _deleteCustomBtn.FlatAppearance.BorderSize = 0;
@@ -1625,66 +1713,90 @@ namespace MiniFanControl
             if (_modeCardPanel == null || _optCardPanel == null)
                 return;
 
-            int bottom = Math.Max(760, rawClientH);
+            int bottom = Math.Max(S(760), rawClientH);
 
             // Bottom status bar (y = bottom - 29 .. bottom - 3)
-            if (_statusBarLabel != null) _statusBarLabel.Location = new Point(14, bottom - 26);
-            if (_allAutoBtn != null) _allAutoBtn.Location = new Point(850, bottom - 29);
-            if (_closeBtn != null) _closeBtn.Location = new Point(966, bottom - 29);
+            if (_statusBarLabel != null) _statusBarLabel.Location = new Point(S(14), bottom - S(26));
+            if (_allAutoBtn != null) _allAutoBtn.Location = new Point(S(850), bottom - S(29));
+            if (_closeBtn != null) _closeBtn.Location = new Point(S(966), bottom - S(29));
 
             // Options section (header = 20px, card = 78px, 3px gap above status bar)
-            int optHeaderY = bottom - 130;
-            int optCardY = bottom - 110;
-            if (_optHeaderLabel != null) _optHeaderLabel.Location = new Point(14, optHeaderY);
-            _optCardPanel.Location = new Point(14, optCardY);
-            if (_errorBanner != null) _errorBanner.Location = new Point(14, optCardY);
+            int optHeaderY = bottom - S(130);
+            int optCardY = bottom - S(110);
+            if (_optHeaderLabel != null) _optHeaderLabel.Location = new Point(S(14), optHeaderY);
+            _optCardPanel.Location = new Point(S(14), optCardY);
+            if (_errorBanner != null) _errorBanner.Location = new Point(S(14), optCardY);
 
             // Middle zone ends 6px above Options header
-            int middleBottom = optHeaderY - 6;
-            const int modeCardTop = 390;
+            int middleBottom = optHeaderY - S(6);
+            int modeHeaderTop = S(_basicDashboardMode ? 260 : 370);
+            int modeCardTop = S(_basicDashboardMode ? 280 : 390);
+
+            if (_modeHeaderLabel != null)
+            {
+                _modeHeaderLabel.Location = new Point(S(14), modeHeaderTop);
+                _modeHeaderLabel.Text = _basicDashboardMode
+                    ? "Fan Modes & Curves (Basic Mode)"
+                    : "Modes, Fan Curves & Live Telemetry Graph";
+            }
+            if (_modeCardPanel.Top != modeCardTop)
+                _modeCardPanel.Top = modeCardTop;
 
             // Manual Fan Control section (header = 20px, card = 84px) anchored above Options
-            int fanHeaderY = middleBottom - 104;
-            int fanCardY = middleBottom - 84;
-            if (_manualFanHeaderLabel != null) _manualFanHeaderLabel.Location = new Point(14, fanHeaderY);
-            if (_calibBadgeLabel != null) _calibBadgeLabel.Location = new Point(544, fanHeaderY - 2);
-            if (_fanCardPanel != null) _fanCardPanel.Location = new Point(14, fanCardY);
+            bool effectiveManualVisible = _manualFanControlVisible && !_basicDashboardMode;
+            int fanHeaderY = middleBottom - S(104);
+            int fanCardY = middleBottom - S(84);
+            if (_manualFanHeaderLabel != null)
+            {
+                _manualFanHeaderLabel.Location = new Point(S(14), fanHeaderY);
+                _manualFanHeaderLabel.Visible = effectiveManualVisible;
+            }
+            if (_calibBadgeLabel != null)
+            {
+                _calibBadgeLabel.Location = new Point(S(544), fanHeaderY - S(2));
+                _calibBadgeLabel.Visible = effectiveManualVisible;
+            }
+            if (_fanCardPanel != null)
+            {
+                _fanCardPanel.Location = new Point(S(14), fanCardY);
+                _fanCardPanel.Visible = effectiveManualVisible;
+            }
 
             // Modes & Graph card expands dynamically to fill all available vertical space
-            int modeCardBottom = _manualFanControlVisible ? (fanHeaderY - 6) : middleBottom;
-            int cardHeight = Math.Max(260, modeCardBottom - modeCardTop);
-            int canvasHeight = Math.Max(180, cardHeight - 68);
-            int curveHeight = Math.Max(140, cardHeight - 132);
-            int hintY = cardHeight - 22;
+            int modeCardBottom = effectiveManualVisible ? (fanHeaderY - S(6)) : middleBottom;
+            int cardHeight = Math.Max(S(260), modeCardBottom - modeCardTop);
+            int canvasHeight = Math.Max(S(180), cardHeight - S(68));
+            int curveHeight = Math.Max(S(140), cardHeight - S(132));
+            int hintY = cardHeight - S(22);
 
             if (_modeCardPanel.Height != cardHeight)
                 _modeCardPanel.Height = cardHeight;
 
             if (_curveHintLabel != null)
-                _curveHintLabel.Location = new Point(8, hintY);
+                _curveHintLabel.Location = new Point(S(8), hintY);
 
             if (_curveCanvas != null)
             {
-                _curveCanvas.Location = new Point(8, 106);
-                _curveCanvas.Size = new Size(1056, curveHeight);
+                _curveCanvas.Location = new Point(S(8), S(106));
+                _curveCanvas.Size = new Size(S(1056), curveHeight);
             }
 
             if (_osdConfigPanel != null)
             {
-                _osdConfigPanel.Location = new Point(8, 41);
-                _osdConfigPanel.Size = new Size(1056, canvasHeight + 1);
+                _osdConfigPanel.Location = new Point(S(8), S(41));
+                _osdConfigPanel.Size = new Size(S(1056), canvasHeight + 1);
                 _osdConfigPanel.UpdateScrollPanelHeight(canvasHeight + 1);
             }
 
             if (_liveCanvas != null && _liveCanvas.Parent == _modeCardPanel)
             {
-                _liveCanvas.Location = new Point(8, 42);
-                _liveCanvas.Size = new Size(1056, canvasHeight);
+                _liveCanvas.Location = new Point(S(8), S(42));
+                _liveCanvas.Size = new Size(S(1056), canvasHeight);
             }
             if (_perfCanvas != null && _perfCanvas.Parent == _modeCardPanel)
             {
-                _perfCanvas.Location = new Point(8, 42);
-                _perfCanvas.Size = new Size(1056, canvasHeight);
+                _perfCanvas.Location = new Point(S(8), S(42));
+                _perfCanvas.Size = new Size(S(1056), canvasHeight);
             }
         }
 
@@ -1698,16 +1810,16 @@ namespace MiniFanControl
 
             ApplyDynamicVerticalLayout(clientH);
 
-            bool wide = clientW >= 1450;
+            bool wide = clientW >= S(1450);
             if (wide)
             {
-                int rx = 1096;
-                int rw = Math.Max(340, clientW - rx - 12);
-                int rh = Math.Max(520, clientH - 24);
-                _wideRightPanel.Location = new Point(rx, 10);
+                int rx = S(1096);
+                int rw = Math.Max(S(340), clientW - rx - S(12));
+                int rh = Math.Max(S(520), clientH - S(24));
+                _wideRightPanel.Location = new Point(rx, S(10));
                 _wideRightPanel.Size = new Size(rw, rh);
-                if (_widePerfBtn != null) _widePerfBtn.Location = new Point(rw - 114, 7);
-                if (_wideTrendBtn != null) _wideTrendBtn.Location = new Point(rw - 226, 7);
+                if (_widePerfBtn != null) _widePerfBtn.Location = new Point(rw - S(114), S(7));
+                if (_wideTrendBtn != null) _wideTrendBtn.Location = new Point(rw - S(226), S(7));
 
                 if (_showingLiveTelemetry || _showingPerfGraph)
                 {
@@ -1737,8 +1849,8 @@ namespace MiniFanControl
                 {
                     activeRight.Parent = _wideRightPanel;
                 }
-                activeRight.Location = new Point(8, 38);
-                activeRight.Size = new Size(rw - 16, rh - 46);
+                activeRight.Location = new Point(S(8), S(38));
+                activeRight.Size = new Size(rw - S(16), rh - S(46));
                 activeRight.Visible = true;
                 activeRight.Invalidate();
 
@@ -1766,6 +1878,52 @@ namespace MiniFanControl
                     PerformLayout();
                 }
             }
+        }
+
+        private void SetBasicDashboardMode(bool basic, bool save)
+        {
+            _basicDashboardMode = basic;
+            if (basic && (_showingLiveTelemetry || _showingPerfGraph || _showingOsdConfig))
+            {
+                _showingLiveTelemetry = false;
+                _showingPerfGraph = false;
+                _showingOsdConfig = false;
+                _highlightedMetric = 0;
+                if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
+                if (_liveCanvas != null) _liveCanvas.Visible = false;
+                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_curveCanvas != null) _curveCanvas.Visible = true;
+                SetPresetsAndCustomVisible(true);
+            }
+
+            ApplyFanLayoutMode();
+            UpdateViewModeButtonStyle();
+            UpdateWideLayout();
+
+            if (save)
+            {
+                SaveSettings();
+                RebuildDriversMenu();
+                if (_statusBarLabel != null)
+                {
+                    _statusBarLabel.Text = basic
+                        ? "◉ Switched to Basic Mode (3-tile essentials + guided Calibrate & Auto-Tune)"
+                        : "✦ Switched to Advanced Mode (full 8-sensor telemetry, Live Trend, Perf, OSD Studio & manual sliders)";
+                }
+            }
+        }
+
+        private void UpdateViewModeButtonStyle()
+        {
+            if (_viewModeToggleBtn == null) return;
+            ThemePalette pal = CurrentPalette;
+            _viewModeToggleBtn.Text = _basicDashboardMode ? "◉ Basic" : "✦ Advanced";
+            Color bg = _basicDashboardMode ? pal.Accent : pal.Surface2;
+            Color fg = _basicDashboardMode
+                ? (pal.IsAfterburner ? Color.Black : Color.White)
+                : pal.Text;
+            Color border = _basicDashboardMode ? pal.Accent : pal.Border;
+            Win11VisualStyle.StyleModernButton(_viewModeToggleBtn, bg, fg, border, pal.IsDark || _basicDashboardMode);
         }
 
         private void UpdateWideRightButtonStyles()

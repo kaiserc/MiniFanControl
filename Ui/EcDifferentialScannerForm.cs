@@ -62,6 +62,7 @@ namespace MiniFanControl
             Font = new Font("Segoe UI", 9f, FontStyle.Regular);
 
             BuildUi();
+            DpiScaler.Attach(this);
         }
 
         public EcDifferentialScannerForm(IHardwareBackend hw, DeviceProfile profile)

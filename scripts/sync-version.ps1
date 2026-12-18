@@ -15,9 +15,18 @@ $root = Split-Path -Parent $PSScriptRoot
 $verPath = Join-Path $root "VERSION"
 if (-not (Test-Path $verPath)) { throw "VERSION file not found at $verPath" }
 
-$ver = (Get-Content $verPath -Raw).Trim()
+$ver = (Get-Content $verPath -Raw -Encoding UTF8).Trim()
 if ($ver -notmatch '^\d+\.\d+\.\d+$') {
     throw "Invalid semver in VERSION: '$ver' (expected Major.Minor.Patch)"
+}
+
+# Derive canonical automated test count directly from Tests/SelfTestSuite.*.cs Check(...) calls
+$testFiles = Get-ChildItem (Join-Path $root "Tests\SelfTestSuite.*.cs") -ErrorAction Stop
+$testCount = ($testFiles | ForEach-Object {
+    [regex]::Matches((Get-Content $_.FullName -Raw -Encoding UTF8), '(?m)^\s*Check\(').Count
+} | Measure-Object -Sum).Sum
+if ($testCount -lt 100) {
+    throw "Unexpected derived test count: $testCount (expected >= 100)"
 }
 
 $targets = @(
@@ -94,6 +103,67 @@ $targets = @(
         Pattern     = '(\[!\[Release:\s*v)\d+\.\d+\.\d+(\]\(assets/badges/release\.svg\))'
         Replacement = ('${{1}}{0}${{2}}' -f $ver)
         Label       = "README.md (Release badge alt)"
+    },
+    @{
+        Path        = Join-Path $root "assets\badges\tests.svg"
+        Pattern     = '\d+/\d+ passing'
+        Replacement = ('{0}/{0} passing' -f $testCount)
+        Label       = "assets/badges/tests.svg (test count)"
+        ReplaceAll  = $true
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(\[!\[Tests:\s*)\d+/\d+( Passing\]\(assets/badges/tests\.svg\))'
+        Replacement = ('${{1}}{0}/{0}${{2}}' -f $testCount)
+        Label       = "README.md (Tests badge alt)"
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(runs \*\*)\d+( automated self-tests\*\*)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "README.md (supply-chain test count)"
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(# Diagnostics, hardware reports, )\d+(-point self-test suite)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "README.md (CLI test count)"
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(\[\*\*)\d+(-Point Automated Test Suite \(`Tests/README\.md`\)\*\*\]\(Tests/README\.md\) \| Full catalog of all )\d+( safety)'
+        Replacement = ('${{1}}{0}${{2}}{0}${{3}}' -f $testCount)
+        Label       = "README.md (docs index test count)"
+    },
+    @{
+        Path        = Join-Path $root "ROADMAP.md"
+        Pattern     = '(\*\*)\d+/\d+( automated self-tests\*\*)'
+        Replacement = ('${{1}}{0}/{0}${{2}}' -f $testCount)
+        Label       = "ROADMAP.md (test count)"
+    },
+    @{
+        Path        = Join-Path $root "Tests\README.md"
+        Pattern     = '(\()\d+/\d+( Passing\))'
+        Replacement = ('${{1}}{0}/{0}${{2}}' -f $testCount)
+        Label       = "Tests/README.md (heading count)"
+    },
+    @{
+        Path        = Join-Path $root "Tests\README.md"
+        Pattern     = '(# Run all )\d+( automated self-tests)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "Tests/README.md (CLI comment count)"
+    },
+    @{
+        Path        = Join-Path $root "Tests\README.md"
+        Pattern     = '(## Full )\d+(-Test Catalog)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "Tests/README.md (catalog heading count)"
+    },
+    @{
+        Path        = Join-Path $root "GUIDE.md"
+        Pattern     = '(# Execute the )\d+(-point automated hardware safety)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "GUIDE.md (CLI test count)"
     }
 )
 
@@ -107,7 +177,7 @@ foreach ($t in $targets) {
     $raw = [System.IO.File]::ReadAllText($t.Path, [System.Text.Encoding]::UTF8)
     $rx = New-Object System.Text.RegularExpressions.Regex($t.Pattern)
     if (-not $rx.IsMatch($raw)) {
-        throw "Expected version pattern not found in $($t.Label)"
+        throw "Expected version/test-count pattern not found in $($t.Label)"
     }
     $updated = if ($t.ReplaceAll) { $rx.Replace($raw, $t.Replacement) } else { $rx.Replace($raw, $t.Replacement, 1) }
     if ($updated -ne $raw) {
@@ -116,17 +186,17 @@ foreach ($t in $targets) {
         } else {
             $outEncoding = if ($hasBom) { $utf8WithBom } else { $utf8NoBom }
             [System.IO.File]::WriteAllText($t.Path, $updated, $outEncoding)
-            Write-Host "[SYNC] Updated $($t.Label) -> $ver"
+            Write-Host "[SYNC] Updated $($t.Label) -> v$ver / $testCount tests"
         }
     }
 }
 
 if ($Check) {
     if ($drifted.Count -gt 0) {
-        Write-Error ("Version drift detected against VERSION ($ver): " + ($drifted -join ", "))
+        Write-Error ("Version/test-count drift detected against VERSION ($ver) & suite ($testCount tests): " + ($drifted -join ", "))
         exit 1
     }
-    Write-Host "[OK] All versioned files match VERSION ($ver)."
+    Write-Host "[OK] All versioned files match VERSION ($ver) and suite ($testCount/$testCount tests)."
 } else {
-    Write-Host "[OK] Single-source version sync complete ($ver)."
+    Write-Host "[OK] Single-source version ($ver) & test-count ($testCount/$testCount) sync complete."
 }

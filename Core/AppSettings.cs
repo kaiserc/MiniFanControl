@@ -26,6 +26,7 @@ namespace MiniFanControl
         public int SlewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
         public bool SysIncludeDdrTemp = true;
         public bool EnableSafetyTrayNotifications = true;
+        public bool BasicDashboardMode = false;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
         public bool AlwaysOnTop = false;
         public bool EnableGlobalHotkeys = true;
@@ -48,6 +49,7 @@ namespace MiniFanControl
         public bool LoadedFromBackup = false;
 
         public readonly OsdOverlayConfig Osd = new OsdOverlayConfig();
+        public readonly MqttConfig Mqtt = new MqttConfig();
 
         /// <summary>
         /// Explicitly applies parsed settings that affect process-wide singletons
@@ -287,6 +289,7 @@ namespace MiniFanControl
                 if (f.IsInitOnly || f.IsLiteral) continue;
                 f.SetValue(Osd, f.GetValue(src.Osd));
             }
+            Mqtt.CopyFrom(src.Mqtt);
         }
 
         public void LoadFromPath(string path, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles, bool applyGlobalSideEffects)
@@ -476,6 +479,7 @@ namespace MiniFanControl
                 if (string.IsNullOrEmpty(k)) continue;
 
                 if (Osd.TryParseSetting(k, v)) { validEntries++; continue; }
+                if (Mqtt.TryParseSetting(k, v)) { validEntries++; continue; }
 
                 byte regByte;
                 int intVal;
@@ -508,6 +512,7 @@ namespace MiniFanControl
                 else if (k == "SlewRateDownPctPerSec" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SlewRateDownPctPerSec = Math.Max(2, Math.Min(50, intVal)); validEntries++; }
                 else if (k == "SysIncludeDdrTemp") { SysIncludeDdrTemp = ParseBool(v); validEntries++; }
                 else if (k == "EnableSafetyTrayNotifications") { EnableSafetyTrayNotifications = ParseBool(v); validEntries++; }
+                else if (k == "BasicDashboardMode") { BasicDashboardMode = ParseBool(v); validEntries++; }
                 else if (k == "WorkloadRule")
                 {
                     WorkloadRule rule = WorkloadRule.Parse(v);
@@ -630,6 +635,7 @@ namespace MiniFanControl
                 lines.Add("ShowOverlay=" + (ShowOverlay ? "1" : "0"));
                 lines.Add("LockOverlay=" + (LockOverlay ? "1" : "0"));
                 Osd.AppendSettings(lines);
+                Mqtt.AppendSettings(lines);
                 lines.Add("RestoreAutoOnExit=" + (RestoreAutoOnExit ? "1" : "0"));
                 lines.Add("CloseToTray=" + (CloseToTray ? "1" : "0"));
                 lines.Add("UseFahrenheit=" + (UseFahrenheit ? "1" : "0"));
@@ -644,6 +650,7 @@ namespace MiniFanControl
                 lines.Add("SlewRateDownPctPerSec=" + SlewRateDownPctPerSec.ToString(CultureInfo.InvariantCulture));
                 lines.Add("SysIncludeDdrTemp=" + (SysIncludeDdrTemp ? "1" : "0"));
                 lines.Add("EnableSafetyTrayNotifications=" + (EnableSafetyTrayNotifications ? "1" : "0"));
+                lines.Add("BasicDashboardMode=" + (BasicDashboardMode ? "1" : "0"));
                 for (int ri = 0; ri < WorkloadRules.Count; ri++)
                 {
                     if (WorkloadRules[ri] != null && !string.IsNullOrWhiteSpace(WorkloadRules[ri].ProcessPattern))

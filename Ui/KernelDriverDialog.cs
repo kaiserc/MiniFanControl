@@ -352,6 +352,7 @@ namespace MiniFanControl
                 Win11VisualStyle.EnableThemedCheckBox(_dontAskAgainCb, () => _palette);
                 Controls.Add(_dontAskAgainCb);
             }
+            DpiScaler.Attach(this);
         }
 
         private void OpenPawnIoWebsite()

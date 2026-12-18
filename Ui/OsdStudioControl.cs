@@ -29,7 +29,7 @@ namespace MiniFanControl
         private Button _btnScale100, _btnScale125, _btnScale150, _btnScale185;
         private Button _btnBothGraphs, _btnCombinedGraph, _btnSparklines, _btnTextOnly, _btnGraphsOnly;
         private Button _btnHeightCompact, _btnHeightMedium, _btnHeightLarge, _btnHeightXl;
-        private Button _btnLayoutH, _btnLayoutV;
+        private Button _btnLayoutH, _btnLayoutV, _btnLayoutStrip;
         private ModernSlider _opacitySlider;
         private Label _opacityPctLabel;
         private Label _titleLabel, _graphModeLabel, _graphHeightLabel, _scaleLabel, _layoutLabel;
@@ -39,7 +39,7 @@ namespace MiniFanControl
         private Button _selectAllBtn, _deselectAllBtn, _resetDefaultsBtn;
         private Button _quickPosTl, _quickPosTc, _quickPosTr, _quickPosBl, _quickPosBc, _quickPosBr;
         private Button _toggleOverlayBtn, _toggleLockBtn;
-        private Button _presetMinimalBtn, _presetCompactBtn, _presetDfBtn, _presetFullBtn;
+        private Button _presetMinimalBtn, _presetCompactBtn, _presetDfBtn, _presetFullBtn, _presetOledBtn;
         private Button[] _catButtons;
 
         private CheckBox _matchThemeCb, _showCpuCb, _showCpuCoresCb, _showCpuThreadsCb, _showGpuCb, _showNvmeCb, _showPowerCb, _showRamCb;
@@ -48,6 +48,7 @@ namespace MiniFanControl
         private CheckBox _showModeCb, _showPowerModeCb, _showPeaksCb, _showRadeonCb, _showDriverVerCb, _showClocksCb;
         private CheckBox _showGameNameCb, _sparklineBgCb, _showLiveTrendCb, _showFpsGraphCb;
         private CheckBox _plotFpsOnTrendCb, _dfGraphStyleCb, _dfCornerInsetCb, _dfGraphFirstCb;
+        private CheckBox _oledSafeModeCb, _oledPixelShiftCb, _showRunHistoryCb;
         private CheckBox _showRamTempCb, _showRamDualSticksCb, _showRamSpreadCb, _showRamLoadCb;
         private CheckBox _showRamPowerCb, _showRamClockCb, _showNvmePowerCb, _showNvmeIoCb, _showNvmeDualCb;
         private CheckBox _showCpuLoadCb, _showGpuHotspotCb, _showPowerLimitCb, _showFclkSyncCb;
@@ -107,11 +108,14 @@ namespace MiniFanControl
             if (h != null) h(this, EventArgs.Empty);
         }
 
+        public int ActiveCategory { get { return _activeCategory; } }
+
         public void UpdateScrollPanelHeight(int studioHeight)
         {
             if (_metricsScrollPanel != null)
             {
-                _metricsScrollPanel.Size = new Size(1048, Math.Max(140, studioHeight - 198));
+                float sc = DpiScaler.GetControlScale(this);
+                _metricsScrollPanel.Size = new Size(DpiScaler.Scale(1048, sc), Math.Max(DpiScaler.Scale(140, sc), studioHeight - DpiScaler.Scale(198, sc)));
             }
         }
 
@@ -135,7 +139,7 @@ namespace MiniFanControl
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
                 Location = new Point(178, 5),
-                Size = new Size(104, 26),
+                Size = new Size(94, 26),
                 Cursor = Cursors.Hand
             };
             _presetMinimalBtn.Click += (s, e) => ApplyPreset("Minimal FPS", () => _osd.ApplyPresetMinimalFps());
@@ -147,8 +151,8 @@ namespace MiniFanControl
                 Text = "Compact",
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
-                Location = new Point(288, 5),
-                Size = new Size(92, 26),
+                Location = new Point(276, 5),
+                Size = new Size(82, 26),
                 Cursor = Cursors.Hand
             };
             _presetCompactBtn.Click += (s, e) => ApplyPreset("Compact Gaming", () => _osd.ApplyPresetCompactGaming(HasDualFans()));
@@ -160,8 +164,8 @@ namespace MiniFanControl
                 Text = "Digital Foundry",
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
-                Location = new Point(386, 5),
-                Size = new Size(122, 26),
+                Location = new Point(362, 5),
+                Size = new Size(114, 26),
                 Cursor = Cursors.Hand
             };
             _presetDfBtn.Click += (s, e) => ApplyPreset("Digital Foundry", () => _osd.ApplyPresetDigitalFoundry());
@@ -173,13 +177,26 @@ namespace MiniFanControl
                 Text = "Full Audit",
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
-                Location = new Point(514, 5),
-                Size = new Size(94, 26),
+                Location = new Point(480, 5),
+                Size = new Size(82, 26),
                 Cursor = Cursors.Hand
             };
             _presetFullBtn.Click += (s, e) => ApplyPreset("Full Audit", () => _osd.ApplyPresetFullAudit(HasDualFans()));
             SetTip(_presetFullBtn, "Preset: Full hardware benchmark audit (all sensors, VRM currents, dual-stick DDR5, and both live graphs)");
             Controls.Add(_presetFullBtn);
+
+            _presetOledBtn = new Button
+            {
+                Text = "OLED Safe",
+                FlatStyle = FlatStyle.Flat,
+                Font = presetFont,
+                Location = new Point(566, 5),
+                Size = new Size(92, 26),
+                Cursor = Cursors.Hand
+            };
+            _presetOledBtn.Click += (s, e) => ApplyPreset("OLED Safe", () => _osd.ApplyPresetOledSafe(HasDualFans()));
+            SetTip(_presetOledBtn, "Preset: Burn-in friendly OLED overlay (muted low-luminance text, no bright borders, 65% opacity, and ±2 px pixel shift every 60s)");
+            Controls.Add(_presetOledBtn);
 
             _toggleOverlayBtn = new Button
             {
@@ -290,10 +307,15 @@ namespace MiniFanControl
                 () => { _osd.ScaleTier = 3; RaiseConfigChanged(); }, null);
 
             Font boldLayoutFont = new Font("Segoe UI", 8.25f, FontStyle.Bold);
-            _btnLayoutH = CreateFlatButton("▬ Horizontal Bar", new Point(492, 106), new Size(275, 26), boldLayoutFont,
-                () => { _osd.VerticalLayout = false; RaiseConfigChanged(); }, null);
-            _btnLayoutV = CreateFlatButton("▮ Vertical Stack", new Point(773, 106), new Size(275, 26), boldLayoutFont,
-                () => { _osd.VerticalLayout = true; RaiseConfigChanged(); }, null);
+            _btnLayoutH = CreateFlatButton("▬ Horizontal", new Point(492, 106), new Size(182, 26), boldLayoutFont,
+                () => { _osd.VerticalLayout = false; _osd.EdgeStripLayout = false; RaiseConfigChanged(); },
+                "Compact floating horizontal bar sized to visible telemetry metrics.");
+            _btnLayoutV = CreateFlatButton("▮ Vertical Stack", new Point(679, 106), new Size(182, 26), boldLayoutFont,
+                () => { _osd.VerticalLayout = true; _osd.EdgeStripLayout = false; RaiseConfigChanged(); },
+                "Stacked vertical HUD column ideal for top-left or top-right corners.");
+            _btnLayoutStrip = CreateFlatButton("⬌ Edge Strip", new Point(866, 106), new Size(182, 26), boldLayoutFont,
+                () => { _osd.VerticalLayout = false; _osd.EdgeStripLayout = true; RaiseConfigChanged(); },
+                "Full-width top or bottom monitor strip (great for ultrawide monitors and clean single-line telemetry).");
 
             // Row 4 (y=136): Opacity Slider & Quick Snap Corner Buttons
             _opacityLabel = new Label
@@ -608,7 +630,22 @@ namespace MiniFanControl
                 _osd.ShowLatency = v;
                 RaiseConfigChanged();
             }, "Show native hook-free Windows ETW Present-to-Display scan-out latency (ms) and Flip Mode (MPO / Indep. Flip / Composed) on the OSD."), 4);
-            curY += rowStep * 3 + 4;
+            _oledSafeModeCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[0], curY + rowStep * 3, colW, cbH, "OLED Low-Lum Mode", _osd.OledSafeMode, v =>
+            {
+                _osd.OledSafeMode = v;
+                RaiseConfigChanged();
+            }, "Use muted low-luminance colors and remove bright accent stripes/borders to reduce static pixel wear on OLED monitors."), 4);
+            _oledPixelShiftCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[1], curY + rowStep * 3, colW, cbH, "OLED Pixel Shift (60s)", _osd.OledPixelShift, v =>
+            {
+                _osd.OledPixelShift = v;
+                RaiseConfigChanged();
+            }, "Gently orbit the overlay by 1 pixel every 60 seconds within a ±2 px radius to prevent OLED burn-in."), 4);
+            _showRunHistoryCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY + rowStep * 3, colW, cbH, "Run History (Last 3)", _osd.ShowRunHistory, v =>
+            {
+                _osd.ShowRunHistory = v;
+                RaiseConfigChanged();
+            }, "Show a compact 3-row mini-table at the bottom of the OSD comparing recent game runs (Avg / 1% / 0.1% FPS, Peak CPU °C, Peak W)."), 4);
+            curY += rowStep * 4 + 4;
 
             _tipLabel = new Label
             {
@@ -705,6 +742,7 @@ namespace MiniFanControl
         {
             _activeCategory = catId;
             if (_metricsScrollPanel == null) return;
+            float sc = DpiScaler.GetControlScale(this);
             _metricsScrollPanel.SuspendLayout();
             try
             {
@@ -714,7 +752,7 @@ namespace MiniFanControl
                     for (int i = 0; i < _catControls.Count; i++)
                     {
                         var entry = _catControls[i];
-                        entry.Item1.Top = entry.Item3;
+                        entry.Item1.Top = DpiScaler.Scale(entry.Item3, sc);
                         entry.Item1.Visible = true;
                     }
                 }
@@ -734,7 +772,7 @@ namespace MiniFanControl
                         var entry = _catControls[i];
                         if (entry.Item2 == catId)
                         {
-                            entry.Item1.Top = entry.Item3 - minY;
+                            entry.Item1.Top = DpiScaler.Scale(entry.Item3 - minY, sc);
                             entry.Item1.Visible = true;
                             int bot = entry.Item1.Top + entry.Item1.Height;
                             if (bot > maxBottom) maxBottom = bot;
@@ -747,7 +785,7 @@ namespace MiniFanControl
 
                     if (_tipLabel != null)
                     {
-                        _tipLabel.Top = maxBottom + 8;
+                        _tipLabel.Top = maxBottom + DpiScaler.Scale(8, sc);
                         _tipLabel.Visible = true;
                     }
                 }
@@ -838,6 +876,9 @@ namespace MiniFanControl
                 if (_showFrametimeMsCb != null) _showFrametimeMsCb.Checked = _osd.ShowFrametimeMs;
                 if (_showFpsAvgCb != null) _showFpsAvgCb.Checked = _osd.ShowFpsAvg;
                 if (_showLatencyCb != null) _showLatencyCb.Checked = _osd.ShowLatency;
+                if (_oledSafeModeCb != null) _oledSafeModeCb.Checked = _osd.OledSafeMode;
+                if (_oledPixelShiftCb != null) _oledPixelShiftCb.Checked = _osd.OledPixelShift;
+                if (_showRunHistoryCb != null) _showRunHistoryCb.Checked = _osd.ShowRunHistory;
                 if (_matchThemeCb != null) _matchThemeCb.Checked = _osd.MatchTheme;
 
                 if (_toggleOverlayBtn != null)
@@ -896,15 +937,21 @@ namespace MiniFanControl
 
             if (_btnLayoutH != null)
             {
-                bool activeH = !_osd.VerticalLayout;
+                bool activeH = !_osd.VerticalLayout && !_osd.EdgeStripLayout;
                 Win11VisualStyle.StylePillButton(_btnLayoutH, pal, activeH);
                 _btnLayoutH.Font = activeH ? PillFontBold : PillFontRegular;
             }
             if (_btnLayoutV != null)
             {
-                bool activeV = _osd.VerticalLayout;
+                bool activeV = _osd.VerticalLayout && !_osd.EdgeStripLayout;
                 Win11VisualStyle.StylePillButton(_btnLayoutV, pal, activeV);
                 _btnLayoutV.Font = activeV ? PillFontBold : PillFontRegular;
+            }
+            if (_btnLayoutStrip != null)
+            {
+                bool activeStrip = _osd.EdgeStripLayout;
+                Win11VisualStyle.StylePillButton(_btnLayoutStrip, pal, activeStrip);
+                _btnLayoutStrip.Font = activeStrip ? PillFontBold : PillFontRegular;
             }
 
             if (_btnHeightCompact != null)
@@ -937,7 +984,7 @@ namespace MiniFanControl
                 if (b != null) Win11VisualStyle.StyleModernButton(b, surface2, text, border, pal.IsDark);
             }
 
-            foreach (Button pBtn in new[] { _presetMinimalBtn, _presetCompactBtn, _presetDfBtn, _presetFullBtn })
+            foreach (Button pBtn in new[] { _presetMinimalBtn, _presetCompactBtn, _presetDfBtn, _presetFullBtn, _presetOledBtn })
             {
                 if (pBtn != null)
                 {
@@ -1001,7 +1048,8 @@ namespace MiniFanControl
                 _showRamTempCb, _showRamDualSticksCb, _showRamSpreadCb, _showRamLoadCb,
                 _showRamPowerCb, _showRamClockCb, _showNvmePowerCb,
                 _showNvmeIoCb, _showNvmeDualCb, _showCpuLoadCb, _showGpuHotspotCb,
-                _showPowerLimitCb, _showFclkSyncCb, _showFrametimeMsCb, _showFpsAvgCb, _showLatencyCb
+                _showPowerLimitCb, _showFclkSyncCb, _showFrametimeMsCb, _showFpsAvgCb, _showLatencyCb,
+                _oledSafeModeCb, _oledPixelShiftCb, _showRunHistoryCb
             };
             foreach (CheckBox cb in cbs)
             {

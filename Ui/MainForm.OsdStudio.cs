@@ -16,6 +16,8 @@ namespace MiniFanControl
                 SampleIntervalMs = _refreshIntervalMs
             };
             _osd.ApplyToOverlay(_overlayForm, _themePref, _hasDualFans, _useFahrenheit);
+            if (!_osd.OledPixelShift)
+                _overlayForm.AdvancePixelShiftIfDue(DateTime.UtcNow, 60);
             _overlayForm.UpdateDimensions();
             _overlayForm.PositionOrLayoutChanged += (s, e) =>
             {
@@ -151,6 +153,8 @@ namespace MiniFanControl
             if (_overlayForm == null) return;
             _overlayForm.Stats = _sessionStats;
             _osd.ApplyToOverlay(_overlayForm, _themePref, _hasDualFans, _useFahrenheit);
+            if (!_osd.OledPixelShift)
+                _overlayForm.AdvancePixelShiftIfDue(DateTime.UtcNow, 60);
             _overlayForm.UpdateDimensions();
             _overlayForm.Invalidate();
             SaveSettings();
@@ -223,7 +227,15 @@ namespace MiniFanControl
                     break;
             }
 
+            if (_osd.EdgeStripLayout)
+            {
+                _osd.OverlayX = wa.Left + 12;
+                bool bottomSnap = (corner == 2 || corner == 3 || corner == 5);
+                _osd.OverlayY = bottomSnap ? Math.Max(wa.Top + 8, wa.Bottom - h - 8) : (wa.Top + 8);
+            }
+
             _overlayForm.Location = new Point(_osd.OverlayX, _osd.OverlayY);
+            _overlayForm.ResetPixelShiftOrigin();
             SaveSettings();
             _overlayForm.Invalidate();
         }
@@ -259,15 +271,18 @@ namespace MiniFanControl
             if (_activateCustomBtn != null) _activateCustomBtn.Visible = visible;
             if (_autoTuneCustomBtn != null) _autoTuneCustomBtn.Visible = visible;
             if (_addCustomBtn != null) _addCustomBtn.Visible = visible;
+            if (_importCurveBtn != null) _importCurveBtn.Visible = visible;
+            if (_exportCurveBtn != null) _exportCurveBtn.Visible = visible;
             if (_deleteCustomBtn != null) _deleteCustomBtn.Visible = visible;
         }
 
         private void SetManualFanControlVisible(bool visible)
         {
             _manualFanControlVisible = visible;
-            if (_manualFanHeaderLabel != null) _manualFanHeaderLabel.Visible = visible;
-            if (_calibBadgeLabel != null) _calibBadgeLabel.Visible = visible;
-            if (_fanCardPanel != null) _fanCardPanel.Visible = visible;
+            bool effective = visible && !_basicDashboardMode;
+            if (_manualFanHeaderLabel != null) _manualFanHeaderLabel.Visible = effective;
+            if (_calibBadgeLabel != null) _calibBadgeLabel.Visible = effective;
+            if (_fanCardPanel != null) _fanCardPanel.Visible = effective;
 
             int clientH = _testClientHeightOverride > 0 ? _testClientHeightOverride : ClientSize.Height;
             ApplyDynamicVerticalLayout(clientH);

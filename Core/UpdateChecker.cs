@@ -37,6 +37,60 @@ namespace MiniFanControl
             return TryParseSemVer(raw, out major, out minor, out patch, out ignoredPre);
         }
 
+        private static bool IsValidSemVerCoreNumber(string token, out int value)
+        {
+            value = 0;
+            if (string.IsNullOrEmpty(token)) return false;
+            // SemVer 2.0.0 §2: numeric core identifiers must not include leading zeroes (e.g. "01")
+            if (token.Length > 1 && token[0] == '0') return false;
+            for (int i = 0; i < token.Length; i++)
+            {
+                if (token[i] < '0' || token[i] > '9') return false;
+            }
+            return int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool IsValidPrerelease(string pre)
+        {
+            if (string.IsNullOrEmpty(pre)) return false;
+            string[] ids = pre.Split('.');
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string id = ids[i];
+                if (string.IsNullOrEmpty(id)) return false;
+                bool allDigits = true;
+                for (int j = 0; j < id.Length; j++)
+                {
+                    char c = id[j];
+                    bool isDigit = (c >= '0' && c <= '9');
+                    bool isAlpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+                    if (!isDigit && !isAlpha && c != '-') return false;
+                    if (!isDigit) allDigits = false;
+                }
+                // SemVer 2.0.0 §9: numeric prerelease identifiers must not include leading zeroes
+                if (allDigits && id.Length > 1 && id[0] == '0') return false;
+            }
+            return true;
+        }
+
+        private static bool IsValidBuildMetadata(string meta)
+        {
+            if (string.IsNullOrEmpty(meta)) return false;
+            string[] ids = meta.Split('.');
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string id = ids[i];
+                if (string.IsNullOrEmpty(id)) return false;
+                for (int j = 0; j < id.Length; j++)
+                {
+                    char c = id[j];
+                    bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-';
+                    if (!ok) return false;
+                }
+            }
+            return true;
+        }
+
         public static bool TryParseSemVer(string raw, out int major, out int minor, out int patch, out string prerelease)
         {
             major = 0;
@@ -50,24 +104,29 @@ namespace MiniFanControl
                 s = s.Substring(1).Trim();
 
             int plusIdx = s.IndexOf('+');
-            if (plusIdx >= 0) s = s.Substring(0, plusIdx);
+            if (plusIdx >= 0)
+            {
+                string buildMeta = s.Substring(plusIdx + 1);
+                if (!IsValidBuildMetadata(buildMeta)) return false;
+                s = s.Substring(0, plusIdx);
+            }
 
             int dashIdx = s.IndexOf('-');
             if (dashIdx >= 0)
             {
-                prerelease = s.Substring(dashIdx + 1).Trim();
+                string pre = s.Substring(dashIdx + 1);
+                if (!IsValidPrerelease(pre)) return false;
+                prerelease = pre;
                 s = s.Substring(0, dashIdx);
             }
 
+            // Strict SemVer 2.0.0 core: exactly MAJOR.MINOR.PATCH
             string[] parts = s.Split('.');
-            if (parts.Length < 2 || parts.Length > 4) return false;
+            if (parts.Length != 3) return false;
 
-            if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out major)) return false;
-            if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minor)) return false;
-            if (parts.Length >= 3)
-            {
-                if (!int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out patch)) return false;
-            }
+            if (!IsValidSemVerCoreNumber(parts[0], out major)) return false;
+            if (!IsValidSemVerCoreNumber(parts[1], out minor)) return false;
+            if (!IsValidSemVerCoreNumber(parts[2], out patch)) return false;
             return true;
         }
 

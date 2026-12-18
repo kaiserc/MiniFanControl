@@ -30,6 +30,7 @@ namespace MiniFanControl
         public int P1LowFps;         // 1% Low Framerate (from 1024-frame high-speed buffer)
         public int P01LowFps;        // 0.1% Low Framerate (from 1024-frame high-speed buffer)
         public string ProcessName;   // Name of active 3D process presenting frames
+        public int ProcessId;        // OS process ID of active 3D process presenting frames
         public int FrameCount;       // Number of valid sampled frames in circular buffer
     }
 
@@ -493,6 +494,7 @@ namespace MiniFanControl
                             best.P1LowFps = curP1;
                             best.P01LowFps = curP01;
                             best.ProcessName = procName;
+                            best.ProcessId = pid;
                             best.FrameCount = validCount;
                             bestIsForeground = isForeground;
                         }

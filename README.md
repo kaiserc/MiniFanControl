@@ -5,7 +5,7 @@
 [![Release: v1.6.1](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 162/162 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 171/171 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -36,7 +36,7 @@
 
 </details>
 
-**MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified on **GMKtec NucBox K12 (Ryzen 7 H 255)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus hands-on read-only telemetry on the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and shared-platform profiles for **GMKtec NucBox K8 Plus / K11** and **EVO-X1**).
+**MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified writable on **GMKtec NucBox K12 (Ryzen 7 H 255)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus safe read-only telemetry profiles for the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and **GMKtec NucBox K8 Plus / K11 / EVO-X1** pending physical verification).
 
 Desktop fan utilities typically cannot control Ryzen Mini PCs because they use laptop-style **ITE IT5570E Embedded Controllers** or **ITE IT8613E** LPC Super I/O bridges with dual stacked blowers. MiniFanControl talks natively to both through **HVCI-safe EV-signed [PawnIO](https://pawnio.eu)** while enforcing fail-closed hardware protection.
 
@@ -47,10 +47,10 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 1. **Download** the latest installer or portable ZIP from [**GitHub Releases**](https://github.com/kaiserc/MiniFanControl/releases).
 2. **Install [PawnIO](https://pawnio.eu)** (free, EV-signed, **Windows 11 Memory Integrity / HVCI compatible**). MiniFanControl already bundles the SHA256-pinned signed PawnIO modules (`LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`) and includes a guided setup dialog on first launch.
 3. **Run `MiniFanControl.exe`** (Run as Administrator for full fan control; launches in **Safe Read-Only Telemetry Mode** automatically if no driver is present).
-4. **Calibrate & Auto-Tune (2-Step Setup):**
-   - Run **3-Pass Fan Calibration** to discover your blower's exact physical minimum spin-up PWM floor (e.g., `22%` / ~750 RPM instead of a generic `30%` / ~1400 RPM) so fans never stall.
-   - Click **`✨ Auto-Tune`** to synthesize a calibrated 5-point curve that automatically adapts to your `Silent` / `Balanced` / `Perf` BIOS TDP mode.
-5. **Optional Low-RAM Background Service Mode (`~1.8–5 MB` RAM / `~0.1%` CPU):** Enable **Tools & Drivers ▾ → Background Service Mode (Low RAM)** (or select it in the installer) to keep curves running silently without keeping the GUI open.
+4. **Calibrate & Auto-Tune (2-Step Modeless Setup):**
+   - Run **3-Pass Fan Calibration** (at idle — fans briefly drop to 0 RPM during the spin-up sweep, while live trend/perf/curve graphs stay interactive) to discover your blower's exact physical minimum spin-up PWM floor (e.g., `22%` / ~750 RPM instead of a generic `30%` / ~1400 RPM) so fans never stall.
+   - Click **`✨ Auto-Tune`** to synthesize a calibrated 5-point curve that automatically adapts to your `Silent` / `Balanced` / `Perf` BIOS TDP mode, or import/export versioned JSON curves (`profiles/curves/`).
+5. **Optional Low-RAM Background Service Mode (`~1.8–5 MB` RAM / `~0.1%` CPU):** Enable **Tools & Drivers ▾ → Background Service Mode (Low RAM)** (or select it in the installer) to keep curves and optional MQTT/Home Assistant telemetry running silently without keeping the GUI open.
 
 ---
 
@@ -62,9 +62,9 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | **TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O (`0x0A30`) + EC | ✅ Dual | **Hands-On Verified Native (Dual PWM)** |
 | **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.09 |
 | **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested — Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
-| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
-| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Shared-Platform Profile** *(Awaiting Physical Unit Verification)* |
-| **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Opt-In / EC Diff Scanner** (Read-Only Default) |
+| **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Safe Read-Only** *(Awaiting Physical Unit Verification)* |
+| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Safe Read-Only** *(Awaiting Physical Unit Verification)* |
+| **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Safe Read-Only** *(Awaiting Exact-Platform Verification)* |
 | **Unrecognized / Desktop PC** | Any unverified CPU / Motherboard | Unverified | — | **Safe Read-Only Telemetry Mode** |
 
 > Have another Ryzen Mini PC? Run `minifan-helper.exe submit-report` (or **Tools & Drivers ▾ → Submit Hardware Profile**) to generate a PII-redacted probe report and open a [Hardware Profile Request](https://github.com/kaiserc/MiniFanControl/issues/new/choose).
@@ -73,11 +73,11 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 
 ## Key Features
 
-- **Independent Dual-Fan Curves, Acoustic Slew-Rate & Stall Protection:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs**, with APU fallback), 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), 3-pass stall-floor calibration with ≥88°C thermal abort, runtime fan-stall detection, and 4 protected reference curves (`🔒`).
-- **Low-RAM Windows Service, Headless AI Switching & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8–5 MB RAM (`~0.1%` CPU) with automatic GUI ↔ Service handoff and live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), minimized safety tray alerts, plus S0ix time-jump detection and `0xFF` Super I/O read-back self-healing after sleep/wake.
-- **Deep Native Silicon & Storage Telemetry:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, and live Adrenalin 26.x feature pills (`FreeSync`, `FSR`, `AFMF`, `Anti-Lag`, `RSR`, `RIS`).
-- **Hook-Free In-Game OSD & Digital Foundry Graphs:** Zero-injection RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency** tracking, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid color coding & badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, 4 scale tiers (`100%`–`185% 4K`), horizontal/vertical layouts, and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection for anti-cheat safety and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen.)*
-- **6 Built-In Themes:** System Auto, Dark, Light, AMD Radeon Crimson, MSI Afterburner, and **Xmas Edition** (Snow-White / Jet-Black / Crimson with snowflake watermarks).
+- **Independent Dual-Fan Curves, Basic/Advanced Mode & Curve JSON Sharing:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs** with 30 s freshness TTL and ≥85°C APU chassis assist), 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), decoupled modeless 3-pass stall-floor calibration with ≥88°C abort & idle readiness advisory, sustained runtime fan-stall protection, **1-click Basic / Advanced Dashboard Mode**, and **versioned JSON curve import/export** (`profiles/curves/`) with automatic local anti-stall floor clamping.
+- **Low-RAM Windows Service, MQTT / Home Assistant & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8–5 MB RAM (`~0.1%` CPU) with native COM Task Scheduler 2.0 autostart, automatic GUI ↔ Service handoff, live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), opt-in **zero-dependency MQTT 3.1.1 telemetry & Home Assistant Auto-Discovery** (optional TLS + DPAPI-encrypted password, strictly read-only outbound), minimized safety tray alerts, and S0ix wake protection.
+- **Deep Native Silicon Telemetry, Live FSR4/FG Badges & Session Reports:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, live hook-free **AMD `HKIDs` FSR4 / FSR4 FG / FSR4 MFG / FSR4 RR / NRC** & passive **CapFrameX Vulkan/D3D Frame-Gen** (`DLSS FG` / `XeSS FG` / `FSR FG`) badges, plus **Gaming & Thermal Session Summary Reports** (`.txt` / `.json`), automatic per-game **Run History**, and **continuous CSV / JSONL disk logging**.
+- **Hook-Free In-Game OSD, OLED Burn-In Protection & Digital Foundry Graphs:** Non-activating (`WS_EX_NOACTIVATE`) floating overlay with passive RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency**, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, **`OLED Safe`** low-luminance preset + **60s orbital Pixel Shift**, full-width **`⬌ Edge Strip`** top/bottom layout, in-overlay **Run History (Last 3)** mini-table, 4 scale tiers (`100%`–`185% 4K`), and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen; compatibility with individual anti-cheat systems may vary.)*
+- **Native `PerMonitorV2` High-DPI Scaling & 6 Built-In Themes:** Crisp native vector scaling across 100%–200%+ / 4K and mixed-DPI monitors (`WM_DPICHANGED`), paired with System Auto, Dark, Light, AMD Radeon Crimson, MSI Afterburner, and **Xmas Edition** themes plus 6 community localization packs (`lang/*.json`).
 
 ### Why MiniFanControl? (vs. FanControl & NBFC)
 
@@ -88,7 +88,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | **3-Pass Physical Stall-Floor Calibration & Runtime Stall Detection** | ✅ Built-in (~22% quiet idle) | ⚠️ Manual spin-up test | ❌ No |
 | **True BIOS Curve / Mode Restoration + Out-of-Process Watchdog** | ✅ Monotonic watchdog + read-back | ❌ In-process only | ❌ No |
 | **HWiNFO64 / CapFrameX `Global\Access_*` Bus Mutex Coexistence** | ✅ Full 4-bus locking | ⚠️ Depends on plugin | ❌ No |
-| **DDR5 SPD5118 `ΔT`, Zen5/5c Core Grids & Hook-Free DF OSD** | ✅ Native built-in | ❌ External tools required | ❌ No |
+| **DDR5 SPD5118 `ΔT`, Zen5/5c Core Grids, Hook-Free DF OSD & MQTT/HA** | ✅ Native built-in | ❌ External tools required | ❌ No |
 
 <p align="center">
   <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay" width="85%" />
@@ -101,10 +101,10 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 MiniFanControl is built **fail-closed** from the ground up:
 
 - **PawnIO-First (HVCI-Safe) & SHA256 Pinning:** Priority 0 uses EV-signed **PawnIO** with Authenticode-verified `PawnIOLib.dll` and **SHA256-pinned bytecode modules** (`LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`). Optional manual `inpoutx64.dll` drop-in is SHA256-pinned under a `FileShare.Read` anti-TOCTOU lock; legacy `WinRing0` (CVE-2020-14979) is **hard-gated off by default** (`AllowLegacyWinRing0=1` explicit opt-in required).
-- **Strict Port & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT) and restricts physical writes exclusively to verified EC MMIO registers.
-- **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification on crash/hang. A ≥90°C emergency tripwire forces 100% cooling even if the read-only latch is active.
+- **Strict Port, Profile Trust & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT), enforces frozen `ProfileTrustLevel` capabilities (external `profiles/*.json` can never self-assert write access), and restricts EC MMIO physical writes exclusively to an application-owned allowlist (`0xFE0B0400`, ≤256 B) on physically verified models.
+- **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats from the healthy hardware worker with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification + IPC latch coordination on crash/hang. At ≥90°C, an emergency tripwire forces 100% cooling on verified writable hardware even if a manual curve or runtime failsafe latch is active (unknown and read-only profiles never receive unauthorized hardware writes).
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
-- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **162 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
+- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **171 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
   gh attestation verify MiniFanControl-Setup-v1.6.1.exe --repo kaiserc/MiniFanControl
   ```
@@ -123,14 +123,18 @@ MiniFanControl is built **fail-closed** from the ground up:
 .\minifan-helper.exe fan1 60                # Set APU fan to 60% PWM (0=BIOS Auto)
 .\minifan-helper.exe auto                   # Restore BIOS Automatic control
 
-# Background Windows Service & headless daemon
+# Background Windows Service, headless daemon & MQTT / Home Assistant telemetry
 .\minifan-helper.exe service-install        # Install & start MiniFanControlService
 .\minifan-helper.exe service-status         # Inspect service state
 .\minifan-helper.exe daemon                 # Run foreground headless fan loop
+.\minifan-helper.exe mqtt-status            # Inspect MQTT & Home Assistant config
+.\minifan-helper.exe mqtt-test              # Test broker connection & HA discovery
 
-# Diagnostics, hardware reports, 157-point self-test suite & resource soak gate
+# Diagnostics, hardware reports, 171-point self-test suite & resource soak gate
 .\minifan-helper.exe dump --json
 .\minifan-helper.exe submit-report
+.\minifan-helper.exe validate-curves
+.\minifan-helper.exe validate-lang
 .\minifan-helper.exe latency
 .\minifan-helper.exe test
 .\minifan-helper.exe soak --seconds 10
@@ -147,9 +151,9 @@ MiniFanControl is built **fail-closed** from the ground up:
 
 | Document | Contents |
 | :--- | :--- |
-| [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, OSD Studio, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
-| [**157-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 157 safety, driver, mutex, calibration, parser, soak, per-game OSD, i18n, and service-mode tests |
-| [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 6-profile register matrix, oscilloscope protocols, and IT8613E PWM polarity specs |
+| [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, Basic/Advanced mode, curve JSON sharing, OSD Studio (OLED/Edge Strip), session reports, MQTT/Home Assistant, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
+| [**171-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 171 safety, driver, mutex, calibration, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
+| [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 9-profile register matrix, oscilloscope protocols, and IT8613E PWM polarity specs |
 | [**Public Roadmap (`ROADMAP.md`)**](ROADMAP.md) | Completed milestones, upcoming release priorities, and planned hardware/distribution work |
 | [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) & [**Release Notes (`RELEASE_NOTES.md`)**](RELEASE_NOTES.md) | Release history and architectural hardening log |
 | [**Contributing (`CONTRIBUTING.md`)**](CONTRIBUTING.md) | Safety principles, C# 5 build rules, and submitting new Mini PC profiles |

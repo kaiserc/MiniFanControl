@@ -23,31 +23,35 @@ namespace MiniFanControl
                 bool showSpark = (GraphMode == 1 || GraphMode == 3);
                 int rowH = _effectiveRowHeight > 0 ? _effectiveRowHeight : (int)Math.Round((showSpark ? 25 : 21) * sc);
 
-                bool xmas = IsXmasTheme;
-                bool radeon = !xmas && ((MatchAppTheme && IsRadeonTheme) || (!MatchAppTheme && IsRadeonTheme));
-                bool afterburner = !xmas && ((MatchAppTheme && IsAfterburnerTheme) || (!MatchAppTheme && IsAfterburnerTheme));
-                Color bg = xmas ? OsdBgXmas : (afterburner ? OsdBgAfterburner : (radeon ? OsdBgRadeon : OsdBgDark));
-                Color border = xmas ? OsdBorderXmas : (afterburner ? OsdBorderAfterburner : (radeon ? OsdBorderRadeon : OsdBorderDark));
-                Color accentCol = xmas ? XmasRed : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxAmber));
-                Color cpuCol = xmas ? XmasBlack : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxCyan));
-                Color gpuCol = xmas ? XmasRedDeep : (afterburner ? AbCyan : (radeon ? CfxCyan : CfxGreen));
-                Color pwrCol = xmas ? XmasRed : (afterburner ? AbAmber : CfxYellow);
-                Color apuCol = xmas ? XmasRed : (afterburner ? AbGreen : CfxViolet);
-                Color sysCol = xmas ? XmasBlack : (afterburner ? AbCyan : CfxTeal);
+                bool oled = OledSafeMode;
+                bool xmas = !oled && IsXmasTheme;
+                bool radeon = !oled && !xmas && ((MatchAppTheme && IsRadeonTheme) || (!MatchAppTheme && IsRadeonTheme));
+                bool afterburner = !oled && !xmas && ((MatchAppTheme && IsAfterburnerTheme) || (!MatchAppTheme && IsAfterburnerTheme));
+                Color bg = oled ? Color.FromArgb(6, 6, 8) : (xmas ? OsdBgXmas : (afterburner ? OsdBgAfterburner : (radeon ? OsdBgRadeon : OsdBgDark)));
+                Color border = oled ? Color.FromArgb(24, 24, 28) : (xmas ? OsdBorderXmas : (afterburner ? OsdBorderAfterburner : (radeon ? OsdBorderRadeon : OsdBorderDark)));
+                Color accentCol = oled ? Color.FromArgb(0x9E, 0x89, 0x62) : (xmas ? XmasRed : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxAmber)));
+                Color cpuCol = oled ? Color.FromArgb(0xA4, 0xAE, 0xB8) : (xmas ? XmasBlack : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxCyan)));
+                Color gpuCol = oled ? Color.FromArgb(0x9A, 0xAD, 0x9E) : (xmas ? XmasRedDeep : (afterburner ? AbCyan : (radeon ? CfxCyan : CfxGreen)));
+                Color pwrCol = oled ? Color.FromArgb(0xB2, 0xA2, 0x7A) : (xmas ? XmasRed : (afterburner ? AbAmber : CfxYellow));
+                Color apuCol = oled ? Color.FromArgb(0xA0, 0x9A, 0xB2) : (xmas ? XmasRed : (afterburner ? AbGreen : CfxViolet));
+                Color sysCol = oled ? Color.FromArgb(0x8E, 0xA8, 0xA8) : (xmas ? XmasBlack : (afterburner ? AbCyan : CfxTeal));
 
             g.Clear(bg);
 
-            // Left accent bar (inset cleanly inside the 1px outer frame)
-            using (Brush accentBrush = new SolidBrush(accentCol))
+            // Left accent bar (suppressed in OLED Safe Mode to eliminate static bright vertical bars)
+            if (!oled)
             {
-                g.FillRectangle(accentBrush, 1, 2, Math.Max(3, (int)Math.Round(3 * sc)), Math.Max(1, Height - 4));
-            }
-            if (!xmas && Width > 16 && Height > 8)
-            {
-                using (Pen topHiPen = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
+                using (Brush accentBrush = new SolidBrush(accentCol))
                 {
-                    int barRight = 1 + Math.Max(3, (int)Math.Round(3 * sc));
-                    g.DrawLine(topHiPen, barRight, 1, Width - 2, 1);
+                    g.FillRectangle(accentBrush, 1, 2, Math.Max(3, (int)Math.Round(3 * sc)), Math.Max(1, Height - 4));
+                }
+                if (!xmas && Width > 16 && Height > 8)
+                {
+                    using (Pen topHiPen = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
+                    {
+                        int barRight = 1 + Math.Max(3, (int)Math.Round(3 * sc));
+                        g.DrawLine(topHiPen, barRight, 1, Width - 2, 1);
+                    }
                 }
             }
             if (xmas && Width > 90 && Height > 36)
@@ -83,7 +87,7 @@ namespace MiniFanControl
             using (Brush bPeak   = new SolidBrush(xmas ? Color.FromArgb(190, 0x52, 0x52, 0x5B) : Color.FromArgb(170, 203, 213, 225)))
             using (Pen sepPen    = new Pen(xmas ? Color.FromArgb(65, 0x18, 0x18, 0x1B) : border, 1f))
             {
-                if (!VerticalLayout)
+                if (!VerticalLayout || EdgeStripLayout)
                 {
                     bool graphsOnly = (GraphMode == 4);
                     Color fpsCol = xmas ? XmasBlack : Color.FromArgb(0x38, 0xBD, 0xF8);
@@ -244,6 +248,7 @@ namespace MiniFanControl
                         drawHorizTrend();
                         drawHorizFps();
                     }
+                    DrawRunHistoryBlock(g, ref curY, sc, accentCol, oled ? Color.FromArgb(0xA6, 0xA6, 0xA6) : (xmas ? XmasBlack : CfxWhite), sepPen);
                 }
                 else
                 {
@@ -507,12 +512,17 @@ namespace MiniFanControl
                         drawTrend();
                         drawFps();
                     }
+                    int runHistY = Math.Max(curY, Height - GetRunHistoryBlockHeight(sc) - (int)Math.Round(2 * sc));
+                    DrawRunHistoryBlock(g, ref runHistY, sc, accentCol, oled ? Color.FromArgb(0xA6, 0xA6, 0xA6) : (xmas ? XmasBlack : CfxWhite), sepPen);
                 }
             }
 
-            using (Pen borderPen = new Pen(border, 1f))
+            if (!oled)
             {
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
+                using (Pen borderPen = new Pen(border, 1f))
+                {
+                    g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
+                }
             }
         }
         catch (Exception paintEx)
@@ -529,6 +539,43 @@ namespace MiniFanControl
             catch { }
         }
     }
+
+        private void DrawRunHistoryBlock(Graphics g, ref int curY, float sc, Color accentCol, Color fgCol, Pen sepPen)
+        {
+            if (!ShowRunHistory || Stats == null) return;
+            List<SessionRunEntry> runs = Stats.GetRunHistory(true);
+            if (runs == null || runs.Count == 0) return;
+
+            int padX = (int)Math.Round(8 * sc);
+            int availW = Math.Max(40, Width - padX * 2);
+            if (curY > 8 && sepPen != null)
+                g.DrawLine(sepPen, padX, curY, Width - padX, curY);
+            curY += (int)Math.Round(3 * sc);
+
+            string hdr = string.Format("RUN HISTORY ({0})", runs.Count);
+            TextRenderer.DrawText(g, hdr, _fontChart, new Rectangle(padX, curY, availW, (int)Math.Round(15 * sc)), accentCol,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            curY += (int)Math.Round(15 * sc);
+
+            string u = TelemetrySessionStats.TempUnit(UseFahrenheit);
+            int startIdx = Math.Max(0, runs.Count - 3);
+            int rowH = (int)Math.Round(16 * sc);
+            for (int i = startIdx; i < runs.Count; i++)
+            {
+                SessionRunEntry r = runs[i];
+                string game = FormatGameName(r.ProcessName);
+                if (string.IsNullOrEmpty(game)) game = r.ProcessName ?? "Run";
+                if (game.Length > 14) game = game.Substring(0, 13) + "…";
+                string line = string.Format(CultureInfo.InvariantCulture,
+                    "#{0} {1} • {2:0} FPS (1% {3} / 0.1% {4}) • {5}{6} / {7}W",
+                    i + 1, game, r.AvgFps, r.P1LowFps, r.P01LowFps,
+                    TelemetrySessionStats.ToDisplayTemp(r.MaxCpuTemp, UseFahrenheit), u, r.MaxPowerWatts);
+                TextRenderer.DrawText(g, line, _fontPeak, new Rectangle(padX, curY, availW, rowH), fgCol,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                curY += rowH;
+            }
+            curY += (int)Math.Round(3 * sc);
+        }
 
         private void DrawHorizCell(Graphics g, float cellX, float colW, bool drawSep, string lbl, string val, string peak, Brush bLbl, Brush bVal, Brush bPeak, Pen sepPen, List<int> sparkSamples, Color sparkCol, float sc)
         {
@@ -591,7 +638,7 @@ namespace MiniFanControl
                     float scaleRatio = availValW / valW;
                     if (scaleRatio >= 0.75f)
                     {
-                        drawFont = new Font(_fontVal.FontFamily, _fontVal.Size * scaleRatio, _fontVal.Style);
+                        drawFont = new Font(_fontVal.FontFamily, _fontVal.Size * scaleRatio, _fontVal.Style, _fontVal.Unit);
                         disposeFont = true;
                         valW = g.MeasureString(drawVal, drawFont).Width;
                     }
@@ -742,7 +789,7 @@ namespace MiniFanControl
                     float scaleRatio = availW / valW;
                     if (scaleRatio >= 0.75f)
                     {
-                        drawFont = new Font(_fontVal.FontFamily, _fontVal.Size * scaleRatio, _fontVal.Style);
+                        drawFont = new Font(_fontVal.FontFamily, _fontVal.Size * scaleRatio, _fontVal.Style, _fontVal.Unit);
                         disposeFont = true;
                         valW = g.MeasureString(drawVal, drawFont).Width;
                     }
@@ -1019,7 +1066,7 @@ namespace MiniFanControl
                         if (valW > availValW && availValW > 12f)
                         {
                             float ratio = Math.Max(0.70f, availValW / valW);
-                            drawFont = new Font(cellValFont.FontFamily, Math.Max(5.5f, cellValFont.Size * ratio), cellValFont.Style);
+                            drawFont = new Font(cellValFont.FontFamily, Math.Max(7.0f, cellValFont.Size * ratio), cellValFont.Style, cellValFont.Unit);
                             disposeFont = true;
                             valW = g.MeasureString(val, drawFont).Width;
                         }

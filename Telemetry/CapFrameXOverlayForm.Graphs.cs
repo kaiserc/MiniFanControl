@@ -982,13 +982,15 @@ namespace MiniFanControl
             int y0Margin = Math.Max(3, (int)Math.Round((compactCorner ? 4 : 3) * sc));
             int y0 = Math.Min(rect.Bottom - y0Margin - sz0.Height, (int)Math.Round(plot.Bottom - sz0.Height / 2f));
 
-            Color ftAxisCol = IsXmasTheme ? XmasBlack : Color.White;
-            TextRenderer.DrawText(g, lblMax, _fontDfAxis, new Point(plot.Right + (int)Math.Round(4 * sc), yMax), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            Color ftAxisCol = IsXmasTheme ? XmasBlack : (OledSafeMode ? Color.FromArgb(0xA6, 0xA6, 0xA6) : Color.White);
+            int maxAxisX = Math.Max(plot.Right + 2, rect.Right - Math.Max(szMax.Width, Math.Max(szMid.Width, sz0.Width)) - 2);
+            int axisX = Math.Min(plot.Right + (int)Math.Round(4 * sc), maxAxisX);
+            TextRenderer.DrawText(g, lblMax, _fontDfAxis, new Point(axisX, yMax), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             if (!compactCorner || plot.Height >= (int)Math.Round(34 * sc))
             {
-                TextRenderer.DrawText(g, lblMid, _fontDfAxis, new Point(plot.Right + (int)Math.Round(4 * sc), yMid), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, lblMid, _fontDfAxis, new Point(axisX, yMid), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
-            TextRenderer.DrawText(g, lbl0, _fontDfAxis, new Point(plot.Right + (int)Math.Round(4 * sc), y0), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, lbl0, _fontDfAxis, new Point(axisX, y0), ftAxisCol, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
             if (Stats == null || Stats.FrametimeHistory == null || Stats.FrametimeHistory.Count == 0)
                 return;
@@ -1174,7 +1176,8 @@ namespace MiniFanControl
                     int lblBotMargin = Math.Max(3, (int)Math.Round(3 * sc));
                     if (lblY < rect.Y + 2) lblY = rect.Y + 2;
                     if (lblY + sz.Height > rect.Bottom - lblBotMargin) lblY = rect.Bottom - lblBotMargin - sz.Height;
-                    TextRenderer.DrawText(g, lbl, _fontDfAxis, new Point(plot.Right + (int)Math.Round(5 * sc), lblY), IsXmasTheme ? XmasBlack : Color.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    int fpsAxisX = Math.Min(plot.Right + (int)Math.Round(5 * sc), Math.Max(plot.Right + 2, rect.Right - sz.Width - 2));
+                    TextRenderer.DrawText(g, lbl, _fontDfAxis, new Point(fpsAxisX, lblY), IsXmasTheme ? XmasBlack : (OledSafeMode ? Color.FromArgb(0xA6, 0xA6, 0xA6) : Color.White), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
 
                 // Vertical boundary line separating the plot from the axis labels

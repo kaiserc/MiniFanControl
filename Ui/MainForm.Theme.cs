@@ -234,6 +234,8 @@ namespace MiniFanControl
                     ? Color.FromArgb(0x52, 0x1A, 0x24)
                     : (IsAb ? Color.FromArgb(0x22, 0x35, 0x2A) : (_isDarkMode ? Color.FromArgb(0x36, 0x3A, 0x52) : Color.FromArgb(0xCB, 0xD5, 0xE1))));
 
+            UpdateViewModeButtonStyle();
+
             if (_driversMenuBtn != null)
             {
                 Win11VisualStyle.StyleModernButton(_driversMenuBtn, surface2, text, cardBorder, _isDarkMode);
@@ -344,12 +346,13 @@ namespace MiniFanControl
             _fan2SliderPct.BackColor = surface;
             _fan2SliderPct.ForeColor = text;
 
-            foreach (Button b in new[] { _autoTuneCustomBtn, _addCustomBtn, _deleteCustomBtn, _fan1AutoBtn, _fan2AutoBtn, _allAutoBtn, _closeBtn })
+            foreach (Button b in new[] { _autoTuneCustomBtn, _basicCalibrateBtn, _addCustomBtn, _importCurveBtn, _exportCurveBtn, _deleteCustomBtn, _fan1AutoBtn, _fan2AutoBtn, _allAutoBtn, _closeBtn })
             {
                 if (b != null)
                 {
-                    Color btnFg = (b == _autoTuneCustomBtn) ? accent : text;
-                    Color btnBorder = (b == _autoTuneCustomBtn) ? Win11VisualStyle.Blend(cardBorder, accent, 0.55f) : cardBorder;
+                    bool highlight = (b == _autoTuneCustomBtn || b == _basicCalibrateBtn);
+                    Color btnFg = highlight ? accent : text;
+                    Color btnBorder = highlight ? Win11VisualStyle.Blend(cardBorder, accent, 0.55f) : cardBorder;
                     Win11VisualStyle.StyleModernButton(b, surface2, btnFg, btnBorder, _isDarkMode);
                 }
             }

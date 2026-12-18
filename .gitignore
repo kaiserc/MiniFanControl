@@ -15,6 +15,9 @@ hardware-profile-submission.json
 sio-diag.txt
 watchdog.log
 *.log
+MiniFanControl-Telemetry-*.csv
+MiniFanControl-Telemetry-*.jsonl
+MiniFanControl-SessionSummary-*.*
 
 # Build outputs & temporaries
 MiniFanControl.exe

@@ -216,11 +216,12 @@ namespace MiniFanControl
 
         private Rectangle GetPlotRect()
         {
-            int left = 36;
-            int top = 12;
-            int right = Width - 14;
-            int bottom = Height - 22;
-            return new Rectangle(left, top, Math.Max(40, right - left), Math.Max(30, bottom - top));
+            float sc = DpiScaler.GetControlScale(this);
+            int left = DpiScaler.Scale(36, sc);
+            int top = DpiScaler.Scale(12, sc);
+            int right = Width - DpiScaler.Scale(14, sc);
+            int bottom = Height - DpiScaler.Scale(22, sc);
+            return new Rectangle(left, top, Math.Max(DpiScaler.Scale(40, sc), right - left), Math.Max(DpiScaler.Scale(30, sc), bottom - top));
         }
 
         private PointF PointToScreen(CurvePoint pt, Rectangle plot)
@@ -240,13 +241,15 @@ namespace MiniFanControl
             if (pts == null || prof == null || e.Button != MouseButtons.Left)
                 return;
 
+            float hitR = 10f * DpiScaler.GetControlScale(this);
+            float hitR2 = hitR * hitR;
             Rectangle plot = GetPlotRect();
             for (int i = 0; i < pts.Length; i++)
             {
                 PointF p = PointToScreen(pts[i], plot);
                 float dx = e.X - p.X;
                 float dy = e.Y - p.Y;
-                if (dx * dx + dy * dy <= 100f)
+                if (dx * dx + dy * dy <= hitR2)
                 {
                     if (prof.IsBuiltIn && BuiltInCurveDragStarted != null)
                     {
@@ -295,13 +298,15 @@ namespace MiniFanControl
                 return;
             }
 
+            float hitR = 10f * DpiScaler.GetControlScale(this);
+            float hitR2 = hitR * hitR;
             int found = -1;
             for (int i = 0; i < pts.Length; i++)
             {
                 PointF p = PointToScreen(pts[i], plot);
                 float dx = e.X - p.X;
                 float dy = e.Y - p.Y;
-                if (dx * dx + dy * dy <= 100f)
+                if (dx * dx + dy * dy <= hitR2)
                 {
                     found = i;
                     break;

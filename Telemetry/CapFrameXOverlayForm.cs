@@ -94,7 +94,24 @@ namespace MiniFanControl
 
         public TelemetrySessionStats Stats;
         public bool VerticalLayout = true;
+        public bool EdgeStripLayout = false;
+        public bool OledSafeMode = false;
+        public bool OledPixelShift = false;
+        public bool ShowRunHistory = false;
         public bool ClickThrough = false;
+
+        // OLED burn-in protection: 12-step orbital 1 px shift within ±2 px every 60 seconds
+        private static readonly int[,] PixelShiftOrbit = new int[,]
+        {
+            { 0, 0 }, { 1, 0 }, { 2, 0 }, { 2, 1 },
+            { 2, 2 }, { 1, 2 }, { 0, 2 }, { -1, 2 },
+            { -2, 2 }, { -2, 1 }, { -2, 0 }, { -1, 0 }
+        };
+        private int _pixelShiftStep = 0;
+        private int _pixelShiftAppliedDx = 0;
+        private int _pixelShiftAppliedDy = 0;
+        private DateTime _lastPixelShiftUtc = DateTime.MinValue;
+        private int _lastRunHistoryCount = 0;
         public bool HasDualFans = true;
         public bool IsReadOnlyMode = false;
 
@@ -281,18 +298,26 @@ namespace MiniFanControl
 
         public float GetScaleMultiplier()
         {
+            float tier;
             switch (OsdScaleTier)
             {
-                case 1: return 1.25f;
-                case 2: return 1.50f;
-                case 3: return 1.85f;
-                default: return 1.0f;
+                case 1: tier = 1.25f; break;
+                case 2: tier = 1.50f; break;
+                case 3: tier = 1.85f; break;
+                default: tier = 1.0f; break;
             }
+            float dpiSc = DpiScaler.GetControlScale(this);
+            return tier * dpiSc;
         }
 
         public void UpdateFontsForScale()
         {
             UpdateFontsForScale(0f);
+        }
+
+        private static float PtToPixel(float pt)
+        {
+            return pt * (96.0f / 72.0f);
         }
 
         public void UpdateFontsForScale(float scOverride)
@@ -312,30 +337,32 @@ namespace MiniFanControl
             if (_fontDfHdr != null) _fontDfHdr.Dispose();
             if (_fontDfAxis != null) _fontDfAxis.Dispose();
 
-            _fontLabel = new Font("Consolas", 8.75f * sc, FontStyle.Bold);
-            _fontVal   = new Font("Consolas", 9.5f * sc, FontStyle.Bold);
-            _fontGridLabel = new Font("Consolas", 7.75f * sc, FontStyle.Bold);
-            _fontGridVal   = new Font("Consolas", 8.0f * sc, FontStyle.Bold);
-            _fontPeak  = new Font("Segoe UI", 6.75f * sc, FontStyle.Regular);
-            _fontHdr   = new Font("Segoe UI", 7.5f * sc, FontStyle.Bold);
-            _fontChart = new Font("Segoe UI", 6.75f * sc, FontStyle.Bold);
-            _fontTrace = new Font("Segoe UI", 6.0f * sc, FontStyle.Bold);
-            _fontDfHdr = TryCreateCondensedFont("Bahnschrift", 6.8f * sc, FontStyle.Bold, "Segoe UI");
-            _fontDfAxis = TryCreateCondensedFont("Bahnschrift", 5.8f * sc, FontStyle.Bold, "Segoe UI");
+            // Create overlay fonts in GraphicsUnit.Pixel so PerMonitorV2 monitor DPI changes
+            // never double-scale text relative to row heights & box widths (sc already includes DPI).
+            _fontLabel     = new Font("Consolas", PtToPixel(8.75f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontVal       = new Font("Consolas", PtToPixel(9.5f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontGridLabel = new Font("Consolas", PtToPixel(7.75f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontGridVal   = new Font("Consolas", PtToPixel(8.0f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontPeak      = new Font("Segoe UI", PtToPixel(6.75f * sc), FontStyle.Regular, GraphicsUnit.Pixel);
+            _fontHdr       = new Font("Segoe UI", PtToPixel(7.5f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontChart     = new Font("Segoe UI", PtToPixel(6.75f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontTrace     = new Font("Segoe UI", PtToPixel(6.0f * sc), FontStyle.Bold, GraphicsUnit.Pixel);
+            _fontDfHdr     = TryCreateCondensedFont("Bahnschrift", PtToPixel(6.8f * sc), FontStyle.Bold, "Segoe UI");
+            _fontDfAxis    = TryCreateCondensedFont("Bahnschrift", PtToPixel(5.8f * sc), FontStyle.Bold, "Segoe UI");
         }
 
-        private static Font TryCreateCondensedFont(string preferredFamily, float sizePt, FontStyle style, string fallbackFamily)
+        private static Font TryCreateCondensedFont(string preferredFamily, float sizePx, FontStyle style, string fallbackFamily)
         {
             try
             {
                 using (FontFamily ff = new FontFamily(preferredFamily))
                 {
                     if (ff.Name.Equals(preferredFamily, StringComparison.OrdinalIgnoreCase))
-                        return new Font(preferredFamily, sizePt, style);
+                        return new Font(preferredFamily, sizePx, style, GraphicsUnit.Pixel);
                 }
             }
             catch { }
-            return new Font(fallbackFamily, sizePt, style);
+            return new Font(fallbackFamily, sizePx, style, GraphicsUnit.Pixel);
         }
 
         public static int GetDfFrametimeHeight(float sc)
@@ -538,6 +565,17 @@ namespace MiniFanControl
                 m.Result = (IntPtr)MA_NOACTIVATE;
                 return;
             }
+            if (m.Msg == 0x02E0) // WM_DPICHANGED
+            {
+                base.WndProc(ref m);
+                try
+                {
+                    UpdateDimensions();
+                    Invalidate();
+                }
+                catch { }
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -624,6 +662,58 @@ namespace MiniFanControl
         }
 
 
+        internal int GetRunHistoryBlockHeight(float sc)
+        {
+            if (!ShowRunHistory || Stats == null) return 0;
+            List<SessionRunEntry> runs = Stats.GetRunHistory(true);
+            if (runs == null || runs.Count == 0) return 0;
+            int rows = Math.Min(3, runs.Count);
+            return (int)Math.Round((18 + rows * 16 + 6) * sc);
+        }
+
+        internal bool AdvancePixelShiftIfDue(DateTime nowUtc, int intervalSeconds = 60)
+        {
+            if (!OledPixelShift)
+            {
+                if (_pixelShiftAppliedDx != 0 || _pixelShiftAppliedDy != 0)
+                {
+                    Location = new Point(Location.X - _pixelShiftAppliedDx, Location.Y - _pixelShiftAppliedDy);
+                    _pixelShiftAppliedDx = 0;
+                    _pixelShiftAppliedDy = 0;
+                    _pixelShiftStep = 0;
+                }
+                return false;
+            }
+            if (_dragging) return false;
+            if (_lastPixelShiftUtc != DateTime.MinValue && (nowUtc - _lastPixelShiftUtc).TotalSeconds < Math.Max(1, intervalSeconds))
+                return false;
+
+            _lastPixelShiftUtc = nowUtc;
+            _pixelShiftStep = (_pixelShiftStep + 1) % PixelShiftOrbit.GetLength(0);
+            int targetDx = PixelShiftOrbit[_pixelShiftStep, 0];
+            int targetDy = PixelShiftOrbit[_pixelShiftStep, 1];
+            int deltaX = targetDx - _pixelShiftAppliedDx;
+            int deltaY = targetDy - _pixelShiftAppliedDy;
+            if (deltaX != 0 || deltaY != 0)
+            {
+                Location = new Point(Location.X + deltaX, Location.Y + deltaY);
+                _pixelShiftAppliedDx = targetDx;
+                _pixelShiftAppliedDy = targetDy;
+                return true;
+            }
+            return false;
+        }
+
+        internal Point CurrentPixelShiftOffset { get { return new Point(_pixelShiftAppliedDx, _pixelShiftAppliedDy); } }
+
+        public void ResetPixelShiftOrigin()
+        {
+            _pixelShiftAppliedDx = 0;
+            _pixelShiftAppliedDy = 0;
+            _pixelShiftStep = 0;
+            _lastPixelShiftUtc = DateTime.UtcNow;
+        }
+
         public void UpdateDimensions()
         {
             float baseSc = GetScaleMultiplier();
@@ -643,7 +733,7 @@ namespace MiniFanControl
             Screen scr = Screen.FromControl(this);
             Rectangle wa = (scr != null) ? scr.WorkingArea : Screen.PrimaryScreen.WorkingArea;
 
-            if (VerticalLayout)
+            if (VerticalLayout && !EdgeStripLayout)
             {
                 int baseW = showSpark ? 350 : (ShowPeaks ? 340 : 280);
                 if (!graphsOnly && HasVisibleCpuSubGrid())
@@ -697,7 +787,8 @@ namespace MiniFanControl
                     else graphH += baseGraphH + (int)Math.Round(10 * sc);
                 }
 
-                int totalH = topH + rowsH + graphH;
+                int runHistH = GetRunHistoryBlockHeight(sc);
+                int totalH = topH + rowsH + graphH + runHistH;
                 int maxAllowedH = (ClampToScreen && wa.Height > 0) ? (wa.Height - 20) : totalH;
 
                 // 2. Intelligent Auto-Fit Scaling for 1440p / 1080p and high-DPI displays:
@@ -724,7 +815,7 @@ namespace MiniFanControl
                             else if (DfGraphStyle) graphH += dfFtH + dfFpsH + (int)Math.Round(16 * sc);
                             else graphH += baseGraphH + (int)Math.Round(10 * sc);
                         }
-                        totalH = topH + rowsH + graphH;
+                        totalH = topH + rowsH + graphH + GetRunHistoryBlockHeight(sc);
                     }
 
                     // Stage B: If still exceeding (e.g. Full Audit at 1080p or 185% 4K tier on 768p), apply proportional scale
@@ -749,7 +840,7 @@ namespace MiniFanControl
                             else if (DfGraphStyle) graphH += dfFtH + dfFpsH + (int)Math.Round(16 * sc);
                             else graphH += baseGraphH + (int)Math.Round(10 * sc);
                         }
-                        totalH = topH + rowsH + graphH;
+                        totalH = topH + rowsH + graphH + GetRunHistoryBlockHeight(sc);
                     }
                 }
 
@@ -802,7 +893,7 @@ namespace MiniFanControl
                 int scaledGraphH = _effectiveGraphHeight;
                 int topH = graphsOnly ? (int)Math.Round(6 * sc) : ((cols > 0) ? (int)Math.Round((showSpark ? 58 : 42) * sc) : (int)Math.Round(24 * sc));
                 int horizSubGridH = graphsOnly ? 0 : GetCpuSubGridHeight(false, sc, _effectiveRowHeight);
-                int h = topH + horizSubGridH;
+                int h = topH + horizSubGridH + GetRunHistoryBlockHeight(sc);
                 if (showCombined) h += scaledGraphH + (int)Math.Round(10 * sc);
                 if (hasFpsGraph)
                 {
@@ -824,7 +915,12 @@ namespace MiniFanControl
                 float requiredColsW = graphsOnly ? 0f : MeasureHorizontalRequiredWidth(sc, showSpark);
                 int w = Math.Max(minW, (int)Math.Ceiling(requiredColsW + (16f * sc)));
 
-                if (ClampToScreen && wa.Width > 0 && w > wa.Width - 16)
+                if (EdgeStripLayout)
+                {
+                    int stripW = (wa.Width > 0) ? Math.Max(640, wa.Width - 24) : Math.Max(1200, w);
+                    w = stripW;
+                }
+                else if (ClampToScreen && wa.Width > 0 && w > wa.Width - 16)
                 {
                     w = wa.Width - 16;
                 }
@@ -834,25 +930,36 @@ namespace MiniFanControl
                 if (Width != TargetWidth || Height != TargetHeight)
                     Size = new Size(TargetWidth, TargetHeight);
 
-                // Ensure the horizontal overlay bar does not spill off the right edge or bottom of the monitor
-                if (ClampToScreen && wa.Right > 0 && Location.X + TargetWidth > wa.Right - 8)
+                if (EdgeStripLayout && ClampToScreen && wa.Width > 0)
                 {
-                    int newX = Math.Max(wa.Left + 8, wa.Right - TargetWidth - 8);
-                    if (newX != Location.X)
+                    int targetX = wa.Left + 12 + _pixelShiftAppliedDx;
+                    bool dockBottom = (Location.Y + TargetHeight / 2) > (wa.Top + wa.Height / 2);
+                    int targetY = (dockBottom ? Math.Max(wa.Top + 8, wa.Bottom - TargetHeight - 8) : (wa.Top + 8)) + _pixelShiftAppliedDy;
+                    if (Location.X != targetX || Location.Y != targetY)
+                        Location = new Point(targetX, targetY);
+                }
+                else
+                {
+                    // Ensure the horizontal overlay bar does not spill off the right edge or bottom of the monitor
+                    if (ClampToScreen && wa.Right > 0 && Location.X + TargetWidth > wa.Right - 8)
                     {
-                        Location = new Point(newX, Location.Y);
+                        int newX = Math.Max(wa.Left + 8, wa.Right - TargetWidth - 8);
+                        if (newX != Location.X)
+                        {
+                            Location = new Point(newX, Location.Y);
+                        }
                     }
-                }
-                if (ClampToScreen && wa.Left > 0 && Location.X < wa.Left + 8)
-                {
-                    Location = new Point(wa.Left + 8, Location.Y);
-                }
-                if (ClampToScreen && wa.Bottom > 0 && Location.Y + TargetHeight > wa.Bottom - 8)
-                {
-                    int newY = Math.Max(wa.Top + 8, wa.Bottom - TargetHeight - 8);
-                    if (newY != Location.Y)
+                    if (ClampToScreen && wa.Left > 0 && Location.X < wa.Left + 8)
                     {
-                        Location = new Point(Location.X, newY);
+                        Location = new Point(wa.Left + 8, Location.Y);
+                    }
+                    if (ClampToScreen && wa.Bottom > 0 && Location.Y + TargetHeight > wa.Bottom - 8)
+                    {
+                        int newY = Math.Max(wa.Top + 8, wa.Bottom - TargetHeight - 8);
+                        if (newY != Location.Y)
+                        {
+                            Location = new Point(Location.X, newY);
+                        }
                     }
                 }
             }
@@ -943,6 +1050,19 @@ namespace MiniFanControl
                 if (_powerModeSummary != null) hash = hash * 31 + _powerModeSummary.GetHashCode();
                 if (game != null) hash = hash * 31 + game.GetHashCode();
                 if (ProcessorBadgeText != null) hash = hash * 31 + ProcessorBadgeText.GetHashCode();
+                hash = hash * 31 + (EdgeStripLayout ? 1 : 0);
+                hash = hash * 31 + (OledSafeMode ? 1 : 0);
+                hash = hash * 31 + (ShowRunHistory ? 1 : 0);
+                if (ShowRunHistory && Stats != null)
+                {
+                    List<SessionRunEntry> rh = Stats.GetRunHistory(true);
+                    hash = hash * 31 + rh.Count;
+                    if (rh.Count > 0)
+                    {
+                        SessionRunEntry lastRun = rh[rh.Count - 1];
+                        hash = hash * 31 + (int)Math.Round(lastRun.AvgFps * 10) + lastRun.MaxCpuTemp * 7;
+                    }
+                }
                 return hash;
             }
         }
@@ -972,8 +1092,17 @@ namespace MiniFanControl
             bool modeChanged = (prevMode != _modeSummary) || (prevPowerMode != _powerModeSummary);
             bool coreGridChanged = (ShowCpuCores && prevCoreCnt != newCoreCnt) || (ShowCpuThreads && prevThrCnt != newThrCnt);
 
-            if (layoutChanged || modeChanged || gameChanged || coreGridChanged || prevCols != newCols || prevTags != newTags || TargetHeight != Height || TargetWidth != Width)
+            int curRunCnt = (ShowRunHistory && Stats != null) ? Stats.GetRunHistory(true).Count : 0;
+            bool runHistChanged = (curRunCnt != _lastRunHistoryCount);
+            _lastRunHistoryCount = curRunCnt;
+
+            if (layoutChanged || modeChanged || gameChanged || coreGridChanged || runHistChanged || prevCols != newCols || prevTags != newTags || TargetHeight != Height || TargetWidth != Width)
                 UpdateDimensions();
+
+            if (Visible && (OledPixelShift || _pixelShiftAppliedDx != 0 || _pixelShiftAppliedDy != 0))
+            {
+                AdvancePixelShiftIfDue(DateTime.UtcNow, 60);
+            }
 
             // When the overlay window is hidden or minimized, skip GDI+ rendering and Win32 blits completely
             if (!Visible || Opacity <= 0)
@@ -1067,6 +1196,7 @@ namespace MiniFanControl
                         }
                     }
                 }
+                ResetPixelShiftOrigin();
                 if (PositionOrLayoutChanged != null)
                     PositionOrLayoutChanged(this, EventArgs.Empty);
             }

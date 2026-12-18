@@ -344,9 +344,20 @@ namespace MiniFanControl
         private Label _biosPowerLabel;
         private readonly Button[] _biosModeButtons = new Button[3]; // 0=Balanced, 1=Performance, 2=Silent
         private int _lastActiveBiosModeCode = -1;
+        private Button _viewModeToggleBtn;
         private Button _driversMenuBtn;
         private ContextMenuStrip _driversMenu;
         private Button _themeToggleBtn;
+        private Panel _statusCardPanel;
+        private Label _modeHeaderLabel;
+        private Label _statusModeStaticLbl;
+        private Label _statusApuStaticLbl;
+        private Label _statusSysStaticLbl;
+        private bool _basicDashboardMode
+        {
+            get { return _settings.BasicDashboardMode; }
+            set { _settings.BasicDashboardMode = value; }
+        }
         private Label _errorBanner;
         private TelemetryTileControl _cpuTile;
         private TelemetryTileControl _gpuTile;
@@ -383,7 +394,10 @@ namespace MiniFanControl
         private Button _activateCustomBtn;
         private Button _autoTuneCustomBtn;
         private Button _addCustomBtn;
+        private Button _importCurveBtn;
+        private Button _exportCurveBtn;
         private Button _deleteCustomBtn;
+        private Button _basicCalibrateBtn;
         private Button _tabApuCurveBtn;
         private Button _tabSysCurveBtn;
         private Button _tabLiveGraphBtn;
@@ -445,9 +459,28 @@ namespace MiniFanControl
         private int _lastSelectedModeCode = 0;
         private readonly AntiCheatMonitor _antiCheatMonitor = new AntiCheatMonitor();
         private readonly WorkloadProfileSwitcher _workloadSwitcher = new WorkloadProfileSwitcher();
+        private readonly SessionTelemetryLogger _sessionLogger = new SessionTelemetryLogger();
+        private readonly MqttTelemetryPublisher _mqttPublisher = new MqttTelemetryPublisher();
         private bool _osdHiddenForAntiCheat = false;
         private bool _servicePausedByGui = false;
         private bool _serviceResumeOnExit = false;
+
+        // Modeless fan calibration & setup assistant tracking (keeps MainForm & live graphs interactive)
+        private FanCalibrationDialog _activeCalibrationDialog;
+        private SetupAssistantDialog _activeSetupAssistantDialog;
+        private bool _calibrationRunning = false;
+        private bool _calibrationSavedTimerEnabled = false;
+        private System.Windows.Forms.Timer _calibrationWatchdogKeepAlive;
+        private DateTime _lastCalibrationGraphSampleUtc = DateTime.MinValue;
+        private Action _pendingCalibrationAppliedCallback;
+
+        private int S(int logicalPx)
+        {
+            return DpiScaler.Scale(logicalPx, DpiScaler.GetControlScale(this));
+        }
+
+        internal bool IsCalibrationRunning { get { return _calibrationRunning; } }
+        internal bool IsCalibrationDialogOpen { get { return _activeCalibrationDialog != null && !_activeCalibrationDialog.IsDisposed; } }
 
         public MainForm(bool startInDemo, bool startMinimized = false, bool isUnitTest = false)
         {
@@ -547,6 +580,16 @@ namespace MiniFanControl
             UpdateReadOnlyUiState();
             UpdateTrayIcons(0, 0);
             SetGraphViewMode(true, false, 1);
+
+            DpiScaler.Attach(this, delegate(float scale)
+            {
+                ApplyFanLayoutMode();
+                UpdateWideLayout();
+                if (_osdConfigPanel != null)
+                {
+                    _osdConfigPanel.ApplyCategoryFilter(_osdConfigPanel.ActiveCategory);
+                }
+            });
 
             WireControllerEvents();
 
@@ -852,6 +895,8 @@ namespace MiniFanControl
             {
                 StopWatchdogSupervisorGracefully();
             }
+            try { _sessionLogger.Dispose(); } catch { }
+            try { _mqttPublisher.Dispose(); } catch { }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
         }
 
@@ -938,6 +983,11 @@ namespace MiniFanControl
 
                 WatchdogSupervisor.LogWatchdogEvent("Power state: System suspending / entering sleep. Pausing hardware worker and putting fans into safe standby auto.");
 
+                FanCalibrationDialog activeCalDlg = _activeCalibrationDialog;
+                if (activeCalDlg != null && !activeCalDlg.IsDisposed && activeCalDlg.IsCalibrationRunning)
+                {
+                    activeCalDlg.RequestStopAndWait(1000);
+                }
                 if (_controller != null) _controller.PauseForSuspend();
                 if (_refreshTimer != null)
                 {
@@ -1345,7 +1395,8 @@ namespace MiniFanControl
                 }
                 else if (id == HOTKEY_RESET_AUTO)
                 {
-                    ApplyAutoAll();
+                    if (!_calibrationRunning)
+                        ApplyAutoAll();
                     return;
                 }
             }
@@ -1354,6 +1405,12 @@ namespace MiniFanControl
 
         private void SetHardwareProfile(string profileId)
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Calibration in progress — stop calibration before switching hardware profile";
+                return;
+            }
             _profileOverrideId = string.IsNullOrEmpty(profileId) ? "auto" : profileId;
             if (_profileOverrideId.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
@@ -1403,12 +1460,23 @@ namespace MiniFanControl
 
             RefreshPowerBarCapabilityUi();
             UpdateCalibrationBadge();
+            UpdateWriteControlEnabledStates();
+        }
 
-            if (_fan1Slider != null) _fan1Slider.Enabled = !readOnly;
-            if (_fan1AutoBtn != null) _fan1AutoBtn.Enabled = !readOnly;
-            if (_fan2Slider != null) _fan2Slider.Enabled = !readOnly && _hasDualFans;
-            if (_fan2AutoBtn != null) _fan2AutoBtn.Enabled = !readOnly && _hasDualFans;
-            if (_allAutoBtn != null) _allAutoBtn.Enabled = !readOnly;
+        private void UpdateWriteControlEnabledStates()
+        {
+            bool writesBlocked = IsReadOnlyMonitoringMode || _calibrationRunning;
+            if (_fan1Slider != null) _fan1Slider.Enabled = !writesBlocked;
+            if (_fan1AutoBtn != null) _fan1AutoBtn.Enabled = !writesBlocked;
+            if (_fan2Slider != null) _fan2Slider.Enabled = !writesBlocked && _hasDualFans;
+            if (_fan2AutoBtn != null) _fan2AutoBtn.Enabled = !writesBlocked && _hasDualFans;
+            if (_allAutoBtn != null) _allAutoBtn.Enabled = !writesBlocked;
+            if (_autoTuneCustomBtn != null) _autoTuneCustomBtn.Enabled = !_calibrationRunning;
+            for (int i = 0; i < _biosModeButtons.Length; i++)
+            {
+                if (_biosModeButtons[i] != null)
+                    _biosModeButtons[i].Enabled = !_calibrationRunning;
+            }
         }
 
         private static Color ResolveThermalHeroColor(int tempC, int warmThresholdC, int hotThresholdC, Color normalFg, ThemePalette pal)
@@ -1497,6 +1565,10 @@ namespace MiniFanControl
             {
                 _controller.BiosPowerModeOverride = _settings.BiosPowerMode;
                 _lastActiveBiosModeCode = _settings.BiosPowerMode;
+            }
+            if (!_isUnitTest)
+            {
+                _mqttPublisher.Configure(_settings.Mqtt);
             }
         }
 
@@ -1610,6 +1682,24 @@ namespace MiniFanControl
                 if (_errorBanner.Visible) _errorBanner.Visible = false;
             }
             _sessionStats.Record(st);
+            if (_sessionLogger.IsLogging)
+                _sessionLogger.WriteSample(st);
+            if (!_isUnitTest && _mqttPublisher.IsEnabled)
+            {
+                string hwProfName = _demoMode
+                    ? "Demo Mode"
+                    : (_hw != null && _hw.Profile != null ? _hw.Profile.DisplayName : (_sysInfo != null ? _sysInfo.GetCompactSummary() : "Unknown"));
+                bool isRo = !_demoMode && (_hw == null || _hw.Profile == null || !_hw.Profile.AllowsActiveWriteControl);
+                bool failsafe = _controller != null && _controller.ReadOnlyFailsafeLatched;
+                _mqttPublisher.EnqueueSample(
+                    st,
+                    _apuProfile != null ? _apuProfile.Name : "Balanced",
+                    _sysProfile != null ? _sysProfile.Name : "Balanced",
+                    hwProfName,
+                    isRo,
+                    failsafe,
+                    _hasDualFans);
+            }
 
             bool isRamping = DateTime.UtcNow < _rampUntil;
 
@@ -1960,7 +2050,15 @@ namespace MiniFanControl
 
                 string fanLabel = editSys ? "Sys Fan" : "APU Fan";
                 RebuildTrayContextMenus();
-                StartRampIndication(fanLabel + " → " + names[code], editSys ? 2 : 1);
+                if (_calibrationRunning)
+                {
+                    if (_statusBarLabel != null)
+                        _statusBarLabel.Text = string.Format("↻ Calibration running — {0} → {1} queued (applies after sweep)", fanLabel, names[code]);
+                }
+                else
+                {
+                    StartRampIndication(fanLabel + " → " + names[code], editSys ? 2 : 1);
+                }
             }
             catch (Exception ex)
             {
@@ -1971,6 +2069,12 @@ namespace MiniFanControl
 
         private void ApplyFan(int fanId, int pct, bool allowBelowFloor = false)
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — manual fan writes are locked until the sweep finishes";
+                return;
+            }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
@@ -2026,6 +2130,12 @@ namespace MiniFanControl
 
         private void ApplyAutoAll()
         {
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — click 'Stop Calibration' in the calibration window to restore Auto";
+                return;
+            }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
@@ -2179,6 +2289,37 @@ namespace MiniFanControl
             AppDomain.CurrentDomain.UnhandledException -= OnProcessOrCrashExit;
             UnregisterModernStandbyNotifications();
             UnregisterGlobalHotkeys();
+            if (_calibrationWatchdogKeepAlive != null)
+            {
+                try { _calibrationWatchdogKeepAlive.Stop(); _calibrationWatchdogKeepAlive.Dispose(); } catch { }
+                _calibrationWatchdogKeepAlive = null;
+            }
+            if (_activeCalibrationDialog != null)
+            {
+                try
+                {
+                    if (!_activeCalibrationDialog.IsDisposed)
+                    {
+                        _activeCalibrationDialog.RequestStopAndWait(1500);
+                        _activeCalibrationDialog.Close();
+                    }
+                    _activeCalibrationDialog.Dispose();
+                }
+                catch { }
+                _activeCalibrationDialog = null;
+            }
+            _calibrationRunning = false;
+            if (_activeSetupAssistantDialog != null)
+            {
+                try
+                {
+                    if (!_activeSetupAssistantDialog.IsDisposed)
+                        _activeSetupAssistantDialog.Close();
+                    _activeSetupAssistantDialog.Dispose();
+                }
+                catch { }
+                _activeSetupAssistantDialog = null;
+            }
             if (_refreshTimer != null)
             {
                 _refreshTimer.Stop();
@@ -2221,6 +2362,8 @@ namespace MiniFanControl
             {
                 WatchdogSupervisor.LogWatchdogEvent("Shutdown BIOS Auto restore did not verify — leaving external watchdog armed for exit failsafe.");
             }
+            try { _sessionLogger.Dispose(); } catch { }
+            try { _mqttPublisher.Dispose(); } catch { }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
             if (_headerLogoBox != null && _headerLogoBox.Image != null)
             {

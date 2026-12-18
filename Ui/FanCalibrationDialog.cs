@@ -21,6 +21,8 @@ namespace MiniFanControl
     public class FanCalibrationDialog : Form
     {
         public FanCalibrationResult Result { get; private set; }
+        public bool IsCalibrationRunning { get { return _isRunning; } }
+        public event Action<FanCalibrationResult> CalibrationApplied;
 
         private readonly HardwareBackend _hw;
         private readonly DemoBackend _demo;
@@ -43,6 +45,8 @@ namespace MiniFanControl
 
         private volatile bool _isRunning;
         private volatile bool _cancelRequested;
+        private bool _activeNotified;
+        private bool _appliedEmitted;
         private Thread _workerThread;
 
         public FanCalibrationDialog(
@@ -65,9 +69,10 @@ namespace MiniFanControl
 
             Text = "MiniFanControl — Real-Time Fan Calibration";
             AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            MinimizeBox = false;
+            MinimizeBox = true;
+            ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(556, 488);
             BackColor = _palette.Bg;
@@ -265,6 +270,12 @@ namespace MiniFanControl
             Win11VisualStyle.StylePillButton(_applyBtn, _palette, true, _palette.Success, _palette.IsXmas ? Color.White : Color.Black);
             _applyBtn.Click += (s, e) =>
             {
+                if (!_appliedEmitted && Result != null && !Result.WasCanceled && !Result.WasThermalAborted)
+                {
+                    _appliedEmitted = true;
+                    if (CalibrationApplied != null)
+                        CalibrationApplied(Result);
+                }
                 DialogResult = DialogResult.OK;
                 Close();
             };
@@ -282,6 +293,7 @@ namespace MiniFanControl
                 _preFlightTimer.Start();
             }
             FormClosing += OnDialogClosing;
+            DpiScaler.Attach(this);
         }
 
         protected override void Dispose(bool disposing)
@@ -404,19 +416,45 @@ namespace MiniFanControl
             StartCalibrationAsync();
         }
 
+        private void NotifyCalibrationActive(bool active)
+        {
+            if (_activeNotified == active) return;
+            _activeNotified = active;
+            if (_calibrationActiveCallback != null)
+            {
+                try { _calibrationActiveCallback(active); }
+                catch (Exception ex)
+                {
+                    WatchdogSupervisor.LogWatchdogEvent((active ? "Calibration pre-start" : "Calibration post-finish") + " hook error: " + ex.Message);
+                }
+            }
+        }
+
+        public void RequestStopAndWait(int joinTimeoutMs = 1500)
+        {
+            if (_isRunning)
+            {
+                _cancelRequested = true;
+                Thread wt = _workerThread;
+                if (wt != null && wt.IsAlive)
+                {
+                    try { wt.Join(Math.Max(100, joinTimeoutMs)); } catch { }
+                }
+                _isRunning = false;
+            }
+            NotifyCalibrationActive(false);
+        }
+
         private void StartCalibrationAsync()
         {
             if (_isRunning) return;
             _isRunning = true;
             _cancelRequested = false;
+            _appliedEmitted = false;
             Result = null;
             if (_preFlightTimer != null) _preFlightTimer.Stop();
 
-            if (_calibrationActiveCallback != null)
-            {
-                try { _calibrationActiveCallback(true); }
-                catch (Exception ex) { WatchdogSupervisor.LogWatchdogEvent("Calibration pre-start hook error: " + ex.Message); }
-            }
+            NotifyCalibrationActive(true);
 
             _phaseLabel.ForeColor = _palette.Accent;
             _startBtn.Enabled = false;
@@ -498,11 +536,9 @@ namespace MiniFanControl
         private void OnWorkerFinished(FanCalibrationResult res, Exception error)
         {
             _isRunning = false;
-            if (_calibrationActiveCallback != null)
-            {
-                try { _calibrationActiveCallback(false); }
-                catch (Exception ex) { WatchdogSupervisor.LogWatchdogEvent("Calibration post-finish hook error: " + ex.Message); }
-            }
+            NotifyCalibrationActive(false);
+
+            if (IsDisposed) return;
 
             _startBtn.Enabled = true;
             _startBtn.Text = "↻ Re-Run Calibration";
@@ -544,14 +580,7 @@ namespace MiniFanControl
             {
                 _preFlightTimer.Stop();
             }
-            if (_isRunning)
-            {
-                _cancelRequested = true;
-                if (_workerThread != null && _workerThread.IsAlive)
-                {
-                    _workerThread.Join(1200);
-                }
-            }
+            RequestStopAndWait(1200);
         }
     }
 }

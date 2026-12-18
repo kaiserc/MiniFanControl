@@ -110,7 +110,7 @@ namespace MiniFanControl
         public static int RunHardwareMatrix()
         {
             Console.WriteLine("======================================================================");
-            Console.WriteLine("  MiniFanControl - Hardware Validation Matrix (6 Supported Profiles)");
+            Console.WriteLine(string.Format("  MiniFanControl - Hardware Validation Matrix ({0} Supported Profiles)", DeviceProfile.KnownProfiles.Length));
             Console.WriteLine("======================================================================");
             int passed = 0;
             int failed = 0;
@@ -129,7 +129,7 @@ namespace MiniFanControl
                 hw.EnableSimulationMode();
                 hw.Profile = prof;
 
-                if (prof.Id == "ryzen-hx370-ec")
+                if (prof.AllowsActiveWriteControl && prof.UsesSuperIoControl)
                 {
                     hw.SuperIoBaseAddr = 0x0A30;
                     bool autoOk = hw.SetAuto();

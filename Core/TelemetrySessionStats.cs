@@ -159,6 +159,19 @@ namespace MiniFanControl
         private readonly Queue<TelemetryRecord> _sessionLog = new Queue<TelemetryRecord>(10000);
         private readonly object _logLock = new object();
 
+        // Session lifecycle, thermal safety event counters & gaming Run History
+        public DateTime SessionStartedUtc { get; private set; }
+        public int ThermalThrottleSampleCount { get; private set; }
+        public int EmergencyTripwireSampleCount { get; private set; }
+
+        private const int MAX_RUN_HISTORY = 32;
+        private readonly List<SessionRunEntry> _runHistory = new List<SessionRunEntry>();
+        private SessionRunEntry _activeRun;
+        private long _activeRunSumFps;
+        private double _activeRunSumFtMs;
+        private double _activeRunSumLatMs;
+        private int _activeRunLatCount;
+
         public int LoggedRecordCount { get { lock (_logLock) { return _sessionLog.Count; } } }
 
         public double AvgCpuTemp { get { return SampleCount > 0 ? (double)_sumCpuTemp / SampleCount : 0.0; } }
@@ -250,6 +263,18 @@ namespace MiniFanControl
 
         public void Reset()
         {
+            SessionStartedUtc = DateTime.UtcNow;
+            ThermalThrottleSampleCount = 0;
+            EmergencyTripwireSampleCount = 0;
+            lock (_logLock)
+            {
+                _runHistory.Clear();
+                _activeRun = null;
+                _activeRunSumFps = 0;
+                _activeRunSumFtMs = 0.0;
+                _activeRunSumLatMs = 0.0;
+                _activeRunLatCount = 0;
+            }
             SampleCount = 0;
             MinCpuTemp = int.MaxValue;
             MaxCpuTemp = 0;
@@ -739,6 +764,104 @@ namespace MiniFanControl
                     if (ld > _maxThreadLoads[i]) _maxThreadLoads[i] = ld;
                 }
             }
+            if (st.IsThermalThrottling)
+                ThermalThrottleSampleCount++;
+            if (Math.Max(st.CpuTemp, st.GpuTemp) >= SafetyPolicy.EmergencyTempTripC)
+                EmergencyTripwireSampleCount++;
+
+            UpdateRunHistory(st);
+        }
+
+        private void UpdateRunHistory(FanStatus st)
+        {
+            bool hasActiveGame = st.RtssFps > 0 && !string.IsNullOrEmpty(st.RtssProcessName);
+            DateTime nowUtc = (st.SampledUtc != DateTime.MinValue) ? st.SampledUtc : DateTime.UtcNow;
+
+            lock (_logLock)
+            {
+                if (!hasActiveGame)
+                {
+                    FinalizeActiveRunLocked(nowUtc);
+                    return;
+                }
+
+                string proc = Path.GetFileName(st.RtssProcessName.Trim());
+                if (_activeRun != null && !string.Equals(_activeRun.ProcessName, proc, StringComparison.OrdinalIgnoreCase))
+                {
+                    FinalizeActiveRunLocked(nowUtc);
+                }
+
+                if (_activeRun == null)
+                {
+                    _activeRun = new SessionRunEntry
+                    {
+                        ProcessName = proc,
+                        StartedUtc = nowUtc,
+                        EndedUtc = nowUtc,
+                        SampleCount = 0,
+                        ActiveFeatures = ""
+                    };
+                    _activeRunSumFps = 0;
+                    _activeRunSumFtMs = 0.0;
+                    _activeRunSumLatMs = 0.0;
+                    _activeRunLatCount = 0;
+                }
+
+                _activeRun.EndedUtc = nowUtc;
+                _activeRun.SampleCount++;
+                _activeRunSumFps += st.RtssFps;
+                _activeRun.AvgFps = (double)_activeRunSumFps / _activeRun.SampleCount;
+                if (st.RtssP1LowFps > 0)
+                    _activeRun.P1LowFps = (_activeRun.P1LowFps == 0) ? st.RtssP1LowFps : Math.Min(_activeRun.P1LowFps, st.RtssP1LowFps);
+                if (st.RtssP01LowFps > 0)
+                    _activeRun.P01LowFps = (_activeRun.P01LowFps == 0) ? st.RtssP01LowFps : Math.Min(_activeRun.P01LowFps, st.RtssP01LowFps);
+                if (st.RtssFrametimeMs > 0.0)
+                {
+                    _activeRunSumFtMs += st.RtssFrametimeMs;
+                    _activeRun.AvgFrametimeMs = _activeRunSumFtMs / _activeRun.SampleCount;
+                }
+                if (st.DisplayLatencyMs > 0.0)
+                {
+                    _activeRunSumLatMs += st.DisplayLatencyMs;
+                    _activeRunLatCount++;
+                    _activeRun.AvgDisplayLatencyMs = _activeRunSumLatMs / _activeRunLatCount;
+                }
+                if (st.CpuTemp > _activeRun.MaxCpuTemp) _activeRun.MaxCpuTemp = st.CpuTemp;
+                if (st.GpuTemp > _activeRun.MaxGpuTemp) _activeRun.MaxGpuTemp = st.GpuTemp;
+                if (st.NvmeTemp > _activeRun.MaxNvmeTemp) _activeRun.MaxNvmeTemp = st.NvmeTemp;
+                if (st.DdrTemp > _activeRun.MaxDdrTemp) _activeRun.MaxDdrTemp = st.DdrTemp;
+                if (st.ApuPowerWatts > _activeRun.MaxPowerWatts) _activeRun.MaxPowerWatts = st.ApuPowerWatts;
+                if (st.Fan1Rpm > _activeRun.MaxFan1Rpm) _activeRun.MaxFan1Rpm = st.Fan1Rpm;
+                if (st.Fan2Rpm > _activeRun.MaxFan2Rpm) _activeRun.MaxFan2Rpm = st.Fan2Rpm;
+                if (!string.IsNullOrEmpty(st.RadeonFeaturesSummary) && !string.Equals(st.RadeonFeaturesSummary, "Default", StringComparison.OrdinalIgnoreCase))
+                    _activeRun.ActiveFeatures = st.RadeonFeaturesSummary;
+            }
+        }
+
+        private void FinalizeActiveRunLocked(DateTime endUtc)
+        {
+            if (_activeRun == null) return;
+            _activeRun.EndedUtc = endUtc;
+            if (_activeRun.SampleCount > 0)
+            {
+                if (_runHistory.Count >= MAX_RUN_HISTORY)
+                    _runHistory.RemoveAt(0);
+                _runHistory.Add(_activeRun);
+            }
+            _activeRun = null;
+        }
+
+        public List<SessionRunEntry> GetRunHistory(bool includeActive = true)
+        {
+            lock (_logLock)
+            {
+                List<SessionRunEntry> list = new List<SessionRunEntry>(_runHistory.Count + 1);
+                for (int i = 0; i < _runHistory.Count; i++)
+                    list.Add(_runHistory[i]);
+                if (includeActive && _activeRun != null && _activeRun.SampleCount > 0)
+                    list.Add(_activeRun);
+                return list;
+            }
         }
 
         private static void PushSample(List<int> list, int val)
@@ -812,6 +935,185 @@ namespace MiniFanControl
                     Directory.CreateDirectory(dir);
                 }
                 File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public bool ExportToJsonl(string filePath)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                lock (_logLock)
+                {
+                    foreach (TelemetryRecord r in _sessionLog)
+                    {
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "{{\"ts\":\"{0:yyyy-MM-ddTHH:mm:ss.fffZ}\",\"cpuC\":{1},\"gpuC\":{2},\"ddrC\":{3},\"nvmeC\":{4},\"ambC\":{5},\"apuW\":{6},\"fan1Rpm\":{7},\"fan2Rpm\":{8},\"fan1Pct\":{9},\"fan2Pct\":{10},\"mode\":\"{11}\",\"cpuLoad\":{12},\"gpuLoad\":{13},\"fps\":{14},\"ftMs\":{15:0.00},\"p01Low\":{16},\"latMs\":{17:0.00}}}\r\n",
+                            r.Timestamp.ToUniversalTime(), r.CpuTemp, r.GpuTemp, r.DdrTemp, r.NvmeTemp, r.AmbientTemp,
+                            r.ApuPowerWatts, r.Fan1Rpm, r.Fan2Rpm, r.Fan1Pct, r.Fan2Pct,
+                            SimpleJson.Escape(r.Mode ?? "Auto"), r.CpuLoadPct, r.GpuLoadPct,
+                            r.Fps, r.FrametimeMs, r.P01LowFps, r.DisplayLatencyMs);
+                    }
+                }
+                string dir = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                File.WriteAllText(filePath, sb.ToString(), new UTF8Encoding(false));
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public string BuildSessionSummaryReport(string systemSummary, bool useFahrenheit)
+        {
+            string u = TempUnit(useFahrenheit);
+            TimeSpan dur = DateTime.UtcNow - SessionStartedUtc;
+            if (dur.TotalSeconds < 0) dur = TimeSpan.Zero;
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("======================================================================");
+            sb.AppendLine("  MINIFANCONTROL — GAMING & THERMAL SESSION SUMMARY REPORT");
+            sb.AppendLine("======================================================================");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "Generated        : {0:yyyy-MM-dd HH:mm:ss}\r\n", DateTime.Now);
+            if (!string.IsNullOrEmpty(systemSummary))
+                sb.AppendFormat("System           : {0}\r\n", systemSummary);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "Session Duration : {0:00}:{1:00}:{2:00} ({3} samples)\r\n",
+                (int)dur.TotalHours, dur.Minutes, dur.Seconds, SampleCount);
+            sb.AppendLine("----------------------------------------------------------------------");
+            sb.AppendLine("THERMAL, POWER & ACOUSTICS SUMMARY:");
+            if (SampleCount > 0 && MaxCpuTemp > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  CPU Temp         : Min {0}{3} | Avg {1:0.0}{3} | Max {2}{3}\r\n",
+                    ToDisplayTemp(MinCpuTemp, useFahrenheit), ToDisplayTemp(AvgCpuTemp, useFahrenheit), ToDisplayTemp(MaxCpuTemp, useFahrenheit), u);
+            if (_gpuSampleCount > 0 && MaxGpuTemp > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  GPU / iGPU Temp  : Min {0}{3} | Avg {1:0.0}{3} | Max {2}{3}\r\n",
+                    ToDisplayTemp(MinGpuTemp, useFahrenheit), ToDisplayTemp(AvgGpuTemp, useFahrenheit), ToDisplayTemp(MaxGpuTemp, useFahrenheit), u);
+            if (_ddrTempSampleCount > 0 && MaxDdrTemp > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  DDR5 RAM Temp    : Min {0}{3} | Avg {1:0.0}{3} | Max {2}{3}\r\n",
+                    ToDisplayTemp(MinDdrTemp, useFahrenheit), ToDisplayTemp(AvgDdrTemp, useFahrenheit), ToDisplayTemp(MaxDdrTemp, useFahrenheit), u);
+            if (_nvmeSampleCount > 0 && MaxNvmeTemp > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  NVMe SSD Temp    : Min {0}{3} | Avg {1:0.0}{3} | Max {2}{3}\r\n",
+                    ToDisplayTemp(MinNvmeTemp, useFahrenheit), ToDisplayTemp(AvgNvmeTemp, useFahrenheit), ToDisplayTemp(MaxNvmeTemp, useFahrenheit), u);
+            if (_pwrSampleCount > 0 && MaxPowerWatts > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  APU Power        : Min {0}W | Avg {1:0.0}W | Max {2}W\r\n",
+                    MinPowerWatts, AvgPowerWatts, MaxPowerWatts);
+            if (_fan1SampleCount > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  APU Fan (Fan 1)  : Min {0} RPM | Avg {1:0} RPM | Max {2} RPM\r\n",
+                    MinFan1Rpm == int.MaxValue ? 0 : MinFan1Rpm, AvgFan1Rpm, MaxFan1Rpm);
+            if (_fan2SampleCount > 0)
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  Sys Fan (Fan 2)  : Min {0} RPM | Avg {1:0} RPM | Max {2} RPM\r\n",
+                    MinFan2Rpm == int.MaxValue ? 0 : MinFan2Rpm, AvgFan2Rpm, MaxFan2Rpm);
+
+            sb.AppendLine("----------------------------------------------------------------------");
+            sb.AppendLine("THERMAL SAFETY EVENTS:");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  Thermal Throttling Samples : {0}\r\n", ThermalThrottleSampleCount);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  >=90C Emergency Tripwires  : {0}\r\n", EmergencyTripwireSampleCount);
+
+            if (_fpsSampleCount > 0)
+            {
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("OVERALL GAMING PERFORMANCE:");
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  FPS              : Avg {0:0.0} | 1% Low {1} | 0.1% Low {2} | Max {3}\r\n",
+                    AvgFps, P1LowFps, P01LowFps, MaxFps);
+                if (_frametimeSampleCount > 0)
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "  Frametime        : Avg {0:0.00} ms | Max {1:0.00} ms\r\n",
+                        AvgFrametimeMs, MaxFrametimeMs);
+                if (_latencySampleCount > 0)
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "  Display Latency  : Avg {0:0.00} ms | Max {1:0.00} ms\r\n",
+                        AvgLatencyMs, MaxLatencyMs);
+            }
+
+            List<SessionRunEntry> runs = GetRunHistory(true);
+            if (runs.Count > 0)
+            {
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendFormat(CultureInfo.InvariantCulture, "RUN HISTORY ({0} run(s)):\r\n", runs.Count);
+                for (int i = 0; i < runs.Count; i++)
+                {
+                    SessionRunEntry run = runs[i];
+                    TimeSpan rd = run.Duration;
+                    string featPart = !string.IsNullOrEmpty(run.ActiveFeatures) ? (" | Features: " + run.ActiveFeatures) : "";
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "  #{0} {1} ({2:00}:{3:00}) — Avg {4:0.0} FPS | 1% {5} | 0.1% {6} | Peak CPU {7}{8} / GPU {9}{8} / {10}W / Fan1 {11} RPM{12}\r\n",
+                        i + 1, run.ProcessName, (int)rd.TotalMinutes, rd.Seconds,
+                        run.AvgFps, run.P1LowFps, run.P01LowFps,
+                        ToDisplayTemp(run.MaxCpuTemp, useFahrenheit), u,
+                        ToDisplayTemp(run.MaxGpuTemp, useFahrenheit),
+                        run.MaxPowerWatts, run.MaxFan1Rpm, featPart);
+                }
+            }
+
+            sb.AppendLine("======================================================================");
+            return sb.ToString();
+        }
+
+        public string BuildSessionSummaryJson(string systemSummary)
+        {
+            TimeSpan dur = DateTime.UtcNow - SessionStartedUtc;
+            if (dur.TotalSeconds < 0) dur = TimeSpan.Zero;
+            List<SessionRunEntry> runs = GetRunHistory(true);
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("{");
+            sb.AppendLine("  \"schemaVersion\": 1,");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"generatedUtc\": \"{0:yyyy-MM-ddTHH:mm:ssZ}\",\r\n", DateTime.UtcNow);
+            sb.AppendFormat("  \"system\": \"{0}\",\r\n", SimpleJson.Escape(systemSummary ?? ""));
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"durationSeconds\": {0},\r\n", (int)Math.Round(dur.TotalSeconds));
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"sampleCount\": {0},\r\n", SampleCount);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"cpuTempC\": {{\"min\":{0},\"avg\":{1:0.0},\"max\":{2}}},\r\n",
+                MinCpuTemp == int.MaxValue ? 0 : MinCpuTemp, AvgCpuTemp, MaxCpuTemp);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"gpuTempC\": {{\"min\":{0},\"avg\":{1:0.0},\"max\":{2}}},\r\n",
+                MinGpuTemp == int.MaxValue ? 0 : MinGpuTemp, AvgGpuTemp, MaxGpuTemp);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"ddrTempC\": {{\"min\":{0},\"avg\":{1:0.0},\"max\":{2}}},\r\n",
+                MinDdrTemp == int.MaxValue ? 0 : MinDdrTemp, AvgDdrTemp, MaxDdrTemp);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"nvmeTempC\": {{\"min\":{0},\"avg\":{1:0.0},\"max\":{2}}},\r\n",
+                MinNvmeTemp == int.MaxValue ? 0 : MinNvmeTemp, AvgNvmeTemp, MaxNvmeTemp);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"apuPowerW\": {{\"min\":{0},\"avg\":{1:0.0},\"max\":{2}}},\r\n",
+                MinPowerWatts == int.MaxValue ? 0 : MinPowerWatts, AvgPowerWatts, MaxPowerWatts);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"fan1Rpm\": {{\"min\":{0},\"avg\":{1:0},\"max\":{2}}},\r\n",
+                MinFan1Rpm == int.MaxValue ? 0 : MinFan1Rpm, AvgFan1Rpm, MaxFan1Rpm);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"fan2Rpm\": {{\"min\":{0},\"avg\":{1:0},\"max\":{2}}},\r\n",
+                MinFan2Rpm == int.MaxValue ? 0 : MinFan2Rpm, AvgFan2Rpm, MaxFan2Rpm);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"fps\": {{\"avg\":{0:0.0},\"p1Low\":{1},\"p01Low\":{2},\"max\":{3}}},\r\n",
+                AvgFps, P1LowFps, P01LowFps, MaxFps);
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"safetyEvents\": {{\"thermalThrottleSamples\":{0},\"emergencyTripwireSamples\":{1}}},\r\n",
+                ThermalThrottleSampleCount, EmergencyTripwireSampleCount);
+            sb.AppendLine("  \"runHistory\": [");
+            for (int i = 0; i < runs.Count; i++)
+            {
+                SessionRunEntry r = runs[i];
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "    {{\"process\":\"{0}\",\"durationSec\":{1},\"samples\":{2},\"avgFps\":{3:0.0},\"p1Low\":{4},\"p01Low\":{5},\"avgFtMs\":{6:0.00},\"maxCpuC\":{7},\"maxGpuC\":{8},\"maxNvmeC\":{9},\"maxDdrC\":{10},\"maxPowerW\":{11},\"maxFan1Rpm\":{12},\"maxFan2Rpm\":{13},\"features\":\"{14}\"}}{15}\r\n",
+                    SimpleJson.Escape(r.ProcessName ?? ""), (int)Math.Round(r.Duration.TotalSeconds), r.SampleCount,
+                    r.AvgFps, r.P1LowFps, r.P01LowFps, r.AvgFrametimeMs,
+                    r.MaxCpuTemp, r.MaxGpuTemp, r.MaxNvmeTemp, r.MaxDdrTemp, r.MaxPowerWatts, r.MaxFan1Rpm, r.MaxFan2Rpm,
+                    SimpleJson.Escape(r.ActiveFeatures ?? ""),
+                    i < runs.Count - 1 ? "," : "");
+            }
+            sb.AppendLine("  ]");
+            sb.AppendLine("}");
+            return sb.ToString();
+        }
+
+        public bool ExportSessionSummary(string filePath, string systemSummary, bool useFahrenheit)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                bool isJson = filePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+                string content = isJson
+                    ? BuildSessionSummaryJson(systemSummary)
+                    : BuildSessionSummaryReport(systemSummary, useFahrenheit);
+                File.WriteAllText(filePath, content, new UTF8Encoding(false));
                 return true;
             }
             catch

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -26,15 +28,33 @@ namespace MiniFanControl
         public int FrtcFps;                // KMD_MaxFrameRateRequested
         public bool SmartAccessMemory;     // KMD_RebarControlMode != 0
         public bool Fsr;                   // FeatureID 58 / KMD_FSREnabled (AMD FSR Upscaling)
-        public string Summary;             // e.g. "Anti-Lag • AFMF 2 • FSR • Boost"
+        public bool Fsr4Upscale;           // Live per-game HKIDs: fsr4_upscale active
+        public bool Fsr4FrameGen;          // Live per-game HKIDs: fsr4_mlfi (ML Frame Generation) active
+        public bool Fsr4MultiFrameGen;     // Live per-game HKIDs: fsr4_mfg (Multi-Frame Generation) active
+        public bool Fsr4RayRegen;          // Live per-game HKIDs: fsr4_mld (Ray Regeneration Denoiser) active
+        public bool Fsr4NeuralRadiance;    // Live per-game HKIDs: fsr4_nrc (Neural Radiance Caching) active
+        public string Summary;             // e.g. "Anti-Lag • AFMF 2 • FSR4 • Boost"
 
         public static string BuildSummary(bool freeSync, bool antiLag, bool afmf, bool boost, bool chill, bool rsr, bool ris, bool fsr, bool enhSync, bool sam, bool frtc, int frtcFps)
         {
-            List<string> active = new List<string>(11);
+            return BuildSummaryWithLiveFsr(freeSync, antiLag, afmf, boost, chill, rsr, ris, fsr, false, false, false, false, false, enhSync, sam, frtc, frtcFps);
+        }
+
+        public static string BuildSummaryWithLiveFsr(
+            bool freeSync, bool antiLag, bool afmf, bool boost, bool chill, bool rsr, bool ris, bool fsr,
+            bool fsr4Upscale, bool fsr4FrameGen, bool fsr4MultiFrameGen, bool fsr4RayRegen, bool fsr4NeuralRadiance,
+            bool enhSync, bool sam, bool frtc, int frtcFps)
+        {
+            List<string> active = new List<string>(15);
             if (freeSync) active.Add("FreeSync");
             if (antiLag) active.Add("Anti-Lag");
             if (afmf) active.Add("AFMF 2");
-            if (fsr) active.Add("FSR");
+            if (fsr4Upscale) active.Add("FSR4");
+            else if (fsr) active.Add("FSR");
+            if (fsr4MultiFrameGen) active.Add("FSR4 MFG");
+            else if (fsr4FrameGen) active.Add("FSR4 FG");
+            if (fsr4RayRegen) active.Add("FSR4 RR");
+            if (fsr4NeuralRadiance) active.Add("NRC");
             if (boost) active.Add("Boost");
             if (chill) active.Add("Chill");
             if (rsr) active.Add("RSR");
@@ -286,6 +306,10 @@ namespace MiniFanControl
                             // Corroborate with live Adrenalin profile & gaming experience databases if accessible
                             TryCorroborateWithAdrenalinDatabase(ref t, activeProcessName);
 
+                            // Live per-game hook-free AMD driver telemetry via HKCU\Software\AMD\HKIDs
+                            // (detects active FSR 4 Upscaling, ML Frame Gen, Multi-Frame Gen, Ray Regen & NRC)
+                            TryReadHkidsLiveFsrStatus(ref t, activeProcessName);
+
                             // Authoritative: the driver's per-display VRR switch (Radeon Software > Display > VRR)
                             // lives in DAL3_DATA\freesync_v1\EDID_*\userenable (0 = off, non-zero = on).
                             // When present it overrides every heuristic above so toggling VRR is reflected live,
@@ -293,8 +317,10 @@ namespace MiniFanControl
                             bool? vrrUser = ReadDriverVrrUserEnable(kmdKey);
                             if (vrrUser.HasValue) t.FreeSync = vrrUser.Value;
 
-                            t.Summary = RadeonSettingsTelemetry.BuildSummary(
-                                t.FreeSync, t.AntiLag, t.Afmf, t.RadeonBoost, t.Chill, t.Rsr, t.Ris, t.Fsr, t.EnhancedSync, t.SmartAccessMemory, t.Frtc, t.FrtcFps);
+                            t.Summary = RadeonSettingsTelemetry.BuildSummaryWithLiveFsr(
+                                t.FreeSync, t.AntiLag, t.Afmf, t.RadeonBoost, t.Chill, t.Rsr, t.Ris, t.Fsr,
+                                t.Fsr4Upscale, t.Fsr4FrameGen, t.Fsr4MultiFrameGen, t.Fsr4RayRegen, t.Fsr4NeuralRadiance,
+                                t.EnhancedSync, t.SmartAccessMemory, t.Frtc, t.FrtcFps);
                         }
                     }
                 }
@@ -317,6 +343,123 @@ namespace MiniFanControl
             if (s.Length == 0) return false;
             char c = s[0];
             return (c >= '1' && c <= '9');
+        }
+
+        internal static bool TryParseHkidsValueName(string valueName, out int pid, out string exeName)
+        {
+            pid = 0;
+            exeName = "";
+            if (string.IsNullOrEmpty(valueName)) return false;
+            int starIdx = valueName.IndexOf('*');
+            if (starIdx <= 0 || starIdx >= valueName.Length - 1) return false;
+            string hexPid = valueName.Substring(0, starIdx).Trim();
+            if (!int.TryParse(hexPid, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out pid) || pid <= 0)
+                return false;
+            exeName = Path.GetFileName(valueName.Substring(starIdx + 1).Trim());
+            return !string.IsNullOrEmpty(exeName);
+        }
+
+        private static bool IsHkidsFlagActive(string payload, string keyPrefix)
+        {
+            if (string.IsNullOrEmpty(payload) || string.IsNullOrEmpty(keyPrefix)) return false;
+            int idx = payload.IndexOf(keyPrefix, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return false;
+            int valStart = idx + keyPrefix.Length;
+            if (valStart >= payload.Length) return false;
+            int starEnd = payload.IndexOf('*', valStart);
+            string val = (starEnd >= 0) ? payload.Substring(valStart, starEnd - valStart) : payload.Substring(valStart);
+            return val.StartsWith("1_", StringComparison.Ordinal) || string.Equals(val, "1", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Parses an AMD HKIDs registry entry payload (fields delimited by '*', with the final field
+        /// having no trailing '*') for live FSR 4 / ML upscaling, frame generation, MFG, ray regeneration, and NRC.
+        /// </summary>
+        internal static bool ParseHkidsEntryValue(
+            string payload,
+            out bool fsr4Upscale,
+            out bool fsr4FrameGen,
+            out bool fsr4MultiFrameGen,
+            out bool fsr4RayRegen,
+            out bool fsr4NeuralRadiance)
+        {
+            fsr4Upscale = IsHkidsFlagActive(payload, "fsr4_upscale?");
+            fsr4FrameGen = IsHkidsFlagActive(payload, "fsr4_mlfi?");
+            fsr4MultiFrameGen = IsHkidsFlagActive(payload, "fsr4_mfg?");
+            fsr4RayRegen = IsHkidsFlagActive(payload, "fsr4_mld?");
+            fsr4NeuralRadiance = IsHkidsFlagActive(payload, "fsr4_nrc?");
+            return fsr4Upscale || fsr4FrameGen || fsr4MultiFrameGen || fsr4RayRegen || fsr4NeuralRadiance;
+        }
+
+        private static bool IsProcessAlive(int pid)
+        {
+            if (pid <= 0) return false;
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                {
+                    return !p.HasExited;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void TryReadHkidsLiveFsrStatus(ref RadeonSettingsTelemetry t, string activeProcessName)
+        {
+            try
+            {
+                using (RegistryKey hkidsKey = Registry.CurrentUser.OpenSubKey(@"Software\AMD\HKIDs", false))
+                {
+                    if (hkidsKey == null) return;
+                    string targetExe = string.IsNullOrEmpty(activeProcessName)
+                        ? null
+                        : Path.GetFileName(activeProcessName.Trim());
+
+                    string[] valueNames = hkidsKey.GetValueNames();
+                    bool matchedPreferred = false;
+                    for (int i = 0; i < valueNames.Length; i++)
+                    {
+                        int pid;
+                        string exe;
+                        if (!TryParseHkidsValueName(valueNames[i], out pid, out exe))
+                            continue;
+                        if (FpsMonitor.IsIgnoredProcess(exe))
+                            continue;
+
+                        bool isPreferred = !string.IsNullOrEmpty(targetExe) &&
+                            string.Equals(exe, targetExe, StringComparison.OrdinalIgnoreCase);
+                        if (matchedPreferred && !isPreferred)
+                            continue;
+                        if (!IsProcessAlive(pid))
+                            continue;
+
+                        object rawVal = hkidsKey.GetValue(valueNames[i]);
+                        string payload = rawVal != null ? rawVal.ToString() : null;
+                        if (string.IsNullOrEmpty(payload))
+                            continue;
+
+                        bool up, fg, mfg, rr, nrc;
+                        if (ParseHkidsEntryValue(payload, out up, out fg, out mfg, out rr, out nrc))
+                        {
+                            t.Fsr4Upscale = up;
+                            t.Fsr4FrameGen = fg;
+                            t.Fsr4MultiFrameGen = mfg;
+                            t.Fsr4RayRegen = rr;
+                            t.Fsr4NeuralRadiance = nrc;
+                            if (up) t.Fsr = true;
+                            if (isPreferred)
+                            {
+                                matchedPreferred = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static string SafeReadAllText(string path)
