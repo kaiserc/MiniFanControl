@@ -4,7 +4,7 @@ This roadmap tracks completed milestones, active work for the upcoming release, 
 
 ---
 
-## Shipped Foundations (`v1.0.0` → `v1.6.1`)
+## Shipped Foundations (`v1.0.0` → `v1.7.0`)
 
 - **Core Fan Control, True BIOS Restoration & Layered Safety Hardening:** Dual independent APU + Sys fan curves (**Sys Fan** tracks the highest measured temperature across **both DDR5 SPD5118 RAM sticks & both NVMe SSDs**, with APU fallback and tripwire-exempt **acoustic slew-rate limiting**), zero-stutter async NVMe/SMBus/Radeon telemetry + 500 ms ACPI EC poll throttling & 3-sample median tach spike filtering, verified **KTHIN K8** (`recoreqich-k8`) profile, 3-pass stall-floor calibration with ≥88°C abort, **runtime fan-stall detection** (distinguishing disconnected tachometers), 4°C asymmetric cooldown hysteresis, ≥90°C thermal-throttling tripwire, out-of-process watchdog supervisor, centralized `SafetyPolicy` + immutable `Profile.IsReadOnly` / `HardwareWriteAuthority` write choke point, crash-handler stop/latch before BIOS Auto restore, shutdown write-inhibit + watchdog-last ordering, EC-contention SMN/ADL fallthrough + sensor staleness failsafe, `Global\Access_EC` / `Global\Access_ISABUS.HTP.Method` / `Global\Access_PCI` / `Global\Access_SMBUS.HTP.Method` bus locking, and faithful **True BIOS `Reset Auto`** restoration.
 - **HVCI-First Security, Supply Chain, Coverage & Resource Soak Gates:** EV-signed PawnIO Priority-0 backend (`LpcIO.bin`, `LpcACPIEC.bin`, `AMDFamily17.bin`, `SmbusPIIX4.bin`) with per-module SHA256 pinning, hard-gated legacy `WinRing0` (`CVE-2020-14979`), full PE `VersionInfo` metadata, SignPath Foundation CI Authenticode signing pipeline + public [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy), SLSA Build Provenance Attestations, **CodeQL C# security analysis**, SDK `.NET` security/reliability analyzers, **`.NET 10` Cobertura CI coverage reporting**, pure `AppSettings.Load` + `.bak` corruption recovery + `ConfigSchemaVersion=2`/`CustomProfileJson=`, hardened `SimpleJson` (64 KB cap + duplicate-key/NaN rejection), `minifan-helper.exe soak` GDI/USER/thread/heap leak gate, and `.NET 4.8` + `.NET 10.0-windows` CI builds with **171/171 automated self-tests**.
@@ -13,7 +13,7 @@ This roadmap tracks completed milestones, active work for the upcoming release, 
 
 ---
 
-## Near-Term (`v1.6.x` – `v1.7.0`)
+## Near-Term (`v1.7.x`)
 
 - [x] **Basic / Advanced Progressive-Disclosure Dashboard Mode:** Shipped with 1-click header toggle (`◉ Basic` / `✦ Advanced`), 3-tile essentials view (CPU + APU Fan + Sys Fan), prominent `🎯 Calibrate Fans (3-Pass)` button, automatic dynamic vertical layout, and `AppSettings.BasicDashboardMode` persistence.
 - [x] **1-Click Versioned Curve JSON Import/Export & Community Sharing:** Shipped `CurvePresetSerializer` (`schemaVersion: 1`), `⬇ Import` / `⬆ Export` curve toolbar buttons with automatic local anti-stall floor clamping, `profiles/curves/` community library (3 starter curves), and CI-gated `minifan-helper.exe validate-curves`.
@@ -26,7 +26,7 @@ This roadmap tracks completed milestones, active work for the upcoming release, 
 
 ---
 
-## Next UX & Ecosystem Milestones (`v1.6.x` – `v2.0`)
+## Next UX & Ecosystem Milestones (`v1.7.x` – `v2.0`)
 
 - [x] **Basic / Advanced Dashboard Toggle (Progressive Disclosure):** Shipped — optional compact "Basic" dashboard mode collapsing advanced silicon/power telemetry rows and manual sliders for a cleaner first-run experience while keeping full power-user telemetry one click away.
 - [x] **1-Click Curve Import / Export (Versioned JSON):** Shipped — UI buttons in the curve editor + `Tools & Drivers` menu to export/import individual custom fan curves using strict `schemaVersion: 1` JSON with automatic local anti-stall floor clamping, paired with a CI-validated community `profiles/curves/` library.

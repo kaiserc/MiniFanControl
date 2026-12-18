@@ -6,8 +6,8 @@ Security updates and hardware-safety fixes are provided for the current release 
 
 | Version | Supported |
 | :--- | :---: |
-| `1.6.x` (Latest) | :white_check_mark: |
-| `< 1.6.0` | :x: |
+| `1.7.x` (Latest) | :white_check_mark: |
+| `< 1.7.0` | :x: |
 
 ---
 
