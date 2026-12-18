@@ -6,6 +6,8 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-18
+
 ### 🛡️ Security & MQTT Hardening
 - **Fail-Closed Secret Config ACL Enforcement (`Core/AppSettings.cs`, `Ui/MainForm.cs`, `Ui/MainForm.MenusAndTray.cs`, Test #172)**: `WriteAllLinesAtomic()` now logs and refuses (`UnauthorizedAccessException`) to commit a config containing `MqttPasswordEnc=` if NTFS ACL hardening fails, deletes the unpromoted `.tmp` file, and surfaces the error visibly in the UI via `TrySave()` / `LastSaveError`.
 - **MQTT QoS 1 `PUBACK` Test Probe (`Core/MqttTelemetryPublisher.cs`, Test #170)**: Upgraded `TestConnection()` to send a QoS 1 non-retained probe to `<prefix>/<node>/connection_test` and wait for broker `PUBACK`, verifying both authentication and topic publish authorization (failing cleanly if broker ACLs deny publishing).

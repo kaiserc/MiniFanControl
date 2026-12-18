@@ -1,3 +1,20 @@
+# Release Notes: MiniFanControl v1.7.2 (Fail-Closed Secret ACL Enforcement, MQTT QoS 1 PUBACK Test Probe, Full HA Discovery Cleanup & Telemetry Freshness)
+
+**MiniFanControl v1.7.2** completes the v1.7 security and MQTT telemetry hardening series: it makes secret-config NTFS ACL enforcement strictly fail-closed, upgrades `TestConnection()` to QoS 1 `PUBACK` publish verification, adds full Home Assistant retained discovery cleanup across disable/rename/fan-count changes, emits explicit `telemetry_stale` and `apu_power_quality: "unavailable"` metadata, and verifies **172/172 passing automated self-tests**.
+
+## 🛡️ Security & Credential Hardening
+- **Fail-Closed Secret Config ACL Enforcement**: `AppSettings.WriteAllLinesAtomic()` now logs `[SECURITY]` and refuses (`UnauthorizedAccessException`, deleting the unpromoted `.tmp` file) to commit a config containing `MqttPasswordEnc=` if restrictive NTFS ACLs (`D:P` for `SYSTEM`, `Administrators`, and creating user) cannot be applied, and surfaces save failures visibly in the GUI banner and `MqttSettingsDialog` via `TrySave()` / `LastSaveError` (Test #172).
+
+## 📡 MQTT Reliability, Discovery Lifecycle & Freshness
+- **QoS 1 `PUBACK` Connection Test**: `TestConnection()` now publishes its ephemeral non-retained probe to `<prefix>/<node>/connection_test` with **QoS 1** and verifies broker `PUBACK`, proving both authentication and topic publish authorization while failing cleanly if broker ACLs deny publishing (Test #170).
+- **Full Home Assistant Retained Discovery Cleanup**: `MqttTelemetryPublisher` tracks all published retained discovery topics per session and automatically publishes empty retained cleanup payloads whenever Home Assistant discovery is disabled, `NodeId` or `HomeAssistantPrefix` changes on the same broker, or dual-fan mode switches to single-fan (Test #170).
+- **Telemetry Freshness & Explicit Unavailable Power Quality**: State JSON now includes `"telemetry_stale"`, `"sample_age_s"`, and a new Home Assistant **`Telemetry Stale`** `binary_sensor` (`17` dual-fan / `15` single-fan entities), and emits `"apu_power_valid": false`, `"apu_power_estimated": false`, and `"apu_power_quality": "unavailable"` whenever `apu_power_w` is `null` (Test #170).
+
+## 📚 Documentation Clarifications
+- Lists **Ryzen 7 H 255 / 8845HS** on the GMKtec NucBox K12 compatibility row, clarifies the self-contained Windows `.NET` app + HVCI-safe PawnIO hardware driver relationship, and updates `GUIDE.md` with Home Assistant `apu_power` quality attributes and `telemetry_stale` entity details.
+
+---
+
 # Release Notes: MiniFanControl v1.7.1 (K12 8845HS Matcher Fix, MQTT Availability/Validity/TLS/Privacy Hardening, DPAPI ACLs, Calibration Mode Guards, Log Rotation & 172/172 Suite)
 
 **MiniFanControl v1.7.1** is a focused quality, reliability, and security hardening release addressing every verified finding from two independent v1.7.0 code reviews: it fixes a **NucBox K12 (Ryzen 7 8845HS)** matcher regression, isolates **MQTT `TestConnection()`** from production retained availability, emits explicit **sensor validity / estimated-power quality** fields to Home Assistant, adds **TLS 1.2/1.3 pinning + plaintext credential warnings + `active_app` privacy opt-in + obsolete discovery cleanup**, hardens **DPAPI secret config ACLs**, freezes built-in **`DeviceProfile` register maps**, locks mode buttons during **modeless fan calibration**, adds **10 MB / daily rotation + 10-file retention** to continuous session logging, cross-checks CI's **derived vs. runtime test count**, and expands the suite to **172/172 passing**.
