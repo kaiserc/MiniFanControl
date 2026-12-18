@@ -47,29 +47,87 @@ namespace MiniFanControl
 
     /// <summary>
     /// Lightweight, opt-in continuous disk logger writing live FanStatus telemetry rows
-    /// to CSV or JSONL with periodic flushing and fail-safe I/O handling.
+    /// to CSV or JSONL with periodic flushing, automatic size/daily rotation, retention pruning,
+    /// and fail-safe I/O handling.
     /// </summary>
     public sealed class SessionTelemetryLogger : IDisposable
     {
+        public const long DefaultMaxFileBytes = 10L * 1024L * 1024L; // 10 MB per segment (~14h at 1 Hz)
+        public const int DefaultMaxRetainedFiles = 10;               // ~100 MB rolling cap across segments
+
         private readonly object _lock = new object();
         private StreamWriter _writer;
         private SessionLogFormat _format;
+        private string _baseFilePath;
         private string _activeFilePath;
+        private int _segmentIndex;
+        private DateTime _activeSegmentDateUtc;
+        private long _activeSegmentBytes;
         private int _writtenCount;
+        private int _rotationCount;
         private int _unflushedCount;
         private DateTime _lastFlushUtc;
         private bool _isLogging;
+
+        public long MaxFileBytes = DefaultMaxFileBytes;
+        public int MaxRetainedFiles = DefaultMaxRetainedFiles;
 
         public bool IsLogging { get { lock (_lock) { return _isLogging; } } }
         public string ActiveFilePath { get { lock (_lock) { return _activeFilePath; } } }
         public SessionLogFormat ActiveFormat { get { lock (_lock) { return _format; } } }
         public int WrittenSampleCount { get { lock (_lock) { return _writtenCount; } } }
+        public int RotationCount { get { lock (_lock) { return _rotationCount; } } }
+
+        public static string GetDefaultLogDirectory()
+        {
+            return Path.Combine(AppPaths.GetAppDataDir(true), "logs");
+        }
 
         public static string GetDefaultLogPath(SessionLogFormat format)
         {
-            string baseDir = Path.Combine(AppPaths.GetAppDataDir(true), "logs");
+            string baseDir = GetDefaultLogDirectory();
             string ext = (format == SessionLogFormat.Jsonl) ? ".jsonl" : ".csv";
             return Path.Combine(baseDir, string.Format(CultureInfo.InvariantCulture, "session-{0:yyyyMMdd-HHmmss}{1}", DateTime.Now, ext));
+        }
+
+        public static int ClearLogDirectory(string directory = null, string excludeActivePath = null)
+        {
+            string dir = string.IsNullOrWhiteSpace(directory) ? GetDefaultLogDirectory() : directory;
+            if (!Directory.Exists(dir)) return 0;
+            string excludeFull = null;
+            if (!string.IsNullOrWhiteSpace(excludeActivePath))
+            {
+                try { excludeFull = Path.GetFullPath(excludeActivePath); } catch { excludeFull = excludeActivePath; }
+            }
+            int removed = 0;
+            try
+            {
+                string[] files = Directory.GetFiles(dir, "session-*.*");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string f = files[i];
+                    if (!f.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) &&
+                        !f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (excludeFull != null)
+                    {
+                        try
+                        {
+                            if (Path.GetFullPath(f).Equals(excludeFull, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                        }
+                        catch { }
+                    }
+                    try
+                    {
+                        File.Delete(f);
+                        removed++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return removed;
         }
 
         public bool Start(string filePath, SessionLogFormat format, out string error)
@@ -86,25 +144,16 @@ namespace MiniFanControl
                 StopInternal();
                 try
                 {
-                    string dir = Path.GetDirectoryName(filePath);
-                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                        Directory.CreateDirectory(dir);
-
-                    bool fileExisted = File.Exists(filePath) && new FileInfo(filePath).Length > 0;
-                    FileStream fs = new FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.Read);
-                    _writer = new StreamWriter(fs, new UTF8Encoding(false));
                     _format = format;
-                    _activeFilePath = filePath;
+                    _baseFilePath = filePath;
+                    _segmentIndex = 0;
                     _writtenCount = 0;
+                    _rotationCount = 0;
                     _unflushedCount = 0;
                     _lastFlushUtc = DateTime.UtcNow;
+                    OpenSegmentInternal(filePath, DateTime.UtcNow.Date);
                     _isLogging = true;
-
-                    if (format == SessionLogFormat.Csv && !fileExisted)
-                    {
-                        _writer.WriteLine(CsvHeader);
-                        _writer.Flush();
-                    }
+                    PruneOldSegmentsInternal();
                     return true;
                 }
                 catch (Exception ex)
@@ -114,6 +163,98 @@ namespace MiniFanControl
                     return false;
                 }
             }
+        }
+
+        private void OpenSegmentInternal(string targetPath, DateTime segmentDateUtc)
+        {
+            string dir = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            long existingLen = File.Exists(targetPath) ? new FileInfo(targetPath).Length : 0;
+            FileStream fs = new FileStream(targetPath, FileMode.Append, FileAccess.Write, FileShare.Read);
+            _writer = new StreamWriter(fs, new UTF8Encoding(false));
+            _activeFilePath = targetPath;
+            _activeSegmentDateUtc = segmentDateUtc;
+            _activeSegmentBytes = existingLen;
+
+            if (_format == SessionLogFormat.Csv && existingLen == 0)
+            {
+                _writer.WriteLine(CsvHeader);
+                _writer.Flush();
+                _activeSegmentBytes += Encoding.UTF8.GetByteCount(CsvHeader) + Environment.NewLine.Length;
+            }
+        }
+
+        private string BuildRotatedSegmentPath(int nextIndex, DateTime tsUtc)
+        {
+            string dir = Path.GetDirectoryName(_baseFilePath) ?? "";
+            string stem = Path.GetFileNameWithoutExtension(_baseFilePath);
+            string ext = Path.GetExtension(_baseFilePath);
+            if (string.IsNullOrEmpty(ext)) ext = (_format == SessionLogFormat.Jsonl) ? ".jsonl" : ".csv";
+            string fileName = string.Format(CultureInfo.InvariantCulture, "{0}-{1:yyyyMMdd}-p{2:D3}{3}", stem, tsUtc, nextIndex, ext);
+            return Path.Combine(dir, fileName);
+        }
+
+        private void RotateSegmentInternal(DateTime tsUtc)
+        {
+            if (_writer != null)
+            {
+                try { _writer.Flush(); } catch { }
+                try { _writer.Dispose(); } catch { }
+                _writer = null;
+            }
+            _segmentIndex++;
+            _rotationCount++;
+            string nextPath = BuildRotatedSegmentPath(_segmentIndex, tsUtc);
+            OpenSegmentInternal(nextPath, tsUtc.Date);
+            _unflushedCount = 0;
+            _lastFlushUtc = DateTime.UtcNow;
+            PruneOldSegmentsInternal();
+        }
+
+        private void PruneOldSegmentsInternal()
+        {
+            int maxKeep = MaxRetainedFiles;
+            if (maxKeep <= 0 || string.IsNullOrEmpty(_baseFilePath)) return;
+            try
+            {
+                string dir = Path.GetDirectoryName(_baseFilePath);
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                string stem = Path.GetFileNameWithoutExtension(_baseFilePath);
+                string ext = Path.GetExtension(_baseFilePath);
+                if (string.IsNullOrEmpty(ext)) ext = (_format == SessionLogFormat.Jsonl) ? ".jsonl" : ".csv";
+
+                // Scope retention to sibling session files of the same format (or same base prefix for custom paths)
+                string pattern = stem.StartsWith("session-", StringComparison.OrdinalIgnoreCase)
+                    ? ("session-*" + ext)
+                    : (stem + "*" + ext);
+                string[] matches = Directory.GetFiles(dir, pattern);
+                if (matches.Length <= maxKeep) return;
+
+                Array.Sort(matches, (a, b) =>
+                {
+                    DateTime ta = File.GetLastWriteTimeUtc(a);
+                    DateTime tb = File.GetLastWriteTimeUtc(b);
+                    int cmp = ta.CompareTo(tb);
+                    return cmp != 0 ? cmp : string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+                });
+
+                string activeFull = Path.GetFullPath(_activeFilePath);
+                int toRemove = matches.Length - maxKeep;
+                for (int i = 0; i < matches.Length && toRemove > 0; i++)
+                {
+                    if (Path.GetFullPath(matches[i]).Equals(activeFull, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try
+                    {
+                        File.Delete(matches[i]);
+                        toRemove--;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         public const string CsvHeader =
@@ -190,7 +331,15 @@ namespace MiniFanControl
                     string line = (_format == SessionLogFormat.Jsonl)
                         ? FormatJsonlRow(ts, st)
                         : FormatCsvRow(ts, st);
+                    long lineBytes = Encoding.UTF8.GetByteCount(line) + Environment.NewLine.Length;
+                    bool dateRolled = ts.Date > _activeSegmentDateUtc;
+                    bool sizeExceeded = MaxFileBytes > 0 && _activeSegmentBytes > 0 && (_activeSegmentBytes + lineBytes) > MaxFileBytes;
+                    if (dateRolled || sizeExceeded)
+                    {
+                        RotateSegmentInternal(ts);
+                    }
                     _writer.WriteLine(line);
+                    _activeSegmentBytes += lineBytes;
                     _writtenCount++;
                     _unflushedCount++;
                     DateTime now = DateTime.UtcNow;

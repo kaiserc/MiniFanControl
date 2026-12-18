@@ -74,6 +74,8 @@ namespace MiniFanControl
         internal Button TestWideTrendBtn { get { return _wideTrendBtn; } }
         internal Button TestWidePerfBtn { get { return _widePerfBtn; } }
         internal Button[] TestBiosModeButtons { get { return _biosModeButtons; } }
+        internal Button[] TestModeButtons { get { return _modeButtons; } }
+        internal void TestApplyMode(int code) { ApplyMode(code); }
         internal void TestRunAutoTuneCurve() { RunAutoTuneCurve(); }
         internal void TestDeleteSelectedCustomMode() { DeleteSelectedCustomMode(); }
         internal void TestSetGraphViewMode(bool showLive, bool showPerf, int hl) { SetGraphViewMode(showLive, showPerf, hl); }

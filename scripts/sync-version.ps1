@@ -7,7 +7,8 @@
     Verify all files match VERSION without modifying anything (exits non-zero on drift).
 #>
 param(
-    [switch]$Check
+    [switch]$Check,
+    [int]$ExpectedTestCount = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,6 +28,9 @@ $testCount = ($testFiles | ForEach-Object {
 } | Measure-Object -Sum).Sum
 if ($testCount -lt 100) {
     throw "Unexpected derived test count: $testCount (expected >= 100)"
+}
+if ($ExpectedTestCount -gt 0 -and $testCount -ne $ExpectedTestCount) {
+    throw "Derived regex test count ($testCount) does not match runtime test suite total ($ExpectedTestCount). Fix multi-line or commented Check(...) calls."
 }
 
 $targets = @(

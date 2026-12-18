@@ -77,19 +77,32 @@ namespace MiniFanControl
         {
             if (_isUnitTest) return;
             string sysSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
-            string reportText = _sessionStats.BuildSessionSummaryReport(sysSummary, _useFahrenheit);
-            int runCount = _sessionStats.GetRunHistory(true).Count;
-            string subtitle = string.Format("{0} samples recorded • {1} gaming run(s) tracked", _sessionStats.SampleCount, runCount);
+            Func<string> buildSubtitle = delegate
+            {
+                int rc = _sessionStats.GetRunHistory(true).Count;
+                string logState = _sessionLogger.IsLogging
+                    ? string.Format("Disk Log: Recording {0} ({1} rows)",
+                        _sessionLogger.ActiveFormat == SessionLogFormat.Jsonl ? "JSONL" : "CSV",
+                        _sessionLogger.WrittenSampleCount)
+                    : "Disk Log: Off";
+                return string.Format("{0} samples • {1} game run(s) • {2}", _sessionStats.SampleCount, rc, logState);
+            };
+            Func<string> buildReport = delegate
+            {
+                return _sessionStats.BuildSessionSummaryReport(sysSummary, _useFahrenheit);
+            };
+
+            string diskBtnLabel = _sessionLogger.IsLogging ? "⏹ Stop Disk Log" : "⏺ Start Disk Log";
 
             using (ThemedInfoDialog dlg = new ThemedInfoDialog(
                 "Gaming & Thermal Session Summary",
                 "Gaming & Thermal Session Summary Report",
-                subtitle,
-                reportText,
+                buildSubtitle(),
+                buildReport(),
                 _themePref,
                 _isDarkMode,
-                680,
-                500,
+                740,
+                510,
                 "Save Summary (.txt / .json)...",
                 delegate
                 {
@@ -118,10 +131,58 @@ namespace MiniFanControl
                     {
                         MessageBox.Show(this, "Could not save session summary:\n" + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
+                },
+                diskBtnLabel,
+                delegate(ThemedInfoDialog d)
+                {
+                    ToggleContinuousSessionLogging(_sessionLogger.IsLogging ? _sessionLogger.ActiveFormat : SessionLogFormat.Csv);
+                    d.SetLeftAction1Text(_sessionLogger.IsLogging ? "⏹ Stop Disk Log" : "⏺ Start Disk Log", _sessionLogger.IsLogging);
+                    d.UpdateSummaryContent(buildSubtitle(), buildReport());
+                },
+                _sessionLogger.IsLogging,
+                "↺ Reset Session",
+                delegate(ThemedInfoDialog d)
+                {
+                    _sessionStats.Reset();
+                    d.UpdateSummaryContent(buildSubtitle(), buildReport());
+                    if (_statusBarLabel != null)
+                        _statusBarLabel.Text = "↺ Session stats & Run History reset — recording fresh session";
                 }))
             {
                 dlg.ShowDialog(this);
             }
+        }
+
+        private void OpenSessionLogsFolder()
+        {
+            try
+            {
+                string dir = SessionTelemetryLogger.GetDefaultLogDirectory();
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                if (!_isUnitTest)
+                    MessageBox.Show(this, "Could not open session logs folder:\n" + ex.Message, "Session Logs", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void ClearSavedSessionLogs()
+        {
+            if (_isUnitTest) return;
+            string dir = SessionTelemetryLogger.GetDefaultLogDirectory();
+            DialogResult res = MessageBox.Show(
+                this,
+                "Delete saved continuous telemetry session logs (.csv / .jsonl) in:\n" + dir + "\n\n(Any currently active log file will be preserved.)",
+                "Clear Saved Session Logs",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2);
+            if (res != DialogResult.Yes) return;
+            int removed = SessionTelemetryLogger.ClearLogDirectory(dir, _sessionLogger.IsLogging ? _sessionLogger.ActiveFilePath : null);
+            if (_statusBarLabel != null)
+                _statusBarLabel.Text = string.Format("✓ Cleared {0} saved session log file(s)", removed);
         }
 
         private void ToggleContinuousSessionLogging(SessionLogFormat format)
@@ -1214,10 +1275,13 @@ namespace MiniFanControl
             else
             {
                 ToolStripMenuItem diskLogSub = new ToolStripMenuItem("⏺ Start Continuous Disk Session Log");
-                diskLogSub.ToolTipText = "Streams live telemetry samples directly to disk in CSV or JSONL under %LocalAppData%\\MiniFanControl\\logs\\.";
+                diskLogSub.ToolTipText = "Streams live telemetry samples to disk in CSV or JSONL with automatic 10 MB / daily rotation & 10-file retention under %LocalAppData%\\MiniFanControl\\logs\\.";
                 diskLogSub.AutoToolTip = false;
                 diskLogSub.DropDownItems.Add("CSV Log (.csv — Excel / CapFrameX compatible)", null, (s, e) => ToggleContinuousSessionLogging(SessionLogFormat.Csv));
                 diskLogSub.DropDownItems.Add("JSONL Log (.jsonl — Grafana / scripts)", null, (s, e) => ToggleContinuousSessionLogging(SessionLogFormat.Jsonl));
+                diskLogSub.DropDownItems.Add(new ToolStripSeparator());
+                diskLogSub.DropDownItems.Add("📂 Open Session Logs Folder...", null, (s, e) => OpenSessionLogsFolder());
+                diskLogSub.DropDownItems.Add("🗑 Clear Saved Session Logs...", null, (s, e) => ClearSavedSessionLogs());
                 menu.Items.Add(diskLogSub);
             }
 

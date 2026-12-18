@@ -25,34 +25,62 @@ namespace MiniFanControl
         public string Id;
         public string DisplayName;
         public string ChipsetNotes;
-        public ulong EcBaseAddress = 0xFE0B0400UL;
-        public uint EcSize = 0x100;
-        public byte RegModeStatus = 0x31;
-        public byte RegModeCmd    = 0x32;
-        public byte RegFan1Ctrl   = 0x33;
-        public byte RegFan2Ctrl   = 0x34;
-        public byte RegFan1Hi     = 0x35;
-        public byte RegFan1Lo     = 0x36;
-        public byte RegFan2Hi     = 0x37;
-        public byte RegFan2Lo     = 0x38;
-        public byte RegCpuTemp    = 0x70;
-        public byte RegGpuTemp    = 0x71;
-        public byte RegVrmTemp    = 0x72; // Candidate VRM MOSFET power stage thermistor (0x00 if unmapped)
-        public byte RegAmbientTemp = 0x74; // Candidate chassis/board ambient thermistor (0x00 if unmapped)
-        public byte RegDdrTemp    = 0x75; // Candidate DDR5 thermistor (0x00 if unmapped)
-        public byte RegDcVoltsAdc = 0xE0; // Candidate DC barrel jack voltage ADC rail (0x00 if unmapped)
-        public bool HasDualFans   = true;
-        public bool UsesSuperIoControl = false;
+
+        private ulong _ecBaseAddress = 0xFE0B0400UL;
+        private uint _ecSize = 0x100;
+        private byte _regModeStatus = 0x31;
+        private byte _regModeCmd    = 0x32;
+        private byte _regFan1Ctrl   = 0x33;
+        private byte _regFan2Ctrl   = 0x34;
+        private byte _regFan1Hi     = 0x35;
+        private byte _regFan1Lo     = 0x36;
+        private byte _regFan2Hi     = 0x37;
+        private byte _regFan2Lo     = 0x38;
+        private byte _regCpuTemp    = 0x70;
+        private byte _regGpuTemp    = 0x71;
+        private byte _regVrmTemp    = 0x72; // Candidate VRM MOSFET power stage thermistor (0x00 if unmapped)
+        private byte _regAmbientTemp = 0x74; // Candidate chassis/board ambient thermistor (0x00 if unmapped)
+        private byte _regDdrTemp    = 0x75; // Candidate DDR5 thermistor (0x00 if unmapped)
+        private byte _regDcVoltsAdc = 0xE0; // Candidate DC barrel jack voltage ADC rail (0x00 if unmapped)
+        private bool _hasDualFans   = true;
+        private bool _usesSuperIoControl = false;
+
         public string BoundManufacturer = "";
         public string BoundProductName  = "";
         public string BoundBaseBoard    = "";
 
-        // Fail-closed capability fields: frozen after construction/validation so neither external JSON
-        // nor runtime callers can mutate IsReadOnly, IsVerified, or TrustLevel.
+        // Fail-closed capability & register-map freeze flags: frozen after construction/validation so
+        // neither external JSON nor runtime callers can mutate permissions or built-in register maps.
         private bool _isReadOnly = true;
         private bool _isVerified = false;
         private ProfileTrustLevel _trustLevel = ProfileTrustLevel.Unknown;
         private bool _capabilitiesFrozen = false;
+        private bool _registerMapFrozen = false;
+
+        private void EnsureRegisterMapMutable(string propertyName)
+        {
+            if (_registerMapFrozen)
+                throw new InvalidOperationException("DeviceProfile." + propertyName + " is immutable after validation.");
+        }
+
+        public ulong EcBaseAddress { get { return _ecBaseAddress; } set { EnsureRegisterMapMutable("EcBaseAddress"); _ecBaseAddress = value; } }
+        public uint EcSize { get { return _ecSize; } set { EnsureRegisterMapMutable("EcSize"); _ecSize = value; } }
+        public byte RegModeStatus { get { return _regModeStatus; } set { EnsureRegisterMapMutable("RegModeStatus"); _regModeStatus = value; } }
+        public byte RegModeCmd { get { return _regModeCmd; } set { EnsureRegisterMapMutable("RegModeCmd"); _regModeCmd = value; } }
+        public byte RegFan1Ctrl { get { return _regFan1Ctrl; } set { EnsureRegisterMapMutable("RegFan1Ctrl"); _regFan1Ctrl = value; } }
+        public byte RegFan2Ctrl { get { return _regFan2Ctrl; } set { EnsureRegisterMapMutable("RegFan2Ctrl"); _regFan2Ctrl = value; } }
+        public byte RegFan1Hi { get { return _regFan1Hi; } set { EnsureRegisterMapMutable("RegFan1Hi"); _regFan1Hi = value; } }
+        public byte RegFan1Lo { get { return _regFan1Lo; } set { EnsureRegisterMapMutable("RegFan1Lo"); _regFan1Lo = value; } }
+        public byte RegFan2Hi { get { return _regFan2Hi; } set { EnsureRegisterMapMutable("RegFan2Hi"); _regFan2Hi = value; } }
+        public byte RegFan2Lo { get { return _regFan2Lo; } set { EnsureRegisterMapMutable("RegFan2Lo"); _regFan2Lo = value; } }
+        public byte RegCpuTemp { get { return _regCpuTemp; } set { EnsureRegisterMapMutable("RegCpuTemp"); _regCpuTemp = value; } }
+        public byte RegGpuTemp { get { return _regGpuTemp; } set { EnsureRegisterMapMutable("RegGpuTemp"); _regGpuTemp = value; } }
+        public byte RegVrmTemp { get { return _regVrmTemp; } set { EnsureRegisterMapMutable("RegVrmTemp"); _regVrmTemp = value; } }
+        public byte RegAmbientTemp { get { return _regAmbientTemp; } set { EnsureRegisterMapMutable("RegAmbientTemp"); _regAmbientTemp = value; } }
+        public byte RegDdrTemp { get { return _regDdrTemp; } set { EnsureRegisterMapMutable("RegDdrTemp"); _regDdrTemp = value; } }
+        public byte RegDcVoltsAdc { get { return _regDcVoltsAdc; } set { EnsureRegisterMapMutable("RegDcVoltsAdc"); _regDcVoltsAdc = value; } }
+        public bool HasDualFans { get { return _hasDualFans; } set { EnsureRegisterMapMutable("HasDualFans"); _hasDualFans = value; } }
+        public bool UsesSuperIoControl { get { return _usesSuperIoControl; } set { EnsureRegisterMapMutable("UsesSuperIoControl"); _usesSuperIoControl = value; } }
 
         public bool IsReadOnly
         {
@@ -92,9 +120,32 @@ namespace MiniFanControl
             get { return _capabilitiesFrozen; }
         }
 
+        public bool IsRegisterMapFrozen
+        {
+            get { return _registerMapFrozen; }
+        }
+
         internal void FreezeCapabilities()
         {
             _capabilitiesFrozen = true;
+            _registerMapFrozen = true;
+        }
+
+        internal void FreezeRegisterMap()
+        {
+            _registerMapFrozen = true;
+        }
+
+        /// <summary>True when this profile is a known model temporarily held read-only pending physical hardware verification.</summary>
+        public bool IsAwaitingVerificationReadOnly
+        {
+            get
+            {
+                if (!IsReadOnly || string.IsNullOrEmpty(Id)) return false;
+                return string.Equals(Id, "gmktec-k8plus", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Id, "gmktec-k11", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Id, "gmktec-evox1", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         /// <summary>True when this profile is the unverified fail-closed fallback ("unknown-safe").</summary>
@@ -118,6 +169,18 @@ namespace MiniFanControl
         public DeviceProfile Clone()
         {
             return (DeviceProfile)MemberwiseClone();
+        }
+
+        /// <summary>
+        /// Creates a shallow copy whose register-map offsets can be customized by explicit user config
+        /// overrides while keeping trust/write-authorization capabilities permanently frozen.
+        /// Call <see cref="FreezeRegisterMap"/> once overrides have been applied.
+        /// </summary>
+        internal DeviceProfile CloneForRegisterOverride()
+        {
+            DeviceProfile copy = (DeviceProfile)MemberwiseClone();
+            copy._registerMapFrozen = false;
+            return copy;
         }
 
         private static DeviceProfile CreateBuiltIn(DeviceProfile p, bool verifiedWritable)
@@ -638,7 +701,6 @@ namespace MiniFanControl
             p.TrustLevel = ProfileTrustLevel.UserCreated;
             p.IsReadOnly = true;
             p.IsVerified = false;
-            p.FreezeCapabilities();
 
             // Default fallback registers
             p.RegCpuTemp = 0x70;
@@ -706,6 +768,7 @@ namespace MiniFanControl
                 }
             }
 
+            p.FreezeCapabilities();
             return p;
         }
     }
@@ -803,16 +866,31 @@ namespace MiniFanControl
                 return DeviceProfile.FindProfile("gmktec-evox1");
             if (combined.Contains("ADREAMER") || combined.Contains("ARIESBOX") || combined.Contains("PB07"))
                 return DeviceProfile.FindProfile("adreamer-ariesbox10");
+
+            // Exact GMKtec product-name matchers MUST precede fuzzy CPU-number fallbacks:
+            // GMKtec NucBox K12 ships with both Ryzen 7 H 255 and Ryzen 7 8845HS — matching "8845"
+            // first would wrongly demote verified K12 8845HS units to read-only K8 Plus.
+            if (combined.Contains("NUCBOX K12") || combined.Contains("NUCBOX_K12")
+                || (combined.Contains("GMKTEC") && combined.Contains("K12")))
+                return DeviceProfile.FindProfile("gmktec-k12");
             if (combined.Contains("NUCBOX K11") || combined.Contains("NUCBOX_K11")
-                || (combined.Contains("GMKTEC") && (combined.Contains("K11") || combined.Contains("8945"))))
+                || (combined.Contains("GMKTEC") && combined.Contains("K11")))
                 return DeviceProfile.FindProfile("gmktec-k11");
             if (combined.Contains("NUCBOX K8") || combined.Contains("NUCBOX_K8")
                 || combined.Contains("K8 PLUS") || combined.Contains("K8_PLUS")
-                || (combined.Contains("GMKTEC") && (combined.Contains("K8") || combined.Contains("8845"))))
+                || (combined.Contains("GMKTEC") && combined.Contains("K8")))
                 return DeviceProfile.FindProfile("gmktec-k8plus");
-            if (combined.Contains("NUCBOX K12") || combined.Contains("NUCBOX_K12")
-                || (combined.Contains("GMKTEC") && (combined.Contains("K12") || combined.Contains("H 255") || combined.Contains("H255"))))
-                return DeviceProfile.FindProfile("gmktec-k12");
+
+            // Fuzzy GMKtec CPU-number fallbacks (only when SMBIOS product/board strings omit the model name)
+            if (combined.Contains("GMKTEC"))
+            {
+                if (combined.Contains("H 255") || combined.Contains("H255"))
+                    return DeviceProfile.FindProfile("gmktec-k12");
+                if (combined.Contains("8945"))
+                    return DeviceProfile.FindProfile("gmktec-k11");
+                if (combined.Contains("8845"))
+                    return DeviceProfile.FindProfile("gmktec-k8plus");
+            }
             return DeviceProfile.FindProfile("unknown-safe");
         }
 

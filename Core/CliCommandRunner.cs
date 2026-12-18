@@ -907,6 +907,9 @@ namespace MiniFanControl
                 Console.WriteLine("  State Topic:    " + cfg.StateTopic);
                 Console.WriteLine("  Avail Topic:    " + cfg.AvailabilityTopic);
                 Console.WriteLine("  HA Discovery:   " + (cfg.HomeAssistantDiscovery ? ("Yes (" + cfg.ResolvedHomeAssistantPrefix + ")") : "No"));
+                Console.WriteLine("  Publish App:    " + (cfg.PublishActiveApp ? "Yes (opt-in)" : "No (suppressed for privacy)"));
+                if (!cfg.UseTls && (!string.IsNullOrWhiteSpace(cfg.Username) || !string.IsNullOrEmpty(cfg.Password)))
+                    Console.WriteLine("  Security Note:  WARNING - MQTT credentials are configured without TLS encryption.");
                 return 0;
             }
 

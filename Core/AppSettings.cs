@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace MiniFanControl
 {
@@ -17,6 +19,7 @@ namespace MiniFanControl
         public bool UseFahrenheit = false;
         public bool ShowSetupAssistant = true;
         public bool ShowDriverInstallPrompt = true;
+        public bool ShownReadOnlyUpgradeNotice = false;
         public bool AllowLegacyWinRing0 = false;
         public bool SilentSleepStandby = true;
         public bool AutoPauseForAntiCheat = false;
@@ -416,7 +419,7 @@ namespace MiniFanControl
             {
                 if (!profCloned && prof != null)
                 {
-                    prof = prof.Clone();
+                    prof = prof.CloneForRegisterOverride();
                     profCloned = true;
                     if (sysInfo != null) sysInfo.MatchedProfile = prof;
                     if (hw != null) hw.Profile = prof;
@@ -537,6 +540,7 @@ namespace MiniFanControl
                 else if (k == "HasDualFans") { HasDualFans = ParseBool(v); validEntries++; }
                 else if (k == "ShowSetupAssistant") { ShowSetupAssistant = ParseBool(v); validEntries++; }
                 else if (k == "ShowDriverInstallPrompt") { ShowDriverInstallPrompt = ParseBool(v); validEntries++; }
+                else if (k == "ShownReadOnlyUpgradeNotice") { ShownReadOnlyUpgradeNotice = ParseBool(v); validEntries++; }
                 else if (k == "AllowLegacyWinRing0")
                 {
                     AllowLegacyWinRing0 = ParseBool(v);
@@ -551,6 +555,7 @@ namespace MiniFanControl
                         DeviceProfile explicitProf = DeviceProfile.FindProfile(v);
                         if (explicitProf != null)
                         {
+                            if (profCloned && prof != null) prof.FreezeRegisterMap();
                             prof = explicitProf;
                             profCloned = false;
                             if (sysInfo != null) sysInfo.MatchedProfile = explicitProf;
@@ -593,7 +598,87 @@ namespace MiniFanControl
                     { hw.AccessMethod = HardwareBackend.EcAccessMethod.Mmio; validEntries++; }
                 }
             }
+            if (profCloned && prof != null)
+            {
+                prof.FreezeRegisterMap();
+            }
             return validEntries > 0;
+        }
+
+        private static bool ContainsProtectedSecret(string[] lines)
+        {
+            if (lines == null) return false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] != null && lines[i].StartsWith("MqttPasswordEnc=", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsInSharedProgramData(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (string.IsNullOrEmpty(progData)) return false;
+                string full = Path.GetFullPath(path);
+                string pdFull = Path.GetFullPath(progData);
+                return full.StartsWith(pdFull, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Restricts NTFS file permissions on config files containing DPAPI secrets or stored in
+        /// %ProgramData%\MiniFanControl so non-admin local users cannot read encrypted MQTT credentials.
+        /// Grants access strictly to LocalSystem, Built-in Administrators, and the creating user.
+        /// </summary>
+        internal static bool TryHardenConfigFileAcl(string filePath)
+        {
+            string err;
+            return TryHardenConfigFileAcl(filePath, out err);
+        }
+
+        internal static bool TryHardenConfigFileAcl(string filePath, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            {
+                error = "File not found.";
+                return false;
+            }
+            try
+            {
+                SecurityIdentifier sysSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+                SecurityIdentifier adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                string sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
+                try
+                {
+                    WindowsIdentity cur = WindowsIdentity.GetCurrent();
+                    if (cur != null && cur.User != null && !cur.User.Equals(sysSid) && !cur.User.Equals(adminSid))
+                    {
+                        sddl += "(A;;FA;;;" + cur.User.Value + ")";
+                    }
+                }
+                catch { }
+
+                FileSecurity sec = new FileSecurity();
+                sec.SetSecurityDescriptorSddlForm(sddl, AccessControlSections.Access);
+
+#if NET8_0_OR_GREATER
+                FileSystemAclExtensions.SetAccessControl(new FileInfo(filePath), sec);
+#else
+                File.SetAccessControl(filePath, sec);
+#endif
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+                return false;
+            }
         }
 
         public static void WriteAllLinesAtomic(string path, string[] lines)
@@ -603,9 +688,12 @@ namespace MiniFanControl
             {
                 Directory.CreateDirectory(dir);
             }
+            bool shouldHardenAcl = ContainsProtectedSecret(lines) || IsInSharedProgramData(path);
             string tmpPath = path + ".tmp";
             string bakPath = path + ".bak";
             File.WriteAllLines(tmpPath, lines);
+            if (shouldHardenAcl)
+                TryHardenConfigFileAcl(tmpPath);
             if (File.Exists(path))
             {
                 try
@@ -621,6 +709,11 @@ namespace MiniFanControl
             else
             {
                 File.Move(tmpPath, path);
+            }
+            if (shouldHardenAcl)
+            {
+                TryHardenConfigFileAcl(path);
+                if (File.Exists(bakPath)) TryHardenConfigFileAcl(bakPath);
             }
         }
 
@@ -641,6 +734,7 @@ namespace MiniFanControl
                 lines.Add("UseFahrenheit=" + (UseFahrenheit ? "1" : "0"));
                 lines.Add("ShowSetupAssistant=" + (ShowSetupAssistant ? "1" : "0"));
                 lines.Add("ShowDriverInstallPrompt=" + (ShowDriverInstallPrompt ? "1" : "0"));
+                if (ShownReadOnlyUpgradeNotice) lines.Add("ShownReadOnlyUpgradeNotice=1");
                 if (AllowLegacyWinRing0) lines.Add("AllowLegacyWinRing0=1");
                 lines.Add("SilentSleepStandby=" + (SilentSleepStandby ? "1" : "0"));
                 lines.Add("AutoPauseForAntiCheat=" + (AutoPauseForAntiCheat ? "1" : "0"));

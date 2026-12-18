@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (171/171 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (172/172 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 171 automated self-tests (standalone Windows build)
+# Run all 172 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 171-Test Catalog
+## Full 172-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -206,4 +206,5 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 168. **Gaming & Thermal Session Summary Reports (.txt/.json), Run History & Continuous CSV/JSONL Disk Logger**: Verifies automatic per-game `SessionRunEntry` Run History tracking across multi-game sessions, thermal throttle & ≥90°C tripwire event counting, `.txt` / `.json` Gaming & Thermal Session Summary export, buffer JSONL export, and continuous streaming `SessionTelemetryLogger` writes in both CSV and JSONL formats.
 169. **OSD OLED Safe Preset & Pixel Shift, In-Overlay Run History Mini-Table & Full-Width Edge Strip Layout**: Verifies `OsdOverlayConfig.ApplyPresetOledSafe` / `ApplyPresetByName("OLED Safe")`, settings persistence round-trip (`OsdEdgeStrip`, `OsdOledSafeMode`, `OsdOledPixelShift`, `OsdShowRunHistory`), 12-step ±2 px orbital 60 s pixel-shift cadence + exact origin restoration on disable, full-width Edge Strip sizing, OLED low-luminance painting, edge-clamped Digital Foundry chart labels, and Run History mini-table rendering in both horizontal and vertical layouts.
 170. **Zero-Dependency MQTT 3.1.1 Telemetry Publisher, Home Assistant Auto-Discovery & DPAPI Config Round-Trip**: Verifies Win32 DPAPI secret encryption (`dpapi:` prefix, plaintext exclusion, fail-closed rejection), `MqttConfig` topic/slug sanitization and config persistence round-trip, Home Assistant `sensor` + `binary_sensor` discovery generation, end-to-end MQTT 3.1.1 `CONNECT`/`CONNACK`/`PUBLISH`/`DISCONNECT` + LWT `online`/`offline` delivery against an ephemeral local loopback TCP mock broker (both one-shot `TestConnection` and live background `MqttTelemetryPublisher`), dialog construction, and CLI driver-preload gating.
-171. **PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96↔144↔192 DPI Dialogs, MainForm & Pixel-Unit OSD)**: Verifies `app.manifest` declares native `PerMonitorV2`, validates `DpiScaler` clamping/math, confirms zero-drift `96 → 144 (150%) → 192 (200%) → 96 DPI` transitions with zero clipping on dialogs, verifies `MainForm` Advanced & Basic Mode dynamic scaling + `TelemetryTileControl` rendering at 150% DPI, and confirms `CapFrameXOverlayForm` scales smoothly at 150% DPI with `GraphicsUnit.Pixel` fonts.
+171. **PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96↔144↔192 DPI Dialogs, MainForm & Pixel-Unit OSD)**: Verifies `app.manifest` declares native `PerMonitorV2`, validates `DpiScaler` clamping/math, confirms zero-drift `96 → 144 (150%) → 192 (200%) → 96 DPI` transitions with zero clipping on dialogs (including multiline `TextBox` scaling & non-overlapping footer buttons in `ThemedInfoDialog`), verifies `MainForm` Advanced & Basic Mode dynamic scaling + `TelemetryTileControl` rendering at 150% DPI, and confirms `CapFrameXOverlayForm` scales smoothly at 150% DPI with `GraphicsUnit.Pixel` fonts.
+172. **Session Logger Size/Daily Rotation, Retention Cap, Clear Logs & DPAPI Config ACL Hardening**: Verifies 10 MB / daily CSV segment rotation, 10-file retention pruning, `ClearLogDirectory` preserving the active log file, and hardened NTFS ACLs (inheritance removed, no `Users` allow rule) on config files containing `MqttPasswordEnc=`.

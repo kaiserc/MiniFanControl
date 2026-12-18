@@ -30,6 +30,12 @@ namespace MiniFanControl
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetThreadDpiAwarenessContext();
+
+        [DllImport("user32.dll")]
+        private static extern bool AreDpiAwarenessContextsEqual(IntPtr dpiContextA, IntPtr dpiContextB);
+
         [DllImport("shcore.dll")]
         private static extern int SetProcessDpiAwareness(int awareness);
 
@@ -62,17 +68,21 @@ namespace MiniFanControl
                     _perMonitorV2Enabled = true;
                     return true;
                 }
+                // If already configured by app.manifest, verify whether PerMonitorV2 is genuinely active
+                // rather than assuming E_ACCESSDENIED means PMv2 on older pre-1703 Windows builds.
+                IntPtr currentCtx = GetThreadDpiAwarenessContext();
+                if (currentCtx != IntPtr.Zero && AreDpiAwarenessContextsEqual(currentCtx, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+                {
+                    _perMonitorV2Enabled = true;
+                    return true;
+                }
             }
             catch { }
 
             try
             {
-                int hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
-                if (hr == 0 || hr == unchecked((int)0x80070005)) // S_OK or E_ACCESSDENIED (already set by manifest)
-                {
-                    _perMonitorV2Enabled = true;
-                    return true;
-                }
+                SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
+                return _perMonitorV2Enabled;
             }
             catch { }
 
@@ -462,7 +472,21 @@ namespace MiniFanControl
                     c.Margin = ScalePadding(b.Margin, scale);
                     c.Location = ScalePoint(b.Location, scale);
 
-                    if (!b.AutoSize)
+                    if (c is TextBoxBase)
+                    {
+                        // WinForms TextBoxBase.AutoSize defaults to true even for Multiline TextBoxes
+                        // and never auto-sizes width; always scale TextBox dimensions explicitly.
+                        Size scaledSz = ScaleSize(b.Size, scale);
+                        if (((TextBoxBase)c).Multiline)
+                        {
+                            c.Size = scaledSz;
+                        }
+                        else
+                        {
+                            c.Width = scaledSz.Width;
+                        }
+                    }
+                    else if (!b.AutoSize)
                     {
                         Size scaledSz = ScaleSize(b.Size, scale);
                         if (c is ComboBox)

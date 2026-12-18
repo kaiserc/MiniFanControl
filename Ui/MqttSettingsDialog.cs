@@ -28,6 +28,8 @@ namespace MiniFanControl
         private NumericUpDown _intervalNum;
         private CheckBox _haDiscoveryCb;
         private TextBox _haPrefixTb;
+        private CheckBox _publishActiveAppCb;
+        private Label _tlsWarningLbl;
         private Label _topicPreviewLbl;
         private Label _statusLbl;
         private Button _testBtn;
@@ -56,7 +58,7 @@ namespace MiniFanControl
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(520, 496);
+            ClientSize = new Size(520, 534);
             Font = new Font("Segoe UI", 9f);
             BackColor = _pal.Bg;
             ForeColor = _pal.Text;
@@ -134,16 +136,32 @@ namespace MiniFanControl
             {
                 if (_tlsCb.Checked && _portNum.Value == 1883) _portNum.Value = 8883;
                 else if (!_tlsCb.Checked && _portNum.Value == 8883) _portNum.Value = 1883;
+                UpdatePreviewAndEnabledState();
             };
             Controls.Add(_tlsCb);
 
             y += 30;
             AddLabel("Username (optional):", lblX, y + 3, lblW);
             _userTb = AddTextBox(_result.Username ?? "", ctlX, y, 160);
+            _userTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
             AddLabel("Password:", 330, y + 3, 64);
             _passTb = AddTextBox(_result.Password ?? "", 396, y, 108);
             _passTb.UseSystemPasswordChar = true;
+            _passTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
+
+            y += 28;
+            _tlsWarningLbl = new Label
+            {
+                Text = "⚠ Warning: Credentials are sent unencrypted when TLS is off. Enable TLS (port 8883) on shared networks.",
+                Location = new Point(16, y),
+                Size = new Size(488, 28),
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                ForeColor = _pal.IsDark ? Color.FromArgb(0xFB, 0xBF, 0x24) : Color.FromArgb(0xB4, 0x53, 0x09),
+                Visible = false,
+                UseMnemonic = false
+            };
+            Controls.Add(_tlsWarningLbl);
 
             y += 34;
             AddLabel("Topic Prefix:", lblX, y + 3, lblW);
@@ -177,7 +195,19 @@ namespace MiniFanControl
             _haPrefixTb = AddTextBox(_result.ResolvedHomeAssistantPrefix, ctlX, y, 160);
             _haPrefixTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
-            y += 34;
+            y += 30;
+            _publishActiveAppCb = new CheckBox
+            {
+                Text = "Include active game / application process name in telemetry JSON (privacy opt-in)",
+                Checked = _result.PublishActiveApp,
+                Location = new Point(lblX, y),
+                Size = new Size(488, 22),
+                UseMnemonic = false
+            };
+            Win11VisualStyle.EnableThemedCheckBox(_publishActiveAppCb, () => _pal);
+            Controls.Add(_publishActiveAppCb);
+
+            y += 30;
             _topicPreviewLbl = new Label
             {
                 Location = new Point(16, y),
@@ -313,6 +343,12 @@ namespace MiniFanControl
             target.HomeAssistantDiscovery = _haDiscoveryCb.Checked;
             target.HomeAssistantPrefix = MqttConfig.SanitizeTopicPath(_haPrefixTb.Text);
             if (string.IsNullOrEmpty(target.HomeAssistantPrefix)) target.HomeAssistantPrefix = "homeassistant";
+            target.PublishActiveApp = _publishActiveAppCb != null && _publishActiveAppCb.Checked;
+        }
+
+        internal bool IsPlaintextCredentialsWarningVisible
+        {
+            get { return _tlsWarningLbl != null && !_tlsCb.Checked && (!string.IsNullOrWhiteSpace(_userTb.Text) || !string.IsNullOrEmpty(_passTb.Text)) && _tlsWarningLbl.Text.Contains("unencrypted"); }
         }
 
         private void UpdatePreviewAndEnabledState()
@@ -328,6 +364,15 @@ namespace MiniFanControl
             _intervalNum.Enabled = on;
             _haDiscoveryCb.Enabled = on;
             _haPrefixTb.Enabled = on && _haDiscoveryCb.Checked;
+            if (_publishActiveAppCb != null) _publishActiveAppCb.Enabled = on;
+
+            bool hasCredsWithoutTls = !_tlsCb.Checked
+                && (!string.IsNullOrWhiteSpace(_userTb.Text) || !string.IsNullOrEmpty(_passTb.Text));
+            if (_tlsWarningLbl != null)
+            {
+                _tlsWarningLbl.Visible = hasCredsWithoutTls;
+                _tlsWarningLbl.Refresh();
+            }
 
             MqttConfig tmp = new MqttConfig();
             ReadFieldsInto(tmp);

@@ -195,7 +195,7 @@ namespace MiniFanControl
                 Cursor = Cursors.Hand
             };
             _presetOledBtn.Click += (s, e) => ApplyPreset("OLED Safe", () => _osd.ApplyPresetOledSafe(HasDualFans()));
-            SetTip(_presetOledBtn, "Preset: Burn-in friendly OLED overlay (muted low-luminance text, no bright borders, 65% opacity, and ±2 px pixel shift every 60s)");
+            SetTip(_presetOledBtn, "Preset: OLED burn-in mitigation overlay (muted low-luminance text, no bright borders, 65% opacity, and ±2 px pixel shift every 60s)");
             Controls.Add(_presetOledBtn);
 
             _toggleOverlayBtn = new Button
@@ -483,7 +483,7 @@ namespace MiniFanControl
                 "Show GPU junction hotspot temperature (HS °C) when available"), 2);
             _showGpuLoadCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY, colW, cbH, "GPU Load & Clock", _osd.ShowGpuLoad, v => { _osd.ShowGpuLoad = v; RaiseConfigChanged(); }, null), 2);
             _showRadeonCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[3], curY, colW, cbH, "Radeon Feature Tags", _osd.ShowRadeon, v => { _osd.ShowRadeon = v; RaiseConfigChanged(); },
-                "Display compact pill tags for active AMD Radeon features (FreeSync, Anti-Lag, AFMF, Chill, Boost, RSR, RIS)"), 2);
+                "Display detected AMD driver features (FreeSync, Anti-Lag, AFMF, Chill, Boost, RSR, RIS, FSR configured in Adrenalin) plus live runtime FSR4/FG badges from AMD HKIDs and CapFrameX shared memory"), 2);
             _showDriverVerCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[0], curY + rowStep, colW, cbH, "Radeon Driver Version", _osd.ShowDriverVer, v => { _osd.ShowDriverVer = v; RaiseConfigChanged(); },
                 "Show the installed AMD Radeon Software (Adrenalin) driver version on the OSD"), 2);
             _showRadeonExtTagsCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[1], curY + rowStep, colW, cbH, "SAM, EnhSync & FRTC Tags", _osd.ShowRadeonExtTags, v => { _osd.ShowRadeonExtTags = v; RaiseConfigChanged(); },
@@ -639,7 +639,7 @@ namespace MiniFanControl
             {
                 _osd.OledPixelShift = v;
                 RaiseConfigChanged();
-            }, "Gently orbit the overlay by 1 pixel every 60 seconds within a ±2 px radius to prevent OLED burn-in."), 4);
+            }, "Gently orbit the overlay by 1 pixel every 60 seconds within a ±2 px radius for OLED burn-in mitigation."), 4);
             _showRunHistoryCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY + rowStep * 3, colW, cbH, "Run History (Last 3)", _osd.ShowRunHistory, v =>
             {
                 _osd.ShowRunHistory = v;

@@ -2509,17 +2509,27 @@ namespace MiniFanControl
                             && mf.TestLiveCanvas.Visible && mf.TestLiveCanvas.Enabled
                             && mf.TestCurveCanvas.Visible && mf.TestCurveCanvas.Enabled;
 
-                        // Conflicting hardware-write controls must be locked during active sweep
+                        // Conflicting hardware-write controls & mode buttons must be locked during active sweep
+                        bool modeButtonsLocked = true;
+                        for (int mbi = 0; mbi < mf.TestModeButtons.Length; mbi++)
+                        {
+                            if (mf.TestModeButtons[mbi] != null && mf.TestModeButtons[mbi].Enabled)
+                                modeButtonsLocked = false;
+                        }
                         bool writeControlsLocked = !mf.TestFan1Slider.Enabled && !mf.TestFan2Slider.Enabled
                             && !mf.TestAllAutoBtn.Enabled && !mf.TestAutoTuneCustomBtn.Enabled
-                            && !mf.TestBiosModeButtons[0].Enabled;
+                            && !mf.TestBiosModeButtons[0].Enabled && modeButtonsLocked;
 
-                        // Verify manual fan write & Reset Auto are blocked against DemoBackend during sweep
+                        // Verify manual fan write, Reset Auto & ApplyMode are blocked during sweep
+                        FanCurveProfile profileBeforeMode = mf.ApuProfile;
                         mf.DemoBackend.SetFan(1, 55);
                         int rpmBefore = mf.DemoBackend.GetStatus().Fan1Pct;
                         mf.TestSetFanManual(1, 95);
                         mf.TestApplyAutoAll();
-                        bool directWritesBlocked = (mf.DemoBackend.GetStatus().Fan1Pct == rpmBefore && mf.DemoBackend.GetStatus().Fan1Manual == 1);
+                        mf.TestApplyMode(1);
+                        bool directWritesBlocked = (mf.DemoBackend.GetStatus().Fan1Pct == rpmBefore
+                            && mf.DemoBackend.GetStatus().Fan1Manual == 1
+                            && mf.ApuProfile == profileBeforeMode);
 
                         // Stream live calibration telemetry -> graphs & session history must update live
                         int samplesBefore = mf.TestSessionStats.SampleCount;
@@ -2538,11 +2548,12 @@ namespace MiniFanControl
                             && mf.TestCurveCanvas.CurrentApuTemp == 54
                             && mf.TestCurveCanvas.CurrentFan1Rpm == 0;
 
-                        // Finish calibration -> write controls & worker unlock cleanly
+                        // Finish calibration -> write controls, mode buttons & worker unlock cleanly
                         mf.TestSetCalibrationRunning(false);
                         bool unlockedAfterSweep = !mf.IsCalibrationRunning && !mf.TestHwWorkerPaused
                             && mf.TestFan1Slider.Enabled && mf.TestAllAutoBtn.Enabled
-                            && mf.TestAutoTuneCustomBtn.Enabled && mf.TestBiosModeButtons[0].Enabled;
+                            && mf.TestAutoTuneCustomBtn.Enabled && mf.TestBiosModeButtons[0].Enabled
+                            && (mf.TestModeButtons[0] == null || mf.TestModeButtons[0].Enabled);
 
                         // Apply result -> updates calibration floors and fires chained callback
                         FanCalibrationResult mockRes = new FanCalibrationResult
@@ -2586,8 +2597,9 @@ namespace MiniFanControl
             string p0QualDetail = "";
             try
             {
-                // 1. Only physically verified models (GMKtec K12, TOPC TS-12C, KTHIN/Recoreqich K8) allow active writes
+                // 1. Only physically verified models (GMKtec K12 [H 255 AND 8845HS], TOPC TS-12C, KTHIN/Recoreqich K8) allow active writes
                 DeviceProfile mK12 = SystemHardwareInfo.MatchProfile("NucBox K12", "GMKtec", "AMD Ryzen 7 H 255", "GMKtec");
+                DeviceProfile mK12_8845 = SystemHardwareInfo.MatchProfile("NucBox K12", "NucBox K12", "AMD Ryzen 7 8845HS", "GMKtec");
                 DeviceProfile mTs12c = SystemHardwareInfo.MatchProfile("TS-12C", "TOPC", "AMD Ryzen AI 9 HX 370", "TOPC");
                 DeviceProfile mKthinK8 = SystemHardwareInfo.MatchProfile("K8", "Default string", "AMD Ryzen AI 9 HX PRO 370", "Recoreqich");
 
@@ -2602,17 +2614,24 @@ namespace MiniFanControl
                 DeviceProfile mLegacyHx = DeviceProfile.FindProfile("ryzen-hx370-ec");
 
                 bool verifiedWritableOk = mK12.Id == "gmktec-k12" && mK12.AllowsActiveWriteControl
+                    && mK12_8845.Id == "gmktec-k12" && mK12_8845.AllowsActiveWriteControl
                     && mTs12c.Id == "topc-ts12c" && mTs12c.AllowsActiveWriteControl
                     && mKthinK8.Id == "recoreqich-k8" && mKthinK8.AllowsActiveWriteControl
                     && mLegacyHx.Id == "topc-ts12c" && mLegacyHx.AllowsActiveWriteControl;
 
-                bool unverifiedReadOnlyOk = mK8Plus.Id == "gmktec-k8plus" && !mK8Plus.AllowsActiveWriteControl && mK8Plus.IsReadOnly
-                    && mK11.Id == "gmktec-k11" && !mK11.AllowsActiveWriteControl && mK11.IsReadOnly
-                    && mEvoX1.Id == "gmktec-evox1" && !mEvoX1.AllowsActiveWriteControl && mEvoX1.IsReadOnly
-                    && mAries.Id == "adreamer-ariesbox10" && !mAries.AllowsActiveWriteControl
+                bool unverifiedReadOnlyOk = mK8Plus.Id == "gmktec-k8plus" && !mK8Plus.AllowsActiveWriteControl && mK8Plus.IsReadOnly && mK8Plus.IsAwaitingVerificationReadOnly
+                    && mK11.Id == "gmktec-k11" && !mK11.AllowsActiveWriteControl && mK11.IsReadOnly && mK11.IsAwaitingVerificationReadOnly
+                    && mEvoX1.Id == "gmktec-evox1" && !mEvoX1.AllowsActiveWriteControl && mEvoX1.IsReadOnly && mEvoX1.IsAwaitingVerificationReadOnly
+                    && mAries.Id == "adreamer-ariesbox10" && !mAries.AllowsActiveWriteControl && !mAries.IsAwaitingVerificationReadOnly
                     && mKthinPro.Id == "unknown-safe" && !mKthinPro.AllowsActiveWriteControl
                     && mGeneric.Id == "generic-it5570e" && !mGeneric.AllowsActiveWriteControl && mGeneric.IsReadOnly
                     && mLegacyK8.Id == "gmktec-k8plus" && !mLegacyK8.AllowsActiveWriteControl;
+
+                // Built-in register maps must be immutable after validation
+                bool regMapFrozenOk = mK12.IsRegisterMapFrozen && mK8Plus.IsRegisterMapFrozen;
+                try { mK12.RegCpuTemp = 0x79; regMapFrozenOk = false; } catch (InvalidOperationException) { }
+                try { mK12.EcBaseAddress = 0xFE0B0500UL; regMapFrozenOk = false; } catch (InvalidOperationException) { }
+                try { mK12.RegFan1Ctrl = 0x99; regMapFrozenOk = false; } catch (InvalidOperationException) { }
 
                 // Confirm HardwareBackend blocks writes on all unverified built-in profiles
                 bool hwFailClosedOk = true;
@@ -2645,9 +2664,9 @@ namespace MiniFanControl
                     && !UpdateChecker.TryParseSemVer("01.6.0", out svMaj, out svMin, out svPat, out svPre)
                     && !UpdateChecker.TryParseSemVer("1.6.0+", out svMaj, out svMin, out svPat, out svPre);
 
-                p0QualOk = verifiedWritableOk && unverifiedReadOnlyOk && hwFailClosedOk && burstSlewOk && strictSemverOk;
-                p0QualDetail = string.Format("VerifiedWritable={0}, UnverifiedRO={1}, HwFailClosed={2}, BurstSlewMs={3}, StrictSemVer={4}",
-                    verifiedWritableOk, unverifiedReadOnlyOk, hwFailClosedOk, burstElapsed, strictSemverOk);
+                p0QualOk = verifiedWritableOk && unverifiedReadOnlyOk && regMapFrozenOk && hwFailClosedOk && burstSlewOk && strictSemverOk;
+                p0QualDetail = string.Format("VerifiedWritable={0}, UnverifiedRO={1}, RegMapFrozen={2}, HwFailClosed={3}, BurstSlewMs={4}, StrictSemVer={5}",
+                    verifiedWritableOk, unverifiedReadOnlyOk, regMapFrozenOk, hwFailClosedOk, burstElapsed, strictSemverOk);
             }
             catch (Exception ex) { p0QualDetail = ex.Message; }
             Check(p0QualOk,
@@ -2955,32 +2974,50 @@ namespace MiniFanControl
                     && rtCfg.ResolvedNodeId == "gmktec_k12_lab"
                     && rtCfg.HomeAssistantDiscovery && rtCfg.PublishIntervalSeconds == 1;
 
-                // 2) Home Assistant discovery & state JSON checks (estimated DDR omitted, measured DDR included)
+                // 2) Home Assistant discovery & state JSON checks (sensor validity, estimated power, privacy active_app toggle)
                 List<HomeAssistantMqttFormatter.DiscoveryEntry> discDual = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "GMKtec NucBox K12", true);
                 List<HomeAssistantMqttFormatter.DiscoveryEntry> discSingle = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "Single Fan PC", false);
+                List<string> obsoleteSingle = HomeAssistantMqttFormatter.BuildObsoleteDiscoveryTopics(rtCfg, false);
                 FanStatus sampleSt = new FanStatus
                 {
                     SampledUtc = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc),
-                    CpuTemp = 64, GpuTemp = 58, NvmeTemp = 44, DdrTemp = 48, IsDdrEstimated = false,
-                    ApuPowerWatts = 38, CpuLoadPct = 27, GfxActivityPct = 19, RamLoadPct = 42,
+                    CpuTemp = 64, GpuTemp = 58, HasValidCpuTemp = true, HasValidGpuTemp = true, EcReadSucceeded = true,
+                    NvmeTemp = 44, DdrTemp = 48, IsDdrEstimated = false,
+                    ApuPowerWatts = 38, IsApuPowerEstimated = false,
+                    CpuLoadPct = 27, GfxActivityPct = 19, RamLoadPct = 42,
                     Fan1Rpm = 2150, Fan1Pct = 52, Fan2Rpm = 1480, Fan2Pct = 40,
-                    Mode = "Balanced", ModeCode = 0, IsThermalThrottling = false
+                    Mode = "Balanced", ModeCode = 0, IsThermalThrottling = false,
+                    RtssProcessName = "Cyberpunk2077.exe"
                 };
-                string stateJson = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true);
-                FanStatus estDdrSt = sampleSt;
-                estDdrSt.IsDdrEstimated = true;
-                string stateJsonEst = HomeAssistantMqttFormatter.BuildStateJson(estDdrSt, "Balanced", "Quiet", "GMKtec NucBox K12", true, true, false);
-                bool fmtOk = discDual.Count == 16 && discSingle.Count == 14
-                    && stateJson.Contains("\"cpu_temp_c\":64") && stateJson.Contains("\"ddr_temp_c\":48") && stateJson.Contains("\"sys_fan_rpm\":1480")
-                    && !stateJsonEst.Contains("\"ddr_temp_c\"") && stateJsonEst.Contains("\"read_only\":true") && stateJsonEst.Contains("\"failsafe_active\":true");
+                string stateJson = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, false);
+                string stateJsonWithApp = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, true);
+                FanStatus invalidSt = sampleSt;
+                invalidSt.HasValidCpuTemp = false;
+                invalidSt.HasValidGpuTemp = false;
+                invalidSt.EcReadSucceeded = false;
+                invalidSt.IsDdrEstimated = true;
+                invalidSt.IsApuPowerEstimated = true;
+                invalidSt.ApuPowerWatts = 0;
+                string stateJsonInvalid = HomeAssistantMqttFormatter.BuildStateJson(invalidSt, "Balanced", "Quiet", "GMKtec NucBox K12", true, true, false, false);
+                bool fmtOk = discDual.Count == 16 && discSingle.Count == 14 && obsoleteSingle.Count == 2
+                    && stateJson.Contains("\"cpu_temp_c\":64") && stateJson.Contains("\"gpu_temp_c\":58")
+                    && stateJson.Contains("\"ddr_temp_c\":48") && stateJson.Contains("\"sys_fan_rpm\":1480")
+                    && stateJson.Contains("\"apu_power_estimated\":false") && stateJson.Contains("\"apu_power_quality\":\"measured\"")
+                    && !stateJson.Contains("\"active_app\"")
+                    && stateJsonWithApp.Contains("\"active_app\":\"Cyberpunk2077.exe\"")
+                    && stateJsonInvalid.Contains("\"cpu_temp_c\":null") && stateJsonInvalid.Contains("\"gpu_temp_c\":null")
+                    && stateJsonInvalid.Contains("\"cpu_temp_valid\":false") && stateJsonInvalid.Contains("\"ec_read_ok\":false")
+                    && stateJsonInvalid.Contains("\"apu_power_w\":null") && stateJsonInvalid.Contains("\"apu_power_estimated\":true")
+                    && !stateJsonInvalid.Contains("\"ddr_temp_c\"") && stateJsonInvalid.Contains("\"read_only\":true") && stateJsonInvalid.Contains("\"failsafe_active\":true");
 
-                // 3) End-to-end local loopback mock MQTT 3.1.1 broker test (TestConnection + live worker + LWT offline)
+                // 3) End-to-end local loopback mock MQTT 3.1.1 broker test (ephemeral TestConnection + live worker + obsolete HA cleanup + final retained offline)
                 mockBroker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
                 mockBroker.Start();
                 int mockPort = ((System.Net.IPEndPoint)mockBroker.LocalEndpoint).Port;
 
                 List<string> receivedTopics = new List<string>();
                 List<string> receivedPayloads = new List<string>();
+                Dictionary<string, string> retainedByTopic = new Dictionary<string, string>(StringComparer.Ordinal);
                 int connectPacketsSeen = 0;
                 int disconnectPacketsSeen = 0;
                 bool stopBroker = false;
@@ -3032,6 +3069,7 @@ namespace MiniFanControl
                                         }
                                         else if (pktType == 3 && remLen >= 2) // PUBLISH
                                         {
+                                            bool retain = (hdr & 0x01) != 0;
                                             int tLen = (body[0] << 8) | body[1];
                                             if (2 + tLen <= remLen)
                                             {
@@ -3041,6 +3079,11 @@ namespace MiniFanControl
                                                 {
                                                     receivedTopics.Add(topic);
                                                     receivedPayloads.Add(payload);
+                                                    if (retain)
+                                                    {
+                                                        if (string.IsNullOrEmpty(payload)) retainedByTopic.Remove(topic);
+                                                        else retainedByTopic[topic] = payload;
+                                                    }
                                                 }
                                             }
                                         }
@@ -3066,13 +3109,28 @@ namespace MiniFanControl
                 rtCfg.Port = mockPort;
                 string testMsg;
                 bool testConnOk = MqttTelemetryPublisher.TestConnection(rtCfg, sampleSt, "GMKtec NucBox K12", true, out testMsg);
+                Thread.Sleep(50);
 
-                // Now test live non-blocking background MqttTelemetryPublisher + graceful offline on Dispose
+                // Critical regression check: TestConnection MUST NOT leave retained availability "online" or retained HA discovery
+                bool testConnCleanState = false;
+                lock (brokerLock)
+                {
+                    testConnCleanState = !retainedByTopic.ContainsKey(rtCfg.AvailabilityTopic)
+                        && retainedByTopic.Count == 0
+                        && receivedTopics.Contains(rtCfg.ConnectionTestTopic);
+                }
+
+                // Now test live non-blocking background MqttTelemetryPublisher (single-fan cleans obsolete sys_fan discovery + graceful offline on Dispose)
                 int livePublished = 0;
                 using (MqttTelemetryPublisher pub = new MqttTelemetryPublisher())
                 {
+                    // Pre-seed a stale retained sys_fan_rpm discovery topic on broker to verify cleanup
+                    lock (brokerLock)
+                    {
+                        retainedByTopic[obsoleteSingle[0]] = "{\"stale\":true}";
+                    }
                     pub.Configure(rtCfg);
-                    pub.EnqueueSample(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true);
+                    pub.EnqueueSample(sampleSt, "Balanced", "Quiet", "Single Fan PC", false, false, false);
                     DateTime deadline = DateTime.UtcNow.AddSeconds(3);
                     while (DateTime.UtcNow < deadline && pub.PublishedCount < 1)
                     {
@@ -3085,6 +3143,7 @@ namespace MiniFanControl
                 try { brokerThread.Join(500); } catch { }
 
                 bool seenOnline = false, seenOffline = false, seenState = false;
+                bool finalRetainedOffline = false, obsoleteCleaned = false;
                 int seenHaConfigs = 0;
                 lock (brokerLock)
                 {
@@ -3093,24 +3152,33 @@ namespace MiniFanControl
                         if (receivedTopics[i] == rtCfg.AvailabilityTopic && receivedPayloads[i] == "online") seenOnline = true;
                         if (receivedTopics[i] == rtCfg.AvailabilityTopic && receivedPayloads[i] == "offline") seenOffline = true;
                         if (receivedTopics[i] == rtCfg.StateTopic && receivedPayloads[i].Contains("\"cpu_temp_c\":64")) seenState = true;
-                        if (receivedTopics[i].StartsWith("homeassistant/", StringComparison.Ordinal) && receivedTopics[i].EndsWith("/config", StringComparison.Ordinal)) seenHaConfigs++;
+                        if (receivedTopics[i].StartsWith("homeassistant/", StringComparison.Ordinal) && receivedTopics[i].EndsWith("/config", StringComparison.Ordinal) && !string.IsNullOrEmpty(receivedPayloads[i])) seenHaConfigs++;
                     }
+                    string finalAvail;
+                    finalRetainedOffline = retainedByTopic.TryGetValue(rtCfg.AvailabilityTopic, out finalAvail) && finalAvail == "offline";
+                    obsoleteCleaned = !retainedByTopic.ContainsKey(obsoleteSingle[0]);
                 }
 
-                // 4) Dialog instantiation + CLI preload guard
+                // 4) Dialog instantiation + plaintext-TLS warning check + CLI preload guard
                 bool uiAndCliOk = !CliCommandRunner.ShouldPreloadDriverForCommand("mqtt-status", false)
                     && !CliCommandRunner.ShouldPreloadDriverForCommand("mqtt-test", false);
                 using (MqttSettingsDialog dlg = new MqttSettingsDialog(rtCfg, "Connected", sampleSt, "GMKtec NucBox K12", true, ThemePreference.Dark, true))
                 {
-                    uiAndCliOk = uiAndCliOk && dlg.UpdatedConfig != null && dlg.UpdatedConfig.Host == "127.0.0.1";
+                    uiAndCliOk = uiAndCliOk && dlg.UpdatedConfig != null && dlg.UpdatedConfig.Host == "127.0.0.1"
+                        && dlg.IsPlaintextCredentialsWarningVisible;
+                }
+                MqttConfig tlsCfg = rtCfg.Clone();
+                tlsCfg.UseTls = true;
+                using (MqttSettingsDialog dlgTls = new MqttSettingsDialog(tlsCfg, "Connected", sampleSt, "GMKtec NucBox K12", true, ThemePreference.Dark, true))
+                {
+                    uiAndCliOk = uiAndCliOk && !dlgTls.IsPlaintextCredentialsWarningVisible;
                 }
 
-                mqttOk = dpapiOk && cfgOk && fmtOk && testConnOk && livePublished >= 1
+                mqttOk = dpapiOk && cfgOk && fmtOk && testConnOk && testConnCleanState && livePublished >= 1
                     && connectPacketsSeen >= 2 && disconnectPacketsSeen >= 2
-                    && seenOnline && seenOffline && seenState && seenHaConfigs >= 32 && uiAndCliOk;
-                mqttDetail = string.Format("Dpapi={0}, Cfg={1}, Fmt={2}, TestConn={3}, LivePub={4}, Conn/Disc={5}/{6}, On/Off/St={7}/{8}/{9}, HaDisc={10}, UiCli={11}",
-                    dpapiOk, cfgOk, fmtOk, testConnOk, livePublished, connectPacketsSeen, disconnectPacketsSeen,
-                    seenOnline, seenOffline, seenState, seenHaConfigs, uiAndCliOk);
+                    && seenOnline && seenOffline && finalRetainedOffline && obsoleteCleaned && seenState && seenHaConfigs >= 14 && uiAndCliOk;
+                mqttDetail = string.Format("Dpapi={0}, Cfg={1}, Fmt={2}, TestConn={3}, CleanTest={4}, LivePub={5}, FinalOff={6}, CleanObs={7}, HaDisc={8}, UiCli={9}",
+                    dpapiOk, cfgOk, fmtOk, testConnOk, testConnCleanState, livePublished, finalRetainedOffline, obsoleteCleaned, seenHaConfigs, uiAndCliOk);
             }
             catch (Exception ex) { mqttDetail = ex.Message; }
             finally
@@ -3169,6 +3237,45 @@ namespace MiniFanControl
                         && szBack96 == sz96;
                 }
 
+                // 3b) Regression: Multiline TextBox inside ThemedInfoDialog MUST scale at 150% / 200% DPI (AutoSize=true trap)
+                bool infoTextBoxScaledOk = false;
+                using (ThemedInfoDialog infoDlg = new ThemedInfoDialog(
+                    "Session Summary", "Session Summary Report", "100 samples • Disk Log: Off", "Sample line 1\nSample line 2",
+                    ThemePreference.Dark, true, 740, 510, "Save Summary (.txt / .json)...", delegate { },
+                    "⏺ Start Disk Log", delegate(ThemedInfoDialog d) { }, false,
+                    "↺ Reset Session", delegate(ThemedInfoDialog d) { }))
+                {
+                    System.Drawing.Size tb96 = infoDlg.TestBodyBox.Size;
+                    DpiScaler.ApplyFormScaleForTest(infoDlg, 144);
+                    System.Drawing.Size tb150 = infoDlg.TestBodyBox.Size;
+                    bool infoButtonsDisjoint150 = true;
+                    List<System.Windows.Forms.Button> infoBtns = new List<System.Windows.Forms.Button>();
+                    foreach (System.Windows.Forms.Control c in infoDlg.Controls)
+                    {
+                        if (c is System.Windows.Forms.Button) infoBtns.Add((System.Windows.Forms.Button)c);
+                    }
+                    for (int bi = 0; bi < infoBtns.Count; bi++)
+                    {
+                        if (infoBtns[bi].Right > infoDlg.ClientSize.Width + 2 || infoBtns[bi].Bottom > infoDlg.ClientSize.Height + 2)
+                            infoButtonsDisjoint150 = false;
+                        for (int bj = bi + 1; bj < infoBtns.Count; bj++)
+                        {
+                            if (infoBtns[bi].Bounds.IntersectsWith(infoBtns[bj].Bounds))
+                                infoButtonsDisjoint150 = false;
+                        }
+                    }
+                    DpiScaler.ApplyFormScaleForTest(infoDlg, 192);
+                    System.Drawing.Size tb200 = infoDlg.TestBodyBox.Size;
+                    DpiScaler.ApplyFormScaleForTest(infoDlg, 96);
+                    System.Drawing.Size tbBack96 = infoDlg.TestBodyBox.Size;
+                    infoTextBoxScaledOk = infoButtonsDisjoint150
+                        && tb150.Width == DpiScaler.Scale(tb96.Width, 1.5f)
+                        && tb150.Height == DpiScaler.Scale(tb96.Height, 1.5f)
+                        && tb200.Width == DpiScaler.Scale(tb96.Width, 2.0f)
+                        && tbBack96 == tb96;
+                }
+                dlgScaleOk = dlgScaleOk && infoTextBoxScaledOk;
+
                 // 4) MainForm Basic + Advanced layout at 150% (144 DPI) & custom control crisp painting
                 bool mainFormDpiOk = false;
                 using (MainForm mf = new MainForm(true, true, true))
@@ -3226,6 +3333,98 @@ namespace MiniFanControl
             Check(dpiOk,
                 "PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96<->144<->192 DPI Dialogs, MainForm & Pixel-Unit OSD)",
                 dpiDetail);
+
+            // 172. Session Logger Size/Daily Rotation, Retention Cap, ClearLogDirectory & Secret Config ACL Hardening
+            bool logAclOk = false;
+            string logAclDetail = "";
+            string rotTmpDir = null;
+            try
+            {
+                rotTmpDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_RotAclTest_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(rotTmpDir);
+                string baseCsv = Path.Combine(rotTmpDir, "session-20261218-000000.csv");
+
+                bool rotCountOk = false, retainedCapOk = false, clearPreservesActiveOk = false;
+                using (SessionTelemetryLogger logger = new SessionTelemetryLogger())
+                {
+                    logger.MaxFileBytes = 320;
+                    logger.MaxRetainedFiles = 3;
+                    string lErr;
+                    bool started = logger.Start(baseCsv, SessionLogFormat.Csv, out lErr);
+                    DateTime day1 = new DateTime(2026, 12, 18, 23, 59, 55, DateTimeKind.Utc);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        FanStatus sRow = new FanStatus
+                        {
+                            SampledUtc = (i < 10) ? day1.AddSeconds(i) : day1.AddDays(1).AddSeconds(i),
+                            CpuTemp = 55 + (i % 5),
+                            GpuTemp = 48,
+                            Fan1Rpm = 1800,
+                            Mode = "Balanced",
+                            RtssProcessName = "benchmark.exe"
+                        };
+                        logger.WriteSample(sRow);
+                    }
+                    string[] csvFiles = Directory.GetFiles(rotTmpDir, "session-*.csv");
+                    rotCountOk = started && logger.RotationCount >= 3;
+                    retainedCapOk = csvFiles.Length <= 3 && csvFiles.Length >= 1;
+
+                    // ClearLogDirectory while excluding the active file must remove sibling segments and keep the active file
+                    int cleared = SessionTelemetryLogger.ClearLogDirectory(rotTmpDir, logger.ActiveFilePath);
+                    string[] afterClear = Directory.GetFiles(rotTmpDir, "session-*.csv");
+                    clearPreservesActiveOk = cleared >= 1 && afterClear.Length == 1
+                        && Path.GetFullPath(afterClear[0]).Equals(Path.GetFullPath(logger.ActiveFilePath), StringComparison.OrdinalIgnoreCase);
+                }
+
+                // Config file containing MqttPasswordEnc= must have hardened NTFS ACLs (inheritance removed, no Users read)
+                string secCfgPath = Path.Combine(rotTmpDir, "secret-test.cfg");
+                AppSettings.WriteAllLinesAtomic(secCfgPath, new string[]
+                {
+                    "MqttEnabled=1",
+                    "MqttPasswordEnc=" + MqttConfig.ProtectSecret("aclTestSecret")
+                });
+                bool aclHardenedOk = false;
+                // Verify ACL hardening directly via TryHardenConfigFileAcl + inspect resulting DACL (diagnostic on failure)
+                string aclDiag = "";
+                try
+                {
+                    string aclSetErr;
+                    bool setOk = AppSettings.TryHardenConfigFileAcl(secCfgPath, out aclSetErr);
+#if NET8_0_OR_GREATER
+                    System.Security.AccessControl.FileSecurity fsSec = System.IO.FileSystemAclExtensions.GetAccessControl(new FileInfo(secCfgPath));
+#else
+                    System.Security.AccessControl.FileSecurity fsSec = File.GetAccessControl(secCfgPath);
+#endif
+                    bool protectedAcl = fsSec.AreAccessRulesProtected;
+                    bool hasUsersAllow = false;
+                    string sddl = "";
+                    try { sddl = fsSec.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access); } catch { }
+                    var usersSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                    foreach (System.Security.AccessControl.FileSystemAccessRule rule in fsSec.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)))
+                    {
+                        if (rule.IdentityReference.Equals(usersSid) && rule.AccessControlType == System.Security.AccessControl.AccessControlType.Allow)
+                            hasUsersAllow = true;
+                    }
+                    aclHardenedOk = setOk && protectedAcl && !hasUsersAllow;
+                    aclDiag = "set=" + setOk + ",prot=" + protectedAcl + ",users=" + hasUsersAllow + ",sddl=" + sddl + (string.IsNullOrEmpty(aclSetErr) ? "" : ",err=" + aclSetErr);
+                }
+                catch (Exception aclEx) { aclHardenedOk = false; aclDiag = aclEx.GetType().Name + ":" + aclEx.Message; }
+
+                logAclOk = rotCountOk && retainedCapOk && clearPreservesActiveOk && aclHardenedOk;
+                logAclDetail = string.Format("Rot={0}, Cap={1}, ClearActive={2}, SecretAcl={3}({4})",
+                    rotCountOk, retainedCapOk, clearPreservesActiveOk, aclHardenedOk, aclDiag);
+            }
+            catch (Exception ex) { logAclDetail = ex.Message; }
+            finally
+            {
+                if (!string.IsNullOrEmpty(rotTmpDir))
+                {
+                    try { Directory.Delete(rotTmpDir, true); } catch { }
+                }
+            }
+            Check(logAclOk,
+                "Session Logger Size/Daily Rotation, Retention Cap, Clear Logs & DPAPI Config ACL Hardening",
+                logAclDetail);
         }
     }
 }

@@ -42,7 +42,12 @@ jobs:
           dotnet build MiniFanControl.csproj -c Release -f net10.0-windows
           dotnet build Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-windows
           dotnet tool install --global dotnet-coverage --version 17.14.2
-          dotnet-coverage collect --output coverage.cobertura.xml --output-format cobertura -- "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe"
+          dotnet-coverage collect --output coverage.cobertura.xml --output-format cobertura -- "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe" | Tee-Object -Variable testOutput
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $summaryMatch = [regex]::Match(($testOutput -join "`n"), 'Result:\s*(\d+)\s+passed,\s*(\d+)\s+failed')
+          if (-not $summaryMatch.Success) { throw "Could not parse runtime test count from MiniFanControl.Tests.exe output." }
+          $runtimeTotal = [int]$summaryMatch.Groups[1].Value + [int]$summaryMatch.Groups[2].Value
+          ./scripts/sync-version.ps1 -Check -ExpectedTestCount $runtimeTotal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "Tests\bin\Release\net10.0-windows\MiniFanControl.Tests.exe" hw-matrix
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

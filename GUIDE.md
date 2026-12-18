@@ -27,7 +27,7 @@ Welcome to the comprehensive user guide and hardware tuning reference for **Mini
    - [Display Modes (Graph, Sparklines, Text)](#display-modes-graph-sparklines-text)
    - [Scale Tiers (100% Std to 185% 4K)](#scale-tiers-100-std-to-185-4k)
    - [Layout Directions: Horizontal Bar, Vertical Stack & Edge Strip](#layout-directions-horizontal-bar-vertical-stack--edge-strip)
-   - [OLED Burn-In Protection & Run History Mini-Table](#oled-burn-in-protection--run-history-mini-table)
+   - [OLED Burn-In Mitigation & Run History Mini-Table](#oled-burn-in-mitigation--run-history-mini-table)
    - [Repositioning, Quick Snaps & Click-Through Lock](#repositioning-quick-snaps--click-through-lock)
    - [Global Keyboard Hotkeys](#global-keyboard-hotkeys)
 6. [Multi-Tool Coexistence, Session Reports & MQTT / Home Assistant](#6-multi-tool-coexistence-session-reports--mqtt--home-assistant)
@@ -428,10 +428,10 @@ Optimized font sizes and graph dimensions for any display resolution:
 - **`▮ Vertical Stack`**: Stacks metrics vertically, ideal for docking along the left or right screen corner.
 - **`⬌ Edge Strip`**: Full-width horizontal strip spanning the top or bottom monitor edge (great for ultrawide monitors and single-line gaming telemetry).
 
-### OLED Burn-In Protection & Run History Mini-Table
+### OLED Burn-In Mitigation & Run History Mini-Table
 - **1-Click `OLED Safe` Preset** (in OSD Studio, right-click menu, or per-game `WorkloadRule` as `"OLED Safe"`): Switches to a low-luminance muted OLED palette (`65%` opacity, no bright accent bars/borders) and enables **Pixel Shift**.
 - **`OLED Low-Lum Mode`**: Softens foreground luminance and removes high-contrast accent stripes/borders without changing your chosen metric layout.
-- **`OLED Pixel Shift (60s)`**: Gently orbits the overlay by `1 px` every `60` seconds within a `±2 px` radius to prevent static pixel burn-in, automatically restoring the exact origin when turned off or dragged/snapped.
+- **`OLED Pixel Shift (60s)`**: Gently orbits the overlay by `1 px` every `60` seconds within a `±2 px` radius for OLED burn-in mitigation (not a guarantee against burn-in), automatically restoring the exact origin when turned off or dragged/snapped.
 - **`Run History (Last 3)` Mini-Table**: Appends a compact 3-row comparison block at the bottom of the OSD displaying your latest game runs (`Game`, `Avg / 1% / 0.1% FPS`, peak CPU temp, and peak APU watts).
 
 ### Repositioning, Quick Snaps & Click-Through Lock
@@ -483,13 +483,13 @@ MiniFanControl eliminates this by implementing the industry-standard HWiNFO-comp
 
 ### Gaming & Thermal Session Summary Reports, Run History & Disk Logging
 MiniFanControl automatically tracks per-game performance & thermal sessions in memory and supports opt-in disk logging:
-- **Gaming & Thermal Session Summary Report**: Open **Tools & Drivers ▾ → 📋 Gaming & Thermal Session Summary Report...** to view or export (`.txt` / `.json`) session Min/Avg/Peak temperatures (CPU, iGPU, NVMe, DDR5), APU power, fan RPM, thermal-throttle / ≥90°C tripwire event counts, and automatic per-game **Run History** (process, duration, Avg / 1% / 0.1% FPS, peaks, active FSR/FG features).
-- **Continuous Disk Session Logging**: Start opt-in continuous **CSV** (`.csv`, Excel / CapFrameX compatible) or **JSONL** (`.jsonl`, Grafana / scripts) streaming logs via **Tools & Drivers ▾ → ⏺ Start Continuous Disk Session Log** (saved under `%LocalAppData%\MiniFanControl\logs\`).
+- **Gaming & Thermal Session Summary Report**: Open **Tools & Drivers ▾ → 📋 Gaming & Thermal Session Summary Report...** to view or export (`.txt` / `.json`) session Min/Avg/Peak temperatures (CPU, iGPU, NVMe, DDR5), APU power, fan RPM, thermal-throttle / ≥90°C tripwire event counts, and automatic per-game **Run History** (process, duration, Avg / 1% / 0.1% FPS, peaks, active FSR/FG features). Use the built-in **`⏺ Start Disk Log` / `⏹ Stop Disk Log`** and **`↺ Reset Session`** buttons right inside the report window to start/stop disk recording or begin a fresh session at any time.
+- **Continuous Disk Session Logging**: Start opt-in continuous **CSV** (`.csv`, Excel / CapFrameX compatible) or **JSONL** (`.jsonl`, Grafana / scripts) streaming logs via **Tools & Drivers ▾ → ⏺ Start Continuous Disk Session Log** (saved under `%LocalAppData%\MiniFanControl\logs\` with automatic **10 MB / daily rotation** and **10-file retention**, plus **Open Session Logs Folder** and **Clear Saved Session Logs**).
 
 ### MQTT 3.1.1 Telemetry & Home Assistant Auto-Discovery
 For 24/7 homelabs, NAS boxes, and headless local-LLM Mini PCs (running either the GUI or `MiniFanControlService`), MiniFanControl includes a **zero-dependency, opt-in, strictly outbound read-only MQTT 3.1.1 publisher**:
 1. Open **Tools & Drivers ▾ → 📡 MQTT & Home Assistant...** to configure your broker host/port, optional **TLS** (`mqtts`, validating server certificates), credentials (encrypted at rest via **Windows DPAPI** `MqttPasswordEnc=dpapi:...` so GUI and `MiniFanControlService` share config safely), topic prefix, node ID, and publish interval (`1–300 s`, default `5 s`).
-2. Click **🔌 Test Connection** to verify broker reachability and publish initial discovery configs immediately (or run `minifan-helper.exe mqtt-test` from the CLI).
+2. Click **🔌 Test Connection** to verify broker reachability using a temporary non-retained test topic (`<prefix>/<node>/connection_test`) without touching production availability or retained discovery state (or run `minifan-helper.exe mqtt-test` from the CLI).
 3. With **Home Assistant Auto-Discovery** enabled, MiniFanControl publishes retained discovery configs under `<haPrefix>/sensor/<node>/.../config` and `binary_sensor` (`thermal_throttling`, `failsafe_active`) — grouping up to **16 sensors** under a single Mini PC device card with automatic LWT `online`/`offline` availability tracking.
 
 ---
@@ -531,7 +531,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 171-point automated hardware safety & curve verification suite
+# Execute the 172-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -645,7 +645,7 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `OverlayVertical` | Integer | `1` | `1` = Vertical stack (`▮`), `0` = Horizontal bar (`▬`) |
 | `OsdEdgeStrip` | Integer | `0` | `1` = Full-width top/bottom Edge Strip (`⬌`) spanning monitor working area |
 | `OsdOledSafeMode` | Integer | `0` | `1` = Muted low-luminance OLED palette without bright accent bars/borders |
-| `OsdOledPixelShift` | Integer | `0` | `1` = Orbital `1 px` shift within `±2 px` every `60` seconds for OLED burn-in protection |
+| `OsdOledPixelShift` | Integer | `0` | `1` = Orbital `1 px` shift within `±2 px` every `60` seconds for OLED burn-in mitigation |
 | `OsdShowRunHistory` | Integer | `0` | `1` = Append compact 3-row recent game Run History mini-table at bottom of OSD |
 | `OverlayX` / `OverlayY` | Integer | `100, 100` | Screen coordinates (pixels) |
 | `OsdScaleTier` | Integer | `1` | `0` = 100% Std, `1` = 125% Lg, `2` = 150% XL, `3` = 185% 4K (scaled crisply with monitor DPI under `PerMonitorV2`) |
@@ -676,7 +676,8 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `MqttUsername` / `MqttPasswordEnc` | String | `""` | Optional credentials; password is stored exclusively as Windows DPAPI ciphertext (`dpapi:<base64>`) |
 | `MqttTopicPrefix` / `MqttNodeId` | String | `minifancontrol` / host | State topic `<prefix>/<node>/state` and LWT availability `<prefix>/<node>/availability` |
 | `MqttIntervalSec` | Integer | `5` | Telemetry publish cadence in seconds (`1`–`300`) |
-| `MqttHaDiscovery` / `MqttHaPrefix` | Int / String | `1` / `homeassistant` | Publish retained Home Assistant MQTT Auto-Discovery configs (`16` dual-fan / `14` single-fan entities) |
+| `MqttHaDiscovery` / `MqttHaPrefix` | Int / String | `1` / `homeassistant` | Publish retained Home Assistant MQTT Auto-Discovery configs (`16` dual-fan / `14` single-fan entities; clears obsolete `sys_fan_*` topics on single-fan systems) |
+| `MqttPublishActiveApp` | Integer | `0` | `1` = Opt-in to include active game/application process name (`active_app`) in MQTT state JSON (suppressed by default for privacy) |
 
 ---
 

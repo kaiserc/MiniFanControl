@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.7.0";
+        public const string APP_VERSION         = "1.7.1";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -702,6 +702,11 @@ namespace MiniFanControl
                     else if (!_isUnitTest && !_demoMode && _settings.ShowDriverInstallPrompt && !NativeInpOut.IsDriverOpen())
                     {
                         BeginInvoke((Action)(() => ShowKernelDriverSecurityDialog(true)));
+                    }
+                    else if (!_isUnitTest && !_demoMode && _hw != null && _hw.Profile != null
+                        && _hw.Profile.IsAwaitingVerificationReadOnly && !_settings.ShownReadOnlyUpgradeNotice)
+                    {
+                        BeginInvoke((Action)(() => ShowReadOnlyQualificationUpgradeNotice()));
                     }
                     else if (!_isUnitTest && !IsReadOnlyMonitoringMode && _showSetupAssistant && string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
                     {
@@ -1463,6 +1468,28 @@ namespace MiniFanControl
             UpdateWriteControlEnabledStates();
         }
 
+        private void ShowReadOnlyQualificationUpgradeNotice()
+        {
+            if (_isUnitTest || IsDisposed || _hw == null || _hw.Profile == null) return;
+            _settings.ShownReadOnlyUpgradeNotice = true;
+            SaveSettings();
+            string profName = _hw.Profile.DisplayName ?? _hw.Profile.Id;
+            DialogResult res = MessageBox.Show(
+                this,
+                "Hardware Safety Qualification Notice:\n\n" +
+                "Your detected system (" + profName + ") is currently running in Safe Read-Only Monitoring Mode pending physical EC/Super I/O verification.\n\n" +
+                "All live telemetry, OSD overlays, session reports, and MQTT/Home Assistant publishing remain fully active, while active fan speed writes stay fail-closed until verified on real hardware.\n\n" +
+                "Would you like to generate a PII-redacted Hardware Profile Report right now to help unlock verified native fan control for this model?",
+                "MiniFanControl — Safe Read-Only Hardware Mode",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information,
+                MessageBoxDefaultButton.Button2);
+            if (res == DialogResult.Yes)
+            {
+                SubmitHardwareProfileOnline();
+            }
+        }
+
         private void UpdateWriteControlEnabledStates()
         {
             bool writesBlocked = IsReadOnlyMonitoringMode || _calibrationRunning;
@@ -1472,6 +1499,13 @@ namespace MiniFanControl
             if (_fan2AutoBtn != null) _fan2AutoBtn.Enabled = !writesBlocked && _hasDualFans;
             if (_allAutoBtn != null) _allAutoBtn.Enabled = !writesBlocked;
             if (_autoTuneCustomBtn != null) _autoTuneCustomBtn.Enabled = !_calibrationRunning;
+            if (_activateCustomBtn != null) _activateCustomBtn.Enabled = !_calibrationRunning;
+            if (_customModeCombo != null) _customModeCombo.Enabled = !_calibrationRunning;
+            for (int i = 0; i < _modeButtons.Length; i++)
+            {
+                if (_modeButtons[i] != null)
+                    _modeButtons[i].Enabled = !writesBlocked;
+            }
             for (int i = 0; i < _biosModeButtons.Length; i++)
             {
                 if (_biosModeButtons[i] != null)
@@ -2025,6 +2059,12 @@ namespace MiniFanControl
         {
             string[] names = { "Balanced", "Performance", "Silent", "AI Workload" };
             if (code < 0 || code >= _builtInProfiles.Length) return;
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — mode changes are locked until the sweep finishes";
+                return;
+            }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
@@ -2050,15 +2090,7 @@ namespace MiniFanControl
 
                 string fanLabel = editSys ? "Sys Fan" : "APU Fan";
                 RebuildTrayContextMenus();
-                if (_calibrationRunning)
-                {
-                    if (_statusBarLabel != null)
-                        _statusBarLabel.Text = string.Format("↻ Calibration running — {0} → {1} queued (applies after sweep)", fanLabel, names[code]);
-                }
-                else
-                {
-                    StartRampIndication(fanLabel + " → " + names[code], editSys ? 2 : 1);
-                }
+                StartRampIndication(fanLabel + " → " + names[code], editSys ? 2 : 1);
             }
             catch (Exception ex)
             {

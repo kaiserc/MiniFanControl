@@ -284,6 +284,12 @@ namespace MiniFanControl
         private void ActivateCustomProfile(FanCurveProfile profile)
         {
             if (profile == null) return;
+            if (_calibrationRunning)
+            {
+                if (_statusBarLabel != null)
+                    _statusBarLabel.Text = "↻ Fan calibration running — custom curve activation is locked until the sweep finishes";
+                return;
+            }
             bool editSys = _curveCanvas != null && _curveCanvas.EditSysFan;
             if (_controller != null) _controller.SetProfileTarget(profile, editSys);
 
