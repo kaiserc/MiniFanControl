@@ -433,6 +433,50 @@ namespace MiniFanControl
             }
         }
 
+        public static byte[] BuildPublishPacketQos1(string topic, string payloadUtf8, ushort packetId, bool retain)
+        {
+            ushort pid = (packetId == 0) ? (ushort)1 : packetId;
+            byte[] payloadBytes = Encoding.UTF8.GetBytes(payloadUtf8 ?? "");
+            using (MemoryStream body = new MemoryStream())
+            {
+                WriteMqttString(body, topic ?? "");
+                body.WriteByte((byte)((pid >> 8) & 0xFF));
+                body.WriteByte((byte)(pid & 0xFF));
+                body.Write(payloadBytes, 0, payloadBytes.Length);
+                byte header = (byte)(0x32 | (retain ? 0x01 : 0x00)); // QoS 1
+                return WrapPacket(header, body.ToArray());
+            }
+        }
+
+        public static bool TryReadPubAck(Stream stream, ushort expectedPacketId, out string error)
+        {
+            error = null;
+            byte[] buf = new byte[4];
+            int total = 0;
+            while (total < 4)
+            {
+                int r = stream.Read(buf, total, 4 - total);
+                if (r <= 0)
+                {
+                    error = "Broker closed connection before PUBACK (publish may be denied by broker ACL).";
+                    return false;
+                }
+                total += r;
+            }
+            if (buf[0] != 0x40 || buf[1] != 0x02)
+            {
+                error = string.Format(CultureInfo.InvariantCulture, "Unexpected MQTT PUBACK header 0x{0:X2} 0x{1:X2}.", buf[0], buf[1]);
+                return false;
+            }
+            ushort ackId = (ushort)((buf[2] << 8) | buf[3]);
+            if (ackId != expectedPacketId)
+            {
+                error = string.Format(CultureInfo.InvariantCulture, "Mismatched MQTT PUBACK packet ID {0} (expected {1}).", ackId, expectedPacketId);
+                return false;
+            }
+            return true;
+        }
+
         public static byte[] BuildPingReqPacket()
         {
             return new byte[] { 0xC0, 0x00 };
@@ -535,10 +579,13 @@ namespace MiniFanControl
             bool isReadOnly,
             bool failsafeActive,
             bool hasDualFans,
-            bool publishActiveApp = false)
+            bool publishActiveApp = false,
+            DateTime? nowUtc = null)
         {
-            string ts = (st.SampledUtc == DateTime.MinValue ? DateTime.UtcNow : st.SampledUtc)
-                .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            DateTime refNow = nowUtc ?? DateTime.UtcNow;
+            bool hasSampledTs = (st.SampledUtc != DateTime.MinValue);
+            DateTime sampleTs = hasSampledTs ? st.SampledUtc : refNow;
+            string ts = sampleTs.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
             string biosPwr = (st.ModeCode == 1) ? "Performance"
                 : (st.ModeCode == 2 ? "Silent"
@@ -551,9 +598,18 @@ namespace MiniFanControl
                 && st.GpuTemp >= HardwareBackend.MIN_VALID_SENSOR_TEMP_C
                 && st.GpuTemp <= HardwareBackend.MAX_VALID_SENSOR_TEMP_C;
             bool powerValid = st.ApuPowerWatts > 0 || (!st.IsApuPowerEstimated && st.ApuPowerWatts >= 0 && (cpuValid || gpuValid));
+            bool powerEstimated = powerValid && st.IsApuPowerEstimated;
+            string powerQuality = !powerValid ? "unavailable" : (st.IsApuPowerEstimated ? "estimated" : "measured");
 
-            StringBuilder sb = new StringBuilder(640);
+            double ageSec = hasSampledTs ? Math.Max(0.0, (refNow - st.SampledUtc).TotalSeconds) : -1.0;
+            bool telemetryStale = !hasSampledTs
+                || ageSec > SafetyPolicy.SensorStaleTimeout.TotalSeconds
+                || (!cpuValid && !gpuValid);
+
+            StringBuilder sb = new StringBuilder(720);
             sb.Append("{\"ts_utc\":\"").Append(SimpleJson.Escape(ts)).Append("\"");
+            sb.Append(",\"telemetry_stale\":").Append(telemetryStale ? "true" : "false");
+            sb.Append(",\"sample_age_s\":").Append(hasSampledTs ? ((int)Math.Round(ageSec)).ToString(CultureInfo.InvariantCulture) : "null");
             sb.Append(",\"cpu_temp_c\":").Append(cpuValid ? st.CpuTemp.ToString(CultureInfo.InvariantCulture) : "null");
             sb.Append(",\"gpu_temp_c\":").Append(gpuValid ? st.GpuTemp.ToString(CultureInfo.InvariantCulture) : "null");
             sb.Append(",\"cpu_temp_valid\":").Append(cpuValid ? "true" : "false");
@@ -568,8 +624,9 @@ namespace MiniFanControl
             if (st.AmbientTemp > 0)
                 sb.Append(",\"ambient_temp_c\":").Append(st.AmbientTemp.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"apu_power_w\":").Append(powerValid ? st.ApuPowerWatts.ToString(CultureInfo.InvariantCulture) : "null");
-            sb.Append(",\"apu_power_estimated\":").Append(st.IsApuPowerEstimated ? "true" : "false");
-            sb.Append(",\"apu_power_quality\":\"").Append(st.IsApuPowerEstimated ? "estimated" : "measured").Append("\"");
+            sb.Append(",\"apu_power_valid\":").Append(powerValid ? "true" : "false");
+            sb.Append(",\"apu_power_estimated\":").Append(powerEstimated ? "true" : "false");
+            sb.Append(",\"apu_power_quality\":\"").Append(powerQuality).Append("\"");
             sb.Append(",\"cpu_load_pct\":").Append(Math.Max(0, st.CpuLoadPct).ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"gpu_load_pct\":").Append(Math.Max(0, st.GfxActivityPct).ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"ram_load_pct\":").Append(Math.Max(0, st.RamLoadPct).ToString(CultureInfo.InvariantCulture));
@@ -634,7 +691,7 @@ namespace MiniFanControl
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "nvme_temp", "NVMe Temperature", "{{ value_json.nvme_temp_c | default(none) }}", "temperature", "measurement", "°C", "mdi:harddisk");
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "ddr_temp", "DDR5 RAM Temperature", "{{ value_json.ddr_temp_c | default(none) }}", "temperature", "measurement", "°C", "mdi:memory");
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "apu_power", "APU Package Power", "{{ value_json.apu_power_w | default(none) }}", "power", "measurement", "W", "mdi:flash",
-                "{{ {'estimated': value_json.apu_power_estimated, 'quality': value_json.apu_power_quality} | tojson }}");
+                "{{ {'valid': value_json.apu_power_valid, 'estimated': value_json.apu_power_estimated, 'quality': value_json.apu_power_quality} | tojson }}");
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "cpu_load", "CPU Load", "{{ value_json.cpu_load_pct }}", null, "measurement", "%", "mdi:cpu-64-bit");
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "gpu_load", "iGPU Load", "{{ value_json.gpu_load_pct }}", null, "measurement", "%", "mdi:expansion-card");
             AddSensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "ram_load", "RAM Load", "{{ value_json.ram_load_pct }}", null, "measurement", "%", "mdi:memory");
@@ -650,6 +707,7 @@ namespace MiniFanControl
 
             AddBinarySensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "thermal_throttling", "Thermal Throttling", "{{ 'ON' if value_json.thermal_throttling else 'OFF' }}", "heat");
             AddBinarySensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "failsafe_active", "Safety Failsafe Active", "{{ 'ON' if value_json.failsafe_active else 'OFF' }}", "problem");
+            AddBinarySensor(entries, haPrefix, nodeId, stateTopic, availTopic, deviceJson, "telemetry_stale", "Telemetry Stale", "{{ 'ON' if value_json.telemetry_stale else 'OFF' }}", "problem");
 
             return entries;
         }
@@ -881,14 +939,21 @@ namespace MiniFanControl
                     discoveryCount,
                     SimpleJson.Escape(MainForm.APP_VERSION));
 
-                WritePacket(stream, MqttPacketCodec.BuildPublishPacket(cfg.ConnectionTestTopic, probePayload, false));
+                const ushort testPacketId = 1;
+                WritePacket(stream, MqttPacketCodec.BuildPublishPacketQos1(cfg.ConnectionTestTopic, probePayload, testPacketId, false));
+                string pubAckErr;
+                if (!MqttPacketCodec.TryReadPubAck(stream, testPacketId, out pubAckErr))
+                {
+                    message = "Broker connected and authenticated, but publish verification failed: " + pubAckErr;
+                    return false;
+                }
                 WritePacket(stream, MqttPacketCodec.BuildDisconnectPacket());
 
                 message = string.Format(CultureInfo.InvariantCulture,
-                    "Connected to {0}:{1}{2}. Published non-retained test probe to '{3}'{4} (production availability left untouched).",
+                    "Connected, authenticated, and verified publish (QoS 1 PUBACK) on '{3}' ({0}:{1}{2}){4} — production availability untouched.",
                     cfg.Host.Trim(),
                     MqttConfig.ClampPort(cfg.Port),
-                    cfg.UseTls ? " (TLS)" : "",
+                    cfg.UseTls ? " TLS" : "",
                     cfg.ConnectionTestTopic,
                     discoveryCount > 0 ? string.Format(CultureInfo.InvariantCulture, "; {0} HA discovery entities ready when enabled", discoveryCount) : "");
                 return true;
@@ -904,6 +969,22 @@ namespace MiniFanControl
             }
         }
 
+        private static void PurgeDiscoveryTopics(Stream stream, HashSet<string> publishedTopics, HashSet<string> keepTopics)
+        {
+            if (stream == null || publishedTopics == null || publishedTopics.Count == 0) return;
+            List<string> toPurge = new List<string>();
+            foreach (string topic in publishedTopics)
+            {
+                if (keepTopics == null || !keepTopics.Contains(topic))
+                    toPurge.Add(topic);
+            }
+            for (int i = 0; i < toPurge.Count; i++)
+            {
+                WritePacket(stream, MqttPacketCodec.BuildPublishPacket(toPurge[i], "", true));
+                publishedTopics.Remove(toPurge[i]);
+            }
+        }
+
         private void WorkerLoop()
         {
             TcpClient tcp = null;
@@ -911,6 +992,7 @@ namespace MiniFanControl
             MqttConfig activeCfg = null;
             bool discoverySent = false;
             bool? lastDiscoveryDualFans = null;
+            HashSet<string> publishedDiscoveryTopics = new HashSet<string>(StringComparer.Ordinal);
             DateTime lastPublishUtc = DateTime.MinValue;
             DateTime lastPingUtc = DateTime.MinValue;
             int backoffSeconds = 5;
@@ -932,6 +1014,10 @@ namespace MiniFanControl
 
                     if (!desiredCfg.Enabled || string.IsNullOrWhiteSpace(desiredCfg.Host))
                     {
+                        if (stream != null && !desiredCfg.HomeAssistantDiscovery && publishedDiscoveryTopics.Count > 0)
+                        {
+                            try { PurgeDiscoveryTopics(stream, publishedDiscoveryTopics, null); } catch { }
+                        }
                         CloseTransport(ref tcp, ref stream, activeCfg, true);
                         _isConnected = false;
                         activeCfg = null;
@@ -945,6 +1031,19 @@ namespace MiniFanControl
 
                     if (forceReconnect && tcp != null)
                     {
+                        // If HA discovery was disabled or identity (NodeId / HaPrefix) changed on the same broker,
+                        // purge obsolete retained discovery entities before reconnecting.
+                        if (stream != null && activeCfg != null && publishedDiscoveryTopics.Count > 0)
+                        {
+                            bool sameBroker = string.Equals(activeCfg.Host ?? "", desiredCfg.Host ?? "", StringComparison.OrdinalIgnoreCase)
+                                && MqttConfig.ClampPort(activeCfg.Port) == MqttConfig.ClampPort(desiredCfg.Port);
+                            bool identityChanged = !string.Equals(activeCfg.ResolvedNodeId, desiredCfg.ResolvedNodeId, StringComparison.Ordinal)
+                                || !string.Equals(activeCfg.ResolvedHomeAssistantPrefix, desiredCfg.ResolvedHomeAssistantPrefix, StringComparison.Ordinal);
+                            if (sameBroker && (!desiredCfg.HomeAssistantDiscovery || identityChanged))
+                            {
+                                try { PurgeDiscoveryTopics(stream, publishedDiscoveryTopics, null); } catch { }
+                            }
+                        }
                         CloseTransport(ref tcp, ref stream, activeCfg, true);
                         _isConnected = false;
                         discoverySent = false;
@@ -1004,10 +1103,14 @@ namespace MiniFanControl
                             {
                                 List<HomeAssistantMqttFormatter.DiscoveryEntry> disc = HomeAssistantMqttFormatter.BuildDiscoveryEntries(
                                     activeCfg, snap.HardwareProfile, snap.HasDualFans);
+                                HashSet<string> nextTopics = new HashSet<string>(StringComparer.Ordinal);
                                 for (int i = 0; i < disc.Count; i++)
                                 {
                                     WritePacket(stream, MqttPacketCodec.BuildPublishPacket(disc[i].Topic, disc[i].Payload, true));
+                                    nextTopics.Add(disc[i].Topic);
+                                    publishedDiscoveryTopics.Add(disc[i].Topic);
                                 }
+                                PurgeDiscoveryTopics(stream, publishedDiscoveryTopics, nextTopics);
                                 List<string> obsoleteTopics = HomeAssistantMqttFormatter.BuildObsoleteDiscoveryTopics(activeCfg, snap.HasDualFans);
                                 for (int i = 0; i < obsoleteTopics.Count; i++)
                                 {
@@ -1018,6 +1121,10 @@ namespace MiniFanControl
                             }
                             else if (!activeCfg.HomeAssistantDiscovery)
                             {
+                                if (publishedDiscoveryTopics.Count > 0)
+                                {
+                                    PurgeDiscoveryTopics(stream, publishedDiscoveryTopics, null);
+                                }
                                 discoverySent = true;
                                 lastDiscoveryDualFans = snap.HasDualFans;
                             }
@@ -1025,7 +1132,7 @@ namespace MiniFanControl
                             string stateJson = HomeAssistantMqttFormatter.BuildStateJson(
                                 snap.Status, snap.ApuMode, snap.SysMode,
                                 snap.HardwareProfile, snap.IsReadOnly, snap.FailsafeActive, snap.HasDualFans,
-                                activeCfg.PublishActiveApp);
+                                activeCfg.PublishActiveApp, nowUtc);
                             WritePacket(stream, MqttPacketCodec.BuildPublishPacket(activeCfg.StateTopic, stateJson, false));
                             lastPublishUtc = nowUtc;
                             lastPingUtc = nowUtc;

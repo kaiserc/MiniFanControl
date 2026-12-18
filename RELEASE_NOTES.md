@@ -19,7 +19,7 @@
 - **Session Log Rotation, Retention & 1-Click Session Controls**: Adds automatic **10 MB / daily segment rotation**, **10-file retention pruning**, **Open Session Logs Folder**, and **Clear Saved Session Logs** (preserving the active log file), plus 1-click **`⏺ Start Disk Log` / `⏹ Stop Disk Log`** and **`↺ Reset Session`** buttons directly inside the **Gaming & Thermal Session Summary Report** window (Test #172).
 - **High-DPI `TextBox` Scaling Fix & Exact `PerMonitorV2` Check**: Fixes `DpiScaler` skipping `TextBox` sizing at 125%–200% DPI due to WinForms' default `TextBox.AutoSize = true` (fixing narrow scrollbars/text boxes in About, Session Summary, Hardware Info, Calibration Log, and MQTT/New Mode dialogs), prevents double-DPI button measurement in `ThemedInfoDialog`, and verifies `GetThreadDpiAwarenessContext()` against `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` rather than assuming `E_ACCESSDENIED` means PMv2 on older Windows builds (Test #171).
 - **CI Runtime Test-Count Cross-Check**: Extends `scripts/sync-version.ps1 -ExpectedTestCount` and `.github/workflows/ci.yml` to compare the regex-derived count against the live `MiniFanControl.Tests.exe` `N passed, M failed` output.
-- **Accuracy & Wording Polish**: Updates OLED pixel-shift docs/tooltips to describe burn-in *mitigation*, clarifies driver-config vs. live runtime (`HKIDs` / CapFrameX) badges, and refreshes `docs/gmktec-academy-email-and-post.md` to v1.7.1.
+- **Accuracy & Wording Polish**: Updates OLED pixel-shift docs/tooltips to describe burn-in *mitigation* and clarifies driver-config vs. live runtime (`HKIDs` / CapFrameX) badges.
 
 ---
 

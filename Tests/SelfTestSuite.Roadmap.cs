@@ -2974,13 +2974,14 @@ namespace MiniFanControl
                     && rtCfg.ResolvedNodeId == "gmktec_k12_lab"
                     && rtCfg.HomeAssistantDiscovery && rtCfg.PublishIntervalSeconds == 1;
 
-                // 2) Home Assistant discovery & state JSON checks (sensor validity, estimated power, privacy active_app toggle)
+                // 2) Home Assistant discovery & state JSON checks (validity, unavailable power quality, telemetry freshness, active_app privacy)
                 List<HomeAssistantMqttFormatter.DiscoveryEntry> discDual = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "GMKtec NucBox K12", true);
                 List<HomeAssistantMqttFormatter.DiscoveryEntry> discSingle = HomeAssistantMqttFormatter.BuildDiscoveryEntries(rtCfg, "Single Fan PC", false);
                 List<string> obsoleteSingle = HomeAssistantMqttFormatter.BuildObsoleteDiscoveryTopics(rtCfg, false);
+                DateTime refNowUtc = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
                 FanStatus sampleSt = new FanStatus
                 {
-                    SampledUtc = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc),
+                    SampledUtc = refNowUtc,
                     CpuTemp = 64, GpuTemp = 58, HasValidCpuTemp = true, HasValidGpuTemp = true, EcReadSucceeded = true,
                     NvmeTemp = 44, DdrTemp = 48, IsDdrEstimated = false,
                     ApuPowerWatts = 38, IsApuPowerEstimated = false,
@@ -2989,8 +2990,9 @@ namespace MiniFanControl
                     Mode = "Balanced", ModeCode = 0, IsThermalThrottling = false,
                     RtssProcessName = "Cyberpunk2077.exe"
                 };
-                string stateJson = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, false);
-                string stateJsonWithApp = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, true);
+                string stateJson = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, false, refNowUtc);
+                string stateJsonWithApp = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, true, refNowUtc);
+                string stateJsonStale = HomeAssistantMqttFormatter.BuildStateJson(sampleSt, "Balanced", "Quiet", "GMKtec NucBox K12", false, false, true, false, refNowUtc.AddSeconds(30));
                 FanStatus invalidSt = sampleSt;
                 invalidSt.HasValidCpuTemp = false;
                 invalidSt.HasValidGpuTemp = false;
@@ -2998,19 +3000,23 @@ namespace MiniFanControl
                 invalidSt.IsDdrEstimated = true;
                 invalidSt.IsApuPowerEstimated = true;
                 invalidSt.ApuPowerWatts = 0;
-                string stateJsonInvalid = HomeAssistantMqttFormatter.BuildStateJson(invalidSt, "Balanced", "Quiet", "GMKtec NucBox K12", true, true, false, false);
-                bool fmtOk = discDual.Count == 16 && discSingle.Count == 14 && obsoleteSingle.Count == 2
+                string stateJsonInvalid = HomeAssistantMqttFormatter.BuildStateJson(invalidSt, "Balanced", "Quiet", "GMKtec NucBox K12", true, true, false, false, refNowUtc);
+                bool fmtOk = discDual.Count == 17 && discSingle.Count == 15 && obsoleteSingle.Count == 2
                     && stateJson.Contains("\"cpu_temp_c\":64") && stateJson.Contains("\"gpu_temp_c\":58")
+                    && stateJson.Contains("\"telemetry_stale\":false") && stateJson.Contains("\"sample_age_s\":0")
                     && stateJson.Contains("\"ddr_temp_c\":48") && stateJson.Contains("\"sys_fan_rpm\":1480")
-                    && stateJson.Contains("\"apu_power_estimated\":false") && stateJson.Contains("\"apu_power_quality\":\"measured\"")
+                    && stateJson.Contains("\"apu_power_valid\":true") && stateJson.Contains("\"apu_power_estimated\":false") && stateJson.Contains("\"apu_power_quality\":\"measured\"")
                     && !stateJson.Contains("\"active_app\"")
                     && stateJsonWithApp.Contains("\"active_app\":\"Cyberpunk2077.exe\"")
+                    && stateJsonStale.Contains("\"telemetry_stale\":true") && stateJsonStale.Contains("\"sample_age_s\":30")
                     && stateJsonInvalid.Contains("\"cpu_temp_c\":null") && stateJsonInvalid.Contains("\"gpu_temp_c\":null")
                     && stateJsonInvalid.Contains("\"cpu_temp_valid\":false") && stateJsonInvalid.Contains("\"ec_read_ok\":false")
-                    && stateJsonInvalid.Contains("\"apu_power_w\":null") && stateJsonInvalid.Contains("\"apu_power_estimated\":true")
+                    && stateJsonInvalid.Contains("\"apu_power_w\":null") && stateJsonInvalid.Contains("\"apu_power_valid\":false")
+                    && stateJsonInvalid.Contains("\"apu_power_estimated\":false") && stateJsonInvalid.Contains("\"apu_power_quality\":\"unavailable\"")
+                    && stateJsonInvalid.Contains("\"telemetry_stale\":true")
                     && !stateJsonInvalid.Contains("\"ddr_temp_c\"") && stateJsonInvalid.Contains("\"read_only\":true") && stateJsonInvalid.Contains("\"failsafe_active\":true");
 
-                // 3) End-to-end local loopback mock MQTT 3.1.1 broker test (ephemeral TestConnection + live worker + obsolete HA cleanup + final retained offline)
+                // 3) End-to-end local loopback mock MQTT 3.1.1 broker test (QoS 1 PUBACK TestConnection + publish-ACL deny + live worker + full HA discovery purge + final retained offline)
                 mockBroker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
                 mockBroker.Start();
                 int mockPort = ((System.Net.IPEndPoint)mockBroker.LocalEndpoint).Port;
@@ -3020,6 +3026,8 @@ namespace MiniFanControl
                 Dictionary<string, string> retainedByTopic = new Dictionary<string, string>(StringComparer.Ordinal);
                 int connectPacketsSeen = 0;
                 int disconnectPacketsSeen = 0;
+                int qos1PubAcksSent = 0;
+                bool denyQos1Publish = false;
                 bool stopBroker = false;
                 object brokerLock = new object();
 
@@ -3067,14 +3075,25 @@ namespace MiniFanControl
                                             ns.Write(new byte[] { 0x20, 0x02, 0x00, 0x00 }, 0, 4);
                                             ns.Flush();
                                         }
-                                        else if (pktType == 3 && remLen >= 2) // PUBLISH
+                                        else if (pktType == 3 && remLen >= 2) // PUBLISH (QoS 0 or QoS 1)
                                         {
                                             bool retain = (hdr & 0x01) != 0;
+                                            int qos = (hdr >> 1) & 0x03;
                                             int tLen = (body[0] << 8) | body[1];
-                                            if (2 + tLen <= remLen)
+                                            int payloadOffset = 2 + tLen + (qos > 0 ? 2 : 0);
+                                            if (payloadOffset <= remLen)
                                             {
                                                 string topic = System.Text.Encoding.UTF8.GetString(body, 2, tLen);
-                                                string payload = System.Text.Encoding.UTF8.GetString(body, 2 + tLen, remLen - 2 - tLen);
+                                                string payload = System.Text.Encoding.UTF8.GetString(body, payloadOffset, remLen - payloadOffset);
+                                                if (qos == 1)
+                                                {
+                                                    bool deny;
+                                                    lock (brokerLock) { deny = denyQos1Publish; }
+                                                    if (deny) break; // Simulate broker ACL rejecting publish without PUBACK
+                                                    ns.Write(new byte[] { 0x40, 0x02, body[2 + tLen], body[2 + tLen + 1] }, 0, 4);
+                                                    ns.Flush();
+                                                    Interlocked.Increment(ref qos1PubAcksSent);
+                                                }
                                                 lock (brokerLock)
                                                 {
                                                     receivedTopics.Add(topic);
@@ -3111,17 +3130,27 @@ namespace MiniFanControl
                 bool testConnOk = MqttTelemetryPublisher.TestConnection(rtCfg, sampleSt, "GMKtec NucBox K12", true, out testMsg);
                 Thread.Sleep(50);
 
-                // Critical regression check: TestConnection MUST NOT leave retained availability "online" or retained HA discovery
+                // Critical regression check: TestConnection MUST verify QoS 1 PUBACK and MUST NOT leave retained availability "online" or retained HA discovery
                 bool testConnCleanState = false;
                 lock (brokerLock)
                 {
-                    testConnCleanState = !retainedByTopic.ContainsKey(rtCfg.AvailabilityTopic)
+                    testConnCleanState = qos1PubAcksSent == 1
+                        && !retainedByTopic.ContainsKey(rtCfg.AvailabilityTopic)
                         && retainedByTopic.Count == 0
                         && receivedTopics.Contains(rtCfg.ConnectionTestTopic);
                 }
 
-                // Now test live non-blocking background MqttTelemetryPublisher (single-fan cleans obsolete sys_fan discovery + graceful offline on Dispose)
+                // Verify TestConnection fails cleanly if broker denies publish (no PUBACK)
+                lock (brokerLock) { denyQos1Publish = true; }
+                string deniedMsg;
+                bool testConnDeniedRejected = !MqttTelemetryPublisher.TestConnection(rtCfg, sampleSt, "GMKtec NucBox K12", true, out deniedMsg)
+                    && !string.IsNullOrEmpty(deniedMsg) && deniedMsg.IndexOf("PUBACK", StringComparison.OrdinalIgnoreCase) >= 0;
+                lock (brokerLock) { denyQos1Publish = false; }
+
+                // Now test live non-blocking background MqttTelemetryPublisher (single-fan cleans obsolete sys_fan discovery,
+                // disabling HA discovery purges ALL retained discovery entities, and Dispose leaves retained offline)
                 int livePublished = 0;
+                bool allDiscoveryPurgedOnDisable = false;
                 using (MqttTelemetryPublisher pub = new MqttTelemetryPublisher())
                 {
                     // Pre-seed a stale retained sys_fan_rpm discovery topic on broker to verify cleanup
@@ -3137,6 +3166,25 @@ namespace MiniFanControl
                         Thread.Sleep(25);
                     }
                     livePublished = pub.PublishedCount;
+
+                    // Now disable Home Assistant discovery on the same broker -> all 15 published discovery entities must be purged
+                    MqttConfig noHaCfg = rtCfg.Clone();
+                    noHaCfg.HomeAssistantDiscovery = false;
+                    pub.Configure(noHaCfg);
+                    DateTime purgeDeadline = DateTime.UtcNow.AddSeconds(2);
+                    while (DateTime.UtcNow < purgeDeadline)
+                    {
+                        bool anyHaLeft = false;
+                        lock (brokerLock)
+                        {
+                            foreach (string kt in retainedByTopic.Keys)
+                            {
+                                if (kt.StartsWith("homeassistant/", StringComparison.Ordinal)) { anyHaLeft = true; break; }
+                            }
+                        }
+                        if (!anyHaLeft) { allDiscoveryPurgedOnDisable = true; break; }
+                        Thread.Sleep(25);
+                    }
                 }
                 Thread.Sleep(80);
                 stopBroker = true;
@@ -3174,11 +3222,12 @@ namespace MiniFanControl
                     uiAndCliOk = uiAndCliOk && !dlgTls.IsPlaintextCredentialsWarningVisible;
                 }
 
-                mqttOk = dpapiOk && cfgOk && fmtOk && testConnOk && testConnCleanState && livePublished >= 1
-                    && connectPacketsSeen >= 2 && disconnectPacketsSeen >= 2
-                    && seenOnline && seenOffline && finalRetainedOffline && obsoleteCleaned && seenState && seenHaConfigs >= 14 && uiAndCliOk;
-                mqttDetail = string.Format("Dpapi={0}, Cfg={1}, Fmt={2}, TestConn={3}, CleanTest={4}, LivePub={5}, FinalOff={6}, CleanObs={7}, HaDisc={8}, UiCli={9}",
-                    dpapiOk, cfgOk, fmtOk, testConnOk, testConnCleanState, livePublished, finalRetainedOffline, obsoleteCleaned, seenHaConfigs, uiAndCliOk);
+                mqttOk = dpapiOk && cfgOk && fmtOk && testConnOk && testConnCleanState && testConnDeniedRejected
+                    && livePublished >= 1 && allDiscoveryPurgedOnDisable
+                    && connectPacketsSeen >= 3 && disconnectPacketsSeen >= 2
+                    && seenOnline && seenOffline && finalRetainedOffline && obsoleteCleaned && seenState && seenHaConfigs >= 15 && uiAndCliOk;
+                mqttDetail = string.Format("Dpapi={0}, Cfg={1}, Fmt={2}, TestConn={3}, Qos1Clean={4}, DenyPub={5}, LivePub={6}, PurgeAll={7}, FinalOff={8}, HaDisc={9}, UiCli={10}",
+                    dpapiOk, cfgOk, fmtOk, testConnOk, testConnCleanState, testConnDeniedRejected, livePublished, allDiscoveryPurgedOnDisable, finalRetainedOffline, seenHaConfigs, uiAndCliOk);
             }
             catch (Exception ex) { mqttDetail = ex.Message; }
             finally
@@ -3410,9 +3459,35 @@ namespace MiniFanControl
                 }
                 catch (Exception aclEx) { aclHardenedOk = false; aclDiag = aclEx.GetType().Name + ":" + aclEx.Message; }
 
-                logAclOk = rotCountOk && retainedCapOk && clearPreservesActiveOk && aclHardenedOk;
-                logAclDetail = string.Format("Rot={0}, Cap={1}, ClearActive={2}, SecretAcl={3}({4})",
-                    rotCountOk, retainedCapOk, clearPreservesActiveOk, aclHardenedOk, aclDiag);
+                // Simulate NTFS ACL hardening failure when writing a protected secret -> MUST throw fail-closed and leave no secret file
+                bool aclFailRefusedOk = false;
+                string failCfgPath = Path.Combine(rotTmpDir, "secret-fail.cfg");
+                try
+                {
+                    AppSettings.TestAclHardenerOverride = delegate(string p) { return false; };
+                    bool threw = false;
+                    try
+                    {
+                        AppSettings.WriteAllLinesAtomic(failCfgPath, new string[]
+                        {
+                            "MqttEnabled=1",
+                            "MqttPasswordEnc=" + MqttConfig.ProtectSecret("mustNotLeak")
+                        });
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        threw = true;
+                    }
+                    aclFailRefusedOk = threw && !File.Exists(failCfgPath) && !File.Exists(failCfgPath + ".tmp");
+                }
+                finally
+                {
+                    AppSettings.TestAclHardenerOverride = null;
+                }
+
+                logAclOk = rotCountOk && retainedCapOk && clearPreservesActiveOk && aclHardenedOk && aclFailRefusedOk;
+                logAclDetail = string.Format("Rot={0}, Cap={1}, ClearActive={2}, SecretAcl={3}({4}), AclFailRefused={5}",
+                    rotCountOk, retainedCapOk, clearPreservesActiveOk, aclHardenedOk, aclDiag, aclFailRefusedOk);
             }
             catch (Exception ex) { logAclDetail = ex.Message; }
             finally

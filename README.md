@@ -36,7 +36,7 @@
 
 </details>
 
-**MiniFanControl** is a lightweight, zero-dependency **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified writable on **GMKtec NucBox K12 (Ryzen 7 H 255)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus safe read-only telemetry profiles for the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and **GMKtec NucBox K8 Plus / K11 / EVO-X1** pending physical verification).
+**MiniFanControl** is a lightweight, self-contained **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified writable on **GMKtec NucBox K12 (Ryzen 7 H 255 / 8845HS)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus safe read-only telemetry profiles for the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and **GMKtec NucBox K8 Plus / K11 / EVO-X1** pending physical verification). Direct hardware fan control uses the free, HVCI-safe EV-signed **[PawnIO](https://pawnio.eu)** driver.
 
 Desktop fan utilities typically cannot control Ryzen Mini PCs because they use laptop-style **ITE IT5570E Embedded Controllers** or **ITE IT8613E** LPC Super I/O bridges with dual stacked blowers. MiniFanControl talks natively to both through **HVCI-safe EV-signed [PawnIO](https://pawnio.eu)** while enforcing fail-closed hardware protection.
 
@@ -58,7 +58,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 
 | System Model / Platform | Processor | Controller | Fans | Control Mode & Verification Status |
 | :--- | :--- | :--- | :---: | :--- |
-| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` / ACPI `0x62/0x66` | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.07 & 2.07 / EC v2.02 |
+| **GMKtec NucBox K12** | AMD Ryzen 7 H 255 / 8845HS (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` / ACPI `0x62/0x66` | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.07 & 2.07 / EC v2.02 |
 | **TOPC TS-12C** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O (`0x0A30`) + EC | ✅ Dual | **Hands-On Verified Native (Dual PWM)** |
 | **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.09 |
 | **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested — Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
@@ -106,7 +106,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
 - **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **172 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
-  gh attestation verify MiniFanControl-Setup-v1.7.0.exe --repo kaiserc/MiniFanControl
+  gh attestation verify MiniFanControl-Setup-v1.7.1.exe --repo kaiserc/MiniFanControl
   ```
 
 ---

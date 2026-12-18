@@ -490,7 +490,7 @@ MiniFanControl automatically tracks per-game performance & thermal sessions in m
 For 24/7 homelabs, NAS boxes, and headless local-LLM Mini PCs (running either the GUI or `MiniFanControlService`), MiniFanControl includes a **zero-dependency, opt-in, strictly outbound read-only MQTT 3.1.1 publisher**:
 1. Open **Tools & Drivers ▾ → 📡 MQTT & Home Assistant...** to configure your broker host/port, optional **TLS** (`mqtts`, validating server certificates), credentials (encrypted at rest via **Windows DPAPI** `MqttPasswordEnc=dpapi:...` so GUI and `MiniFanControlService` share config safely), topic prefix, node ID, and publish interval (`1–300 s`, default `5 s`).
 2. Click **🔌 Test Connection** to verify broker reachability using a temporary non-retained test topic (`<prefix>/<node>/connection_test`) without touching production availability or retained discovery state (or run `minifan-helper.exe mqtt-test` from the CLI).
-3. With **Home Assistant Auto-Discovery** enabled, MiniFanControl publishes retained discovery configs under `<haPrefix>/sensor/<node>/.../config` and `binary_sensor` (`thermal_throttling`, `failsafe_active`) — grouping up to **16 sensors** under a single Mini PC device card with automatic LWT `online`/`offline` availability tracking.
+3. With **Home Assistant Auto-Discovery** enabled, MiniFanControl publishes retained discovery configs under `<haPrefix>/sensor/<node>/.../config` and `binary_sensor` (`thermal_throttling`, `failsafe_active`, `telemetry_stale`) — grouping up to **17 sensors** under a single Mini PC device card with automatic LWT `online`/`offline` availability tracking, QoS 1 `PUBACK` connection testing, and full retained entity cleanup if you switch to single-fan mode, rename your node/prefix, or disable discovery. *(For `apu_power`, check the `valid`, `estimated`, and `quality` JSON attributes — `"measured"`, `"estimated"`, or `"unavailable"` — when filtering dashboards.)*
 
 ---
 
@@ -676,7 +676,7 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `MqttUsername` / `MqttPasswordEnc` | String | `""` | Optional credentials; password is stored exclusively as Windows DPAPI ciphertext (`dpapi:<base64>`) |
 | `MqttTopicPrefix` / `MqttNodeId` | String | `minifancontrol` / host | State topic `<prefix>/<node>/state` and LWT availability `<prefix>/<node>/availability` |
 | `MqttIntervalSec` | Integer | `5` | Telemetry publish cadence in seconds (`1`–`300`) |
-| `MqttHaDiscovery` / `MqttHaPrefix` | Int / String | `1` / `homeassistant` | Publish retained Home Assistant MQTT Auto-Discovery configs (`16` dual-fan / `14` single-fan entities; clears obsolete `sys_fan_*` topics on single-fan systems) |
+| `MqttHaDiscovery` / `MqttHaPrefix` | Int / String | `1` / `homeassistant` | Publish retained Home Assistant MQTT Auto-Discovery configs (`17` dual-fan / `15` single-fan entities; purges obsolete retained topics on single-fan switch, prefix/node change, or discovery disable) |
 | `MqttPublishActiveApp` | Integer | `0` | `1` = Opt-in to include active game/application process name (`active_app`) in MQTT state JSON (suppressed by default for privacy) |
 
 ---

@@ -1612,7 +1612,19 @@ namespace MiniFanControl
             {
                 _settings.BiosPowerMode = _controller.BiosPowerModeOverride;
             }
-            _settings.Save(_apuProfile, _sysProfile, _customProfiles);
+            string saveErr;
+            if (!_settings.TrySave(_apuProfile, _sysProfile, _customProfiles, out saveErr) && !string.IsNullOrEmpty(saveErr))
+            {
+                if (_errorBanner != null)
+                {
+                    _errorBanner.Text = "⚠ Settings save failed: " + saveErr;
+                    _errorBanner.Visible = true;
+                }
+                if (_statusBarLabel != null)
+                {
+                    _statusBarLabel.Text = "⚠ Settings could not be saved securely";
+                }
+            }
             if (!_isUnitTest && (_servicePausedByGui || _serviceResumeOnExit || WindowsServiceHost.IsServiceInstalled()))
             {
                 AppSettings.SyncConfigToServicePath(AppSettings.GetSettingsPath());

@@ -235,7 +235,15 @@ namespace MiniFanControl
                     _mqttPublisher.Configure(_settings.Mqtt);
                     SaveSettings();
                     RebuildDriversMenu();
-                    if (_statusBarLabel != null)
+                    if (!string.IsNullOrEmpty(_settings.LastSaveError))
+                    {
+                        MessageBox.Show(this,
+                            "MQTT settings could not be saved securely:\n\n" + _settings.LastSaveError,
+                            "MQTT Credential Protection Error",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
+                    else if (_statusBarLabel != null)
                     {
                         _statusBarLabel.Text = _settings.Mqtt.Enabled
                             ? string.Format("📡 MQTT telemetry enabled -> {0}:{1} ({2})", _settings.Mqtt.Host, _settings.Mqtt.Port, _settings.Mqtt.StateTopic)

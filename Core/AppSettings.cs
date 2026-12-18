@@ -50,6 +50,7 @@ namespace MiniFanControl
         public int? LoadedSysMaxRpm = null;
         public string LoadedLastCalibratedDate = null;
         public bool LoadedFromBackup = false;
+        public string LastSaveError { get; private set; }
 
         public readonly OsdOverlayConfig Osd = new OsdOverlayConfig();
         public readonly MqttConfig Mqtt = new MqttConfig();
@@ -630,10 +631,16 @@ namespace MiniFanControl
             catch { return false; }
         }
 
+        /// <summary>Optional test-only seam to simulate NTFS ACL hardening failure deterministically.</summary>
+        internal static Func<string, bool> TestAclHardenerOverride = null;
+
         /// <summary>
         /// Restricts NTFS file permissions on config files containing DPAPI secrets or stored in
         /// %ProgramData%\MiniFanControl so non-admin local users cannot read encrypted MQTT credentials.
         /// Grants access strictly to LocalSystem, Built-in Administrators, and the creating user.
+        /// Note: under over-the-shoulder UAC (standard user elevating via separate admin credentials),
+        /// the creating-user ACE belongs to the elevated admin SID; because MiniFanControl hardware
+        /// control runs elevated, this remains readable by both the elevated GUI and LocalSystem service.
         /// </summary>
         internal static bool TryHardenConfigFileAcl(string filePath)
         {
@@ -648,6 +655,12 @@ namespace MiniFanControl
             {
                 error = "File not found.";
                 return false;
+            }
+            if (TestAclHardenerOverride != null)
+            {
+                bool simulatedOk = TestAclHardenerOverride(filePath);
+                if (!simulatedOk) error = "Simulated NTFS ACL hardening failure.";
+                return simulatedOk;
             }
             try
             {
@@ -688,12 +701,25 @@ namespace MiniFanControl
             {
                 Directory.CreateDirectory(dir);
             }
-            bool shouldHardenAcl = ContainsProtectedSecret(lines) || IsInSharedProgramData(path);
+            bool hasSecret = ContainsProtectedSecret(lines);
+            bool shouldHardenAcl = hasSecret || IsInSharedProgramData(path);
             string tmpPath = path + ".tmp";
             string bakPath = path + ".bak";
             File.WriteAllLines(tmpPath, lines);
             if (shouldHardenAcl)
-                TryHardenConfigFileAcl(tmpPath);
+            {
+                string aclErr;
+                if (!TryHardenConfigFileAcl(tmpPath, out aclErr))
+                {
+                    string msg = "Failed to restrict NTFS ACL on config file '" + path + "': " + (aclErr ?? "unknown error");
+                    WatchdogSupervisor.LogWatchdogEvent("[SECURITY] " + msg);
+                    if (hasSecret)
+                    {
+                        try { File.Delete(tmpPath); } catch { }
+                        throw new UnauthorizedAccessException("Refused to save protected MQTT credentials without restricted NTFS ACLs (" + (aclErr ?? "unknown error") + ").");
+                    }
+                }
+            }
             if (File.Exists(path))
             {
                 try
@@ -712,13 +738,37 @@ namespace MiniFanControl
             }
             if (shouldHardenAcl)
             {
-                TryHardenConfigFileAcl(path);
-                if (File.Exists(bakPath)) TryHardenConfigFileAcl(bakPath);
+                string finalErr;
+                if (!TryHardenConfigFileAcl(path, out finalErr))
+                {
+                    string msg = "Failed to restrict NTFS ACL on saved config '" + path + "': " + (finalErr ?? "unknown error");
+                    WatchdogSupervisor.LogWatchdogEvent("[SECURITY] " + msg);
+                    if (hasSecret)
+                    {
+                        throw new UnauthorizedAccessException("Saved config could not be secured with restricted NTFS ACLs (" + (finalErr ?? "unknown error") + ").");
+                    }
+                }
+                if (File.Exists(bakPath))
+                {
+                    string bakErr;
+                    if (!TryHardenConfigFileAcl(bakPath, out bakErr))
+                    {
+                        WatchdogSupervisor.LogWatchdogEvent("[SECURITY] Failed to restrict NTFS ACL on backup config '" + bakPath + "': " + (bakErr ?? "unknown error"));
+                    }
+                }
             }
         }
 
         public void Save(FanCurveProfile apuProfile, FanCurveProfile sysProfile, List<FanCurveProfile> customProfiles)
         {
+            string err;
+            TrySave(apuProfile, sysProfile, customProfiles, out err);
+        }
+
+        public bool TrySave(FanCurveProfile apuProfile, FanCurveProfile sysProfile, List<FanCurveProfile> customProfiles, out string error)
+        {
+            error = null;
+            LastSaveError = null;
             try
             {
                 List<string> lines = new List<string>();
@@ -778,10 +828,14 @@ namespace MiniFanControl
 
                 string path = GetSettingsPath();
                 WriteAllLinesAtomic(path, lines.ToArray());
+                return true;
             }
             catch (Exception ex)
             {
+                error = ex.Message;
+                LastSaveError = ex.Message;
                 WatchdogSupervisor.LogWatchdogEvent("SaveSettings failed: " + ex.Message);
+                return false;
             }
         }
     }
