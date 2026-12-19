@@ -2,6 +2,9 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Net;
+#if NET5_0_OR_GREATER
+using System.Net.Http;
+#endif
 using System.Text;
 
 namespace MiniFanControl
@@ -30,6 +33,12 @@ namespace MiniFanControl
         public const string LatestReleasePageUrl = "https://github.com/kaiserc/MiniFanControl/releases/latest";
         public const string LatestReleaseApiUrl = "https://api.github.com/repos/kaiserc/MiniFanControl/releases/latest";
         private const int MaxResponseBytes = 256 * 1024;
+#if NET5_0_OR_GREATER
+        private static readonly HttpClient SharedHttpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(8)
+        };
+#endif
 
         public static bool TryParseSemVer(string raw, out int major, out int minor, out int patch)
         {
@@ -299,6 +308,22 @@ namespace MiniFanControl
 
             try
             {
+#if NET5_0_OR_GREATER
+                using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl))
+                {
+                    req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+                    req.Headers.TryAddWithoutValidation("User-Agent", "MiniFanControl/" + res.CurrentVersion);
+
+                    using (HttpResponseMessage resp = SharedHttpClient.Send(req, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        resp.EnsureSuccessStatusCode();
+                        using (Stream stream = resp.Content.ReadAsStream())
+                        {
+                            return ReadBoundedReleaseStream(stream, res);
+                        }
+                    }
+                }
+#else
                 // Ensure TLS 1.2 is enabled on .NET 4.8 (3072 == SecurityProtocolType.Tls12)
                 try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
 
@@ -313,39 +338,54 @@ namespace MiniFanControl
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream stream = resp.GetResponseStream())
                 {
-                    if (stream == null)
-                    {
-                        res.ErrorMessage = "No response body returned by GitHub.";
-                        return res;
-                    }
-
-                    using (MemoryStream ms = new MemoryStream())
-                    {
-                        byte[] buf = new byte[4096];
-                        int total = 0;
-                        int read;
-                        while ((read = stream.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            total += read;
-                            if (total > MaxResponseBytes) break;
-                            ms.Write(buf, 0, read);
-                        }
-                        string json = Encoding.UTF8.GetString(ms.ToArray());
-                        return ParseLatestReleaseJson(json, res.CurrentVersion);
-                    }
+                    return ReadBoundedReleaseStream(stream, res);
                 }
+#endif
             }
+#if NET5_0_OR_GREATER
+            catch (HttpRequestException hex)
+            {
+                res.Success = false;
+                res.ErrorMessage = "Could not reach GitHub Releases: " + hex.Message;
+                return res;
+            }
+#else
             catch (WebException wex)
             {
                 res.Success = false;
                 res.ErrorMessage = "Could not reach GitHub Releases: " + wex.Message;
                 return res;
             }
+#endif
             catch (Exception ex)
             {
                 res.Success = false;
                 res.ErrorMessage = "Update check failed: " + ex.Message;
                 return res;
+            }
+        }
+
+        private static UpdateCheckResult ReadBoundedReleaseStream(Stream stream, UpdateCheckResult res)
+        {
+            if (stream == null)
+            {
+                res.ErrorMessage = "No response body returned by GitHub.";
+                return res;
+            }
+
+            using (MemoryStream ms = new MemoryStream())
+            {
+                byte[] buf = new byte[4096];
+                int total = 0;
+                int read;
+                while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                {
+                    total += read;
+                    if (total > MaxResponseBytes) break;
+                    ms.Write(buf, 0, read);
+                }
+                string json = Encoding.UTF8.GetString(ms.ToArray());
+                return ParseLatestReleaseJson(json, res.CurrentVersion);
             }
         }
     }

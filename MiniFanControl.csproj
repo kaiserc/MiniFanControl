@@ -28,7 +28,8 @@
     <AnalysisMode>None</AnalysisMode>
     <AnalysisModeSecurity>Recommended</AnalysisModeSecurity>
     <AnalysisModeReliability>Minimum</AnalysisModeReliability>
-    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000</NoWarn>
+    <!-- WFO0003: app.manifest intentionally retains PerMonitorV2 for the standalone .NET 4.8 csc.exe build -->
+    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000;WFO0003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

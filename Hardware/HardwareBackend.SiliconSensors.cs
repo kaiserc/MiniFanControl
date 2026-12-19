@@ -76,7 +76,7 @@ namespace MiniFanControl
                 IntPtr ptr = IntPtr.Zero;
                 try
                 {
-                    ptr = NativeInpOut.MapPhysToLinSafe((IntPtr)(long)baseAddr, 4096, out hMem);
+                    ptr = NativeInpOut.MapPhysToLinSafe(new IntPtr(checked((long)baseAddr)), 4096, out hMem);
                     if (ptr != IntPtr.Zero)
                     {
                         uint vidDid = unchecked((uint)Marshal.ReadInt32(ptr, 0x00));
@@ -109,7 +109,7 @@ namespace MiniFanControl
             IntPtr ptr = IntPtr.Zero;
             try
             {
-                ptr = NativeInpOut.MapPhysToLinSafe((IntPtr)(long)ecamBase, 4096, out hMem);
+                ptr = NativeInpOut.MapPhysToLinSafe(new IntPtr(checked((long)ecamBase)), 4096, out hMem);
                 if (ptr == IntPtr.Zero) return 0;
 
                 // Use PCI [0:0:0] SMN aperture 0xB8 (Index) / 0xBC (Data) with atomic index restoration
