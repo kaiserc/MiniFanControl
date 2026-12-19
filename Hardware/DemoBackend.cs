@@ -9,11 +9,110 @@ namespace MiniFanControl
         private int _fan2Pct = 0;
         private int _fan1Manual = 0;
         private int _fan2Manual = 0;
+        private readonly int[] _extraFanPct = new int[7];
+        private readonly int[] _extraFanManual = new int[7];
+        private int _simulatedFanCount = 2;
         private int _cpuTemp = 48;
         private int _gpuTemp = 42;
         private readonly Random _rng = new Random();
 
         public bool FailWrites { get; set; }
+
+        public int SimulatedFanCount
+        {
+            get { return _simulatedFanCount; }
+            set { _simulatedFanCount = Math.Max(2, Math.Min(6, value)); }
+        }
+
+        public string SimulatedLayoutName
+        {
+            get
+            {
+                if (_simulatedFanCount == 3) return "3-Fan NAS (AOOSTAR WTR MAX Sim)";
+                if (_simulatedFanCount == 4) return "4-Fan NAS (Minisforum N5 Sim)";
+                if (_simulatedFanCount == 5) return "5-Fan NAS Workstation (Sim)";
+                if (_simulatedFanCount >= 6) return "6-Fan NAS Workstation (Sim)";
+                return "2-Fan Mini PC (Standard)";
+            }
+        }
+
+        public FanChannelDescriptor[] GetSimulatedFanChannels()
+        {
+            FanChannelDescriptor[] list = new FanChannelDescriptor[_simulatedFanCount];
+            list[0] = new FanChannelDescriptor
+            {
+                FanId = 1,
+                Label = "APU Fan",
+                Role = FanChannelRole.Apu,
+                ThermalSource = FanThermalSource.CpuGpu,
+                HasTachometer = true,
+                IsWritable = true,
+                SuperIoChannel = 1
+            };
+            list[1] = new FanChannelDescriptor
+            {
+                FanId = 2,
+                Label = "Sys Fan",
+                Role = FanChannelRole.System,
+                ThermalSource = FanThermalSource.RamAndNvme,
+                HasTachometer = true,
+                IsWritable = true,
+                SuperIoChannel = 2
+            };
+            if (_simulatedFanCount >= 3)
+            {
+                list[2] = new FanChannelDescriptor
+                {
+                    FanId = 3,
+                    Label = "HDD Bay",
+                    Role = FanChannelRole.HddBay,
+                    ThermalSource = FanThermalSource.StorageMax,
+                    HasTachometer = true,
+                    IsWritable = true,
+                    SuperIoChannel = 3
+                };
+            }
+            if (_simulatedFanCount >= 4)
+            {
+                list[3] = new FanChannelDescriptor
+                {
+                    FanId = 4,
+                    Label = "PCIe Fan",
+                    Role = FanChannelRole.Pcie,
+                    ThermalSource = FanThermalSource.ChassisAmbient,
+                    HasTachometer = false, // Minisforum N5-style PWM-only PCIe blower
+                    IsWritable = true,
+                    SuperIoChannel = 4
+                };
+            }
+            if (_simulatedFanCount >= 5)
+            {
+                list[4] = new FanChannelDescriptor
+                {
+                    FanId = 5,
+                    Label = "HDD Bay 2",
+                    Role = FanChannelRole.HddBay,
+                    ThermalSource = FanThermalSource.HddMax,
+                    HasTachometer = true,
+                    IsWritable = true,
+                    SuperIoChannel = 5
+                };
+            }
+            if (_simulatedFanCount >= 6)
+            {
+                list[5] = new FanChannelDescriptor
+                {
+                    FanId = 6,
+                    Label = "Chassis Rear",
+                    Role = FanChannelRole.System,
+                    ThermalSource = FanThermalSource.ChassisAmbient,
+                    HasTachometer = true,
+                    IsWritable = true,
+                    SuperIoChannel = 6
+                };
+            }
+            return list;
+        }
 
         public FanStatus GetStatus()
         {
@@ -73,7 +172,7 @@ namespace MiniFanControl
                 coreTemps[c] = cTemp;
             }
 
-            return new FanStatus
+            FanStatus st = new FanStatus
             {
                 CpuTemp = _cpuTemp,
                 CpuLoadPct = baseLoad,
@@ -122,6 +221,7 @@ namespace MiniFanControl
                 Fan2Pct = _fan2Pct,
                 Fan1Manual = _fan1Manual,
                 Fan2Manual = _fan2Manual,
+                DetectedFanChannelCount = _simulatedFanCount,
                 VrmTemp = Math.Max(28, Math.Min(105, _cpuTemp + 4)),
                 IsVrmEstimated = false,
                 AmbientTemp = Math.Max(25, Math.Min(60, 32 + (_cpuTemp - 40) / 4)),
@@ -175,6 +275,116 @@ namespace MiniFanControl
                 EcReadSucceeded = true,
                 LastEcReadUtc = DateTime.UtcNow
             };
+
+            if (_simulatedFanCount > 2)
+            {
+                bool isFourFanN5 = (_simulatedFanCount == 4);
+                st.NvmeDriveCount = isFourFanN5 ? 3 : (_simulatedFanCount >= 5 ? 4 : 2);
+                st.Nvme2Temp = Math.Max(30, st.NvmeTemp - 2);
+                st.Nvme2Model = "WD Black SN850X 2TB (Demo)";
+                st.HddDriveCount = isFourFanN5 ? 5 : 6;
+                st.HddTemp = Math.Max(31, Math.Min(54, 36 + (_cpuTemp - 40) / 4));
+                st.HddHottestModel = isFourFanN5 ? "WD Red Pro 18TB (Bay 2)" : "Seagate IronWolf Pro 16TB (Bay 3)";
+                st.ExtraDriveSummaries = isFourFanN5
+                    ? new[]
+                    {
+                        string.Format("NVMe 3: {0}°C (Crucial T500 2TB)", Math.Max(30, st.NvmeTemp - 4)),
+                        string.Format("SATA Bay 1: {0}°C (WD Red Pro 18TB)", st.HddTemp - 2),
+                        string.Format("SATA Bay 2: {0}°C (WD Red Pro 18TB)", st.HddTemp),
+                        string.Format("SATA Bay 3: {0}°C (WD Red Pro 18TB)", st.HddTemp - 1),
+                        string.Format("SATA Bay 4: {0}°C (WD Red Pro 18TB)", st.HddTemp - 3),
+                        string.Format("SATA Bay 5: {0}°C (WD Red Pro 18TB)", st.HddTemp - 2)
+                    }
+                    : new[]
+                    {
+                        string.Format("SATA Bay 1: {0}°C (IronWolf Pro 16TB)", st.HddTemp - 2),
+                        string.Format("SATA Bay 2: {0}°C (IronWolf Pro 16TB)", st.HddTemp - 1),
+                        string.Format("SATA Bay 3: {0}°C (IronWolf Pro 16TB)", st.HddTemp),
+                        string.Format("SATA Bay 4: {0}°C (IronWolf Pro 16TB)", st.HddTemp - 1),
+                        string.Format("SATA Bay 5: {0}°C (IronWolf Pro 16TB)", st.HddTemp - 3),
+                        string.Format("SATA Bay 6: {0}°C (IronWolf Pro 16TB)", st.HddTemp - 2)
+                    };
+
+                int extraCount = _simulatedFanCount - 2;
+                FanChannelReading[] extras = new FanChannelReading[extraCount];
+                for (int i = 0; i < extraCount; i++)
+                {
+                    int fid = 3 + i;
+                    string lbl = "Aux Fan";
+                    FanChannelRole role = FanChannelRole.Aux;
+                    bool hasTach = true;
+                    int maxRpm = 2200;
+                    int defaultAutoPct = 42;
+
+                    if (fid == 3)
+                    {
+                        lbl = "HDD Bay";
+                        role = FanChannelRole.HddBay;
+                        hasTach = true;
+                        maxRpm = 2100;
+                        defaultAutoPct = _modeCode == 1 ? 65 : (_modeCode == 2 ? 32 : 45);
+                    }
+                    else if (fid == 4)
+                    {
+                        lbl = "PCIe Fan";
+                        role = FanChannelRole.Pcie;
+                        hasTach = false; // Minisforum N5-style PWM-only PCIe blower (no tach wire)
+                        maxRpm = 0;
+                        defaultAutoPct = _modeCode == 1 ? 75 : (_modeCode == 2 ? 35 : 50);
+                    }
+                    else if (fid == 5)
+                    {
+                        lbl = "HDD Bay 2";
+                        role = FanChannelRole.HddBay;
+                        hasTach = true;
+                        maxRpm = 2100;
+                        defaultAutoPct = _modeCode == 1 ? 62 : (_modeCode == 2 ? 30 : 44);
+                    }
+                    else if (fid == 6)
+                    {
+                        lbl = "Chassis Rear";
+                        role = FanChannelRole.System;
+                        hasTach = true;
+                        maxRpm = 1900;
+                        defaultAutoPct = _modeCode == 1 ? 60 : (_modeCode == 2 ? 28 : 40);
+                    }
+
+                    bool isManual = _extraFanManual[fid] != 0;
+                    int duty = isManual ? _extraFanPct[fid] : defaultAutoPct;
+                    int rpm = !hasTach
+                        ? 0
+                        : (duty < 20 ? 0 : (int)(maxRpm * (duty / 100.0)) + _rng.Next(-25, 26));
+
+                    extras[i] = new FanChannelReading
+                    {
+                        FanId = fid,
+                        Label = lbl,
+                        Role = role,
+                        Rpm = rpm,
+                        DutyPct = duty,
+                        IsManual = isManual,
+                        HasTachometer = hasTach,
+                        IsWritable = true,
+                        SuperIoChannel = fid
+                    };
+
+                    if (fid == 3)
+                    {
+                        st.Fan3Rpm = rpm;
+                        st.Fan3Pct = duty;
+                        st.Fan3Manual = isManual ? 1 : 0;
+                    }
+                    else if (fid == 4)
+                    {
+                        st.Fan4Rpm = rpm;
+                        st.Fan4Pct = duty;
+                        st.Fan4Manual = isManual ? 1 : 0;
+                    }
+                }
+                st.ExtraFans = extras;
+            }
+
+            return st;
         }
 
         public bool SetMode(int code)
@@ -188,17 +398,22 @@ namespace MiniFanControl
         public bool SetFan(int fanId, int pct)
         {
             if (FailWrites) return false;
-            if (fanId != 1 && fanId != 2) return false;
+            if (fanId < 1 || fanId > _simulatedFanCount) return false;
             if (pct < 0 || pct > 100) return false;
             if (fanId == 1)
             {
                 _fan1Manual = pct > 0 ? 1 : 0;
                 _fan1Pct = pct;
             }
-            else
+            else if (fanId == 2)
             {
                 _fan2Manual = pct > 0 ? 1 : 0;
                 _fan2Pct = pct;
+            }
+            else
+            {
+                _extraFanManual[fanId] = pct > 0 ? 1 : 0;
+                _extraFanPct[fanId] = pct;
             }
             return true;
         }
@@ -211,6 +426,11 @@ namespace MiniFanControl
             _fan2Manual = 0;
             _fan1Pct = 0;
             _fan2Pct = 0;
+            for (int i = 0; i < _extraFanManual.Length; i++)
+            {
+                _extraFanManual[i] = 0;
+                _extraFanPct[i] = 0;
+            }
             return true;
         }
 

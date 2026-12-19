@@ -702,9 +702,9 @@ namespace MiniFanControl
                 }
 
                 string badgeTxt = string.Format("{0:0.0} ms", curFt);
-                Size bSz = TextRenderer.MeasureText(g, badgeTxt, FontBadge, new Size(90, 18), TextFormatFlags.NoPadding);
+                Size bSz = TextRenderer.MeasureText(g, badgeTxt, FontBadge, Size.Empty, TextFormatFlags.NoPadding);
                 int bw = bSz.Width + 8;
-                int bh = 15;
+                int bh = Math.Max(15, bSz.Height + 3);
                 int bx = (int)Math.Round(last.X - bw - 8);
                 if (bx < plot.Left + 2) bx = plot.Left + 2;
                 int by = (int)Math.Round(last.Y - bh / 2f);
@@ -722,7 +722,8 @@ namespace MiniFanControl
                     g.FillRectangle(bBg, badgeRect);
                     g.DrawRectangle(bBorder, badgeRect);
                 }
-                TextRenderer.DrawText(g, badgeTxt, FontBadge, new Point(bx + 4, by + 1), ftCol, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, badgeTxt, FontBadge, badgeRect, ftCol,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
 
             // Hover crosshair and HUD tooltip
@@ -962,9 +963,9 @@ namespace MiniFanControl
                 }
 
                 string badgeTxt = string.Format("{0} FPS", curFps);
-                Size bSz = TextRenderer.MeasureText(g, badgeTxt, FontBadge, new Size(90, 18), TextFormatFlags.NoPadding);
+                Size bSz = TextRenderer.MeasureText(g, badgeTxt, FontBadge, Size.Empty, TextFormatFlags.NoPadding);
                 int bw = bSz.Width + 8;
-                int bh = 15;
+                int bh = Math.Max(15, bSz.Height + 3);
                 int bx = (int)Math.Round(last.X - bw - 8);
                 if (bx < plot.Left + 2) bx = plot.Left + 2;
                 int by = (int)Math.Round(last.Y - bh / 2f);
@@ -982,7 +983,8 @@ namespace MiniFanControl
                     g.FillRectangle(bBg, badgeRect);
                     g.DrawRectangle(bBorder, badgeRect);
                 }
-                TextRenderer.DrawText(g, badgeTxt, FontBadge, new Point(bx + 4, by + 1), fpsCol, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, badgeTxt, FontBadge, badgeRect, fpsCol,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
 
             // Hover crosshair and HUD tooltip (suppressed when mouse is over the DF Corner inset box)
@@ -1168,9 +1170,9 @@ namespace MiniFanControl
 
         private void DrawHoverHud(Graphics g, Rectangle plot, string text, int mouseX, int mouseY)
         {
-            Size sz = TextRenderer.MeasureText(g, text, FontHud, new Size(340, 22), TextFormatFlags.NoPadding);
+            Size sz = TextRenderer.MeasureText(g, text, FontHud, Size.Empty, TextFormatFlags.NoPadding);
             int w = sz.Width + 14;
-            int h = 18;
+            int h = Math.Max(18, sz.Height + 5);
             int x = mouseX + 12;
             if (x + w > plot.Right) x = mouseX - w - 12;
             if (x < plot.Left + 2) x = plot.Left + 2;
@@ -1186,7 +1188,8 @@ namespace MiniFanControl
                 g.FillRectangle(bgBr, rect);
                 g.DrawRectangle(borderPen, rect);
             }
-            TextRenderer.DrawText(g, text, FontHud, new Point(x + 7, y + 2), Color.White, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, text, FontHud, rect, Color.White,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
 }

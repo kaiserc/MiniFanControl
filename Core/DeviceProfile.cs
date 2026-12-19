@@ -9,15 +9,22 @@ namespace MiniFanControl
 {
     /// <summary>
     /// Explicit hardware-profile trust classification separating profile identity/DMI matching
-    /// from hardware write authorization. Only BuiltInVerified profiles shipped inside the
-    /// application binary are permitted to unlock active EC/Super I/O writes.
+    /// from hardware write authorization:
+    /// - BuiltInVerified: bench-verified profiles shipped inside the application binary.
+    /// - VerifiedStandardSuperIo: datasheet-standard ITE IT86xx/IT87xx Super I/O chips verified
+    ///   via silicon Chip ID + Vendor ID 0x90 + live Safe Pairing Test on this machine.
+    /// - UserAuthorizedExternal: community/scanned profile explicitly consented by the local user
+    ///   and bound via SHA-256 + local DMI fingerprint in HardwareUnlockStore.
+    /// External JSON files alone NEVER self-assert active write authority.
     /// </summary>
     public enum ProfileTrustLevel
     {
         Unknown = 0,
         UserCreated = 1,
         CommunityExternal = 2,
-        BuiltInVerified = 3
+        BuiltInVerified = 3,
+        VerifiedStandardSuperIo = 4,
+        UserAuthorizedExternal = 5
     }
 
     public class DeviceProfile
@@ -25,7 +32,6 @@ namespace MiniFanControl
         public string Id;
         public string DisplayName;
         public string ChipsetNotes;
-
         private ulong _ecBaseAddress = 0xFE0B0400UL;
         private uint _ecSize = 0x100;
         private byte _regModeStatus = 0x31;
@@ -36,6 +42,12 @@ namespace MiniFanControl
         private byte _regFan1Lo     = 0x36;
         private byte _regFan2Hi     = 0x37;
         private byte _regFan2Lo     = 0x38;
+        private byte _regFan3Ctrl   = 0x00;
+        private byte _regFan3Hi     = 0x00;
+        private byte _regFan3Lo     = 0x00;
+        private byte _regFan4Ctrl   = 0x00;
+        private byte _regFan4Hi     = 0x00;
+        private byte _regFan4Lo     = 0x00;
         private byte _regCpuTemp    = 0x70;
         private byte _regGpuTemp    = 0x71;
         private byte _regVrmTemp    = 0x72; // Candidate VRM MOSFET power stage thermistor (0x00 if unmapped)
@@ -44,10 +56,83 @@ namespace MiniFanControl
         private byte _regDcVoltsAdc = 0xE0; // Candidate DC barrel jack voltage ADC rail (0x00 if unmapped)
         private bool _hasDualFans   = true;
         private bool _usesSuperIoControl = false;
+        private FanChannelDescriptor[] _fanChannels = null;
 
         public string BoundManufacturer = "";
         public string BoundProductName  = "";
         public string BoundBaseBoard    = "";
+
+        public int FanCount
+        {
+            get
+            {
+                if (_fanChannels != null && _fanChannels.Length > 0)
+                    return _fanChannels.Length;
+                return HasDualFans ? 2 : 1;
+            }
+        }
+
+        public bool HasExplicitSuperIoChannelMap()
+        {
+            if (_fanChannels == null || _fanChannels.Length == 0) return false;
+            for (int i = 0; i < _fanChannels.Length; i++)
+            {
+                if (_fanChannels[i] != null && _fanChannels[i].SuperIoChannel > 0)
+                    return true;
+            }
+            return false;
+        }
+
+        public FanChannelDescriptor[] GetEffectiveFanChannels()
+        {
+            if (_fanChannels != null && _fanChannels.Length > 0)
+            {
+                return _fanChannels;
+            }
+
+            if (HasDualFans)
+            {
+                return new FanChannelDescriptor[]
+                {
+                    new FanChannelDescriptor
+                    {
+                        FanId = 1, Label = "APU FAN", Role = FanChannelRole.Apu,
+                        ThermalSource = FanThermalSource.CpuGpu, HasTachometer = true,
+                        IsWritable = !IsInherentlyReadOnly, EcCtrlReg = RegFan1Ctrl,
+                        EcTachHi = RegFan1Hi, EcTachLo = RegFan1Lo
+                    },
+                    new FanChannelDescriptor
+                    {
+                        FanId = 2, Label = "SYS FAN", Role = FanChannelRole.System,
+                        ThermalSource = FanThermalSource.RamAndNvme, HasTachometer = true,
+                        IsWritable = !IsInherentlyReadOnly, EcCtrlReg = RegFan2Ctrl,
+                        EcTachHi = RegFan2Hi, EcTachLo = RegFan2Lo
+                    }
+                };
+            }
+
+            return new FanChannelDescriptor[]
+            {
+                new FanChannelDescriptor
+                {
+                    FanId = 1, Label = "APU FAN", Role = FanChannelRole.Apu,
+                    ThermalSource = FanThermalSource.CpuGpu, HasTachometer = true,
+                    IsWritable = !IsInherentlyReadOnly, EcCtrlReg = RegFan1Ctrl,
+                    EcTachHi = RegFan1Hi, EcTachLo = RegFan1Lo
+                }
+            };
+        }
+
+        public FanChannelDescriptor GetFanChannel(int fanId)
+        {
+            FanChannelDescriptor[] channels = GetEffectiveFanChannels();
+            for (int i = 0; i < channels.Length; i++)
+            {
+                if (channels[i] != null && channels[i].FanId == fanId)
+                    return channels[i];
+            }
+            return null;
+        }
 
         // Fail-closed capability & register-map freeze flags: frozen after construction/validation so
         // neither external JSON nor runtime callers can mutate permissions or built-in register maps.
@@ -73,6 +158,12 @@ namespace MiniFanControl
         public byte RegFan1Lo { get { return _regFan1Lo; } set { EnsureRegisterMapMutable("RegFan1Lo"); _regFan1Lo = value; } }
         public byte RegFan2Hi { get { return _regFan2Hi; } set { EnsureRegisterMapMutable("RegFan2Hi"); _regFan2Hi = value; } }
         public byte RegFan2Lo { get { return _regFan2Lo; } set { EnsureRegisterMapMutable("RegFan2Lo"); _regFan2Lo = value; } }
+        public byte RegFan3Ctrl { get { return _regFan3Ctrl; } set { EnsureRegisterMapMutable("RegFan3Ctrl"); _regFan3Ctrl = value; } }
+        public byte RegFan3Hi { get { return _regFan3Hi; } set { EnsureRegisterMapMutable("RegFan3Hi"); _regFan3Hi = value; } }
+        public byte RegFan3Lo { get { return _regFan3Lo; } set { EnsureRegisterMapMutable("RegFan3Lo"); _regFan3Lo = value; } }
+        public byte RegFan4Ctrl { get { return _regFan4Ctrl; } set { EnsureRegisterMapMutable("RegFan4Ctrl"); _regFan4Ctrl = value; } }
+        public byte RegFan4Hi { get { return _regFan4Hi; } set { EnsureRegisterMapMutable("RegFan4Hi"); _regFan4Hi = value; } }
+        public byte RegFan4Lo { get { return _regFan4Lo; } set { EnsureRegisterMapMutable("RegFan4Lo"); _regFan4Lo = value; } }
         public byte RegCpuTemp { get { return _regCpuTemp; } set { EnsureRegisterMapMutable("RegCpuTemp"); _regCpuTemp = value; } }
         public byte RegGpuTemp { get { return _regGpuTemp; } set { EnsureRegisterMapMutable("RegGpuTemp"); _regGpuTemp = value; } }
         public byte RegVrmTemp { get { return _regVrmTemp; } set { EnsureRegisterMapMutable("RegVrmTemp"); _regVrmTemp = value; } }
@@ -81,6 +172,7 @@ namespace MiniFanControl
         public byte RegDcVoltsAdc { get { return _regDcVoltsAdc; } set { EnsureRegisterMapMutable("RegDcVoltsAdc"); _regDcVoltsAdc = value; } }
         public bool HasDualFans { get { return _hasDualFans; } set { EnsureRegisterMapMutable("HasDualFans"); _hasDualFans = value; } }
         public bool UsesSuperIoControl { get { return _usesSuperIoControl; } set { EnsureRegisterMapMutable("UsesSuperIoControl"); _usesSuperIoControl = value; } }
+        public FanChannelDescriptor[] FanChannels { get { return _fanChannels; } set { EnsureRegisterMapMutable("FanChannels"); _fanChannels = value; } }
 
         public bool IsReadOnly
         {
@@ -157,18 +249,165 @@ namespace MiniFanControl
         /// <summary>True when hardware writes are permanently prohibited by this profile's capability/trust state.</summary>
         public bool IsInherentlyReadOnly
         {
-            get { return _isReadOnly || !_isVerified || _trustLevel != ProfileTrustLevel.BuiltInVerified || IsUnknownSafeFallback; }
+            get { return !AllowsActiveWriteControl; }
         }
 
-        /// <summary>True when this profile is built-in verified and permitted to issue active fan/EC register writes.</summary>
+        /// <summary>True when this profile holds verified write authority (BuiltInVerified, live-paired VerifiedStandardSuperIo, or SHA-256/DMI-bound UserAuthorizedExternal).</summary>
         public bool AllowsActiveWriteControl
         {
-            get { return _trustLevel == ProfileTrustLevel.BuiltInVerified && !_isReadOnly && _isVerified && !IsUnknownSafeFallback; }
+            get
+            {
+                bool trustedTier = (_trustLevel == ProfileTrustLevel.BuiltInVerified
+                    || _trustLevel == ProfileTrustLevel.VerifiedStandardSuperIo
+                    || _trustLevel == ProfileTrustLevel.UserAuthorizedExternal);
+                return trustedTier && !_isReadOnly && _isVerified && !IsUnknownSafeFallback;
+            }
         }
 
         public DeviceProfile Clone()
         {
-            return (DeviceProfile)MemberwiseClone();
+            DeviceProfile copy = (DeviceProfile)MemberwiseClone();
+            if (_fanChannels != null)
+            {
+                copy._fanChannels = new FanChannelDescriptor[_fanChannels.Length];
+                for (int i = 0; i < _fanChannels.Length; i++)
+                {
+                    copy._fanChannels[i] = _fanChannels[i] != null ? _fanChannels[i].Clone() : null;
+                }
+            }
+            return copy;
+        }
+
+        /// <summary>
+        /// Creates a frozen Tier 2 active profile for a silicon-standardized ITE IT86xx/IT87xx Super I/O
+        /// chip after Chip ID + Vendor ID (0x90) verification and live pairing / local authorization.
+        /// Maps each discovered physical Super I/O channel independently (1..6) without Ch1+Ch2 mirroring.
+        /// </summary>
+        public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo)
+        {
+            if (!HardwareBackend.IsSupportedStandardSuperIoChip(chipId) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
+                return null;
+
+            List<int> cleanChannels = new List<int>();
+            for (int i = 0; i < activeChannels.Length; i++)
+            {
+                int ch = activeChannels[i];
+                if (ch >= 1 && ch <= 6 && !cleanChannels.Contains(ch))
+                    cleanChannels.Add(ch);
+            }
+            if (cleanChannels.Count == 0) return null;
+
+            string modelLabel = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.ProductName))
+                ? sysInfo.ProductName.Trim()
+                : ((sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard)) ? sysInfo.BaseBoard.Trim() : "Standard Super I/O PC");
+
+            FanChannelDescriptor[] descriptors = new FanChannelDescriptor[cleanChannels.Count];
+            for (int i = 0; i < cleanChannels.Count; i++)
+            {
+                int fanId = i + 1;
+                int sioCh = cleanChannels[i];
+                FanChannelRole role = (fanId == 1) ? FanChannelRole.Apu
+                    : (fanId == 2 ? FanChannelRole.System
+                    : (fanId == 3 ? FanChannelRole.HddBay : FanChannelRole.Aux));
+                FanThermalSource src = (fanId == 1) ? FanThermalSource.CpuGpu
+                    : (fanId == 2 ? FanThermalSource.RamAndNvme
+                    : (fanId == 3 ? FanThermalSource.StorageMax : FanThermalSource.ChassisAmbient));
+                string label = (fanId == 1) ? "APU FAN"
+                    : (fanId == 2 ? "SYS FAN"
+                    : (fanId == 3 ? "REAR / BAY FAN" : string.Format("AUX FAN {0}", fanId)));
+
+                descriptors[i] = new FanChannelDescriptor
+                {
+                    FanId = fanId,
+                    Label = label,
+                    Role = role,
+                    ThermalSource = src,
+                    HasTachometer = true,
+                    IsWritable = (sioCh >= 1 && sioCh <= 3), // IT8613E/IT87xx standard 8-bit PWM registers cover Ch1..Ch3
+                    SuperIoChannel = sioCh
+                };
+            }
+
+            DeviceProfile p = new DeviceProfile
+            {
+                Id = string.Format(CultureInfo.InvariantCulture, "verified-sio-it{0:x4}", chipId),
+                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (Verified ITE IT{1:X4} Super I/O • {2}-Fan)", modelLabel, chipId, cleanChannels.Count),
+                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Silicon-Verified ITE IT{0:X4} Super I/O @ 0x{1:X4} • {2} Independent Channel(s)", chipId, hwBase, cleanChannels.Count),
+                HasDualFans = cleanChannels.Count >= 2,
+                UsesSuperIoControl = true,
+                FanChannels = descriptors,
+                BoundManufacturer = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.Manufacturer)) ? sysInfo.Manufacturer.Trim() : "",
+                BoundProductName = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.ProductName)) ? sysInfo.ProductName.Trim() : "",
+                BoundBaseBoard = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard)) ? sysInfo.BaseBoard.Trim() : ""
+            };
+            p.TrustLevel = ProfileTrustLevel.VerifiedStandardSuperIo;
+            p.IsVerified = true;
+            p.IsReadOnly = false;
+            p.FreezeCapabilities();
+            return p;
+        }
+
+        /// <summary>
+        /// Creates a frozen Tier 3 active profile from a CommunityExternal or UserCreated profile
+        /// ONLY when the local user has explicitly authorized its exact content SHA-256 on this machine's DMI
+        /// via HardwareUnlockStore. Original profile instances remain untouched and read-only.
+        /// </summary>
+        public static DeviceProfile CreateUserAuthorizedProfile(DeviceProfile source, SystemHardwareInfo sysInfo)
+        {
+            if (source == null || sysInfo == null || source.IsUnknownSafeFallback) return null;
+            if (source.TrustLevel != ProfileTrustLevel.CommunityExternal && source.TrustLevel != ProfileTrustLevel.UserCreated)
+                return null;
+            if (!source.UsesSuperIoControl && !source.HasValidRegisterMap())
+                return null;
+            if (!HardwareUnlockStore.IsExternalProfileAuthorized(source, sysInfo))
+                return null;
+
+            DeviceProfile authorized = new DeviceProfile
+            {
+                Id = source.Id,
+                DisplayName = source.DisplayName,
+                ChipsetNotes = source.ChipsetNotes,
+                EcBaseAddress = source.EcBaseAddress,
+                EcSize = source.EcSize,
+                RegModeStatus = source.RegModeStatus,
+                RegModeCmd = source.RegModeCmd,
+                RegFan1Ctrl = source.RegFan1Ctrl,
+                RegFan2Ctrl = source.RegFan2Ctrl,
+                RegFan1Hi = source.RegFan1Hi,
+                RegFan1Lo = source.RegFan1Lo,
+                RegFan2Hi = source.RegFan2Hi,
+                RegFan2Lo = source.RegFan2Lo,
+                RegFan3Ctrl = source.RegFan3Ctrl,
+                RegFan3Hi = source.RegFan3Hi,
+                RegFan3Lo = source.RegFan3Lo,
+                RegFan4Ctrl = source.RegFan4Ctrl,
+                RegFan4Hi = source.RegFan4Hi,
+                RegFan4Lo = source.RegFan4Lo,
+                RegCpuTemp = source.RegCpuTemp,
+                RegGpuTemp = source.RegGpuTemp,
+                RegVrmTemp = source.RegVrmTemp,
+                RegAmbientTemp = source.RegAmbientTemp,
+                RegDdrTemp = source.RegDdrTemp,
+                RegDcVoltsAdc = source.RegDcVoltsAdc,
+                HasDualFans = source.HasDualFans,
+                UsesSuperIoControl = source.UsesSuperIoControl,
+                BoundManufacturer = source.BoundManufacturer,
+                BoundProductName = source.BoundProductName,
+                BoundBaseBoard = source.BoundBaseBoard
+            };
+            if (source.FanChannels != null)
+            {
+                authorized.FanChannels = new FanChannelDescriptor[source.FanChannels.Length];
+                for (int i = 0; i < source.FanChannels.Length; i++)
+                {
+                    authorized.FanChannels[i] = source.FanChannels[i] != null ? source.FanChannels[i].Clone() : null;
+                }
+            }
+            authorized.TrustLevel = ProfileTrustLevel.UserAuthorizedExternal;
+            authorized.IsVerified = true;
+            authorized.IsReadOnly = false;
+            authorized.FreezeCapabilities();
+            return authorized;
         }
 
         /// <summary>
@@ -342,6 +581,34 @@ namespace MiniFanControl
             sb.AppendLine(string.Format("  \"regDdrTemp\": \"0x{0:X2}\",", RegDdrTemp));
             sb.AppendLine(string.Format("  \"regDcVoltsAdc\": \"0x{0:X2}\",", RegDcVoltsAdc));
             sb.AppendLine(string.Format("  \"hasDualFans\": {0},", HasDualFans ? "true" : "false"));
+            if (UsesSuperIoControl)
+                sb.AppendLine("  \"usesSuperIoControl\": true,");
+            if (FanCount > 2)
+                sb.AppendLine(string.Format("  \"fanCount\": {0},", FanCount));
+            if (RegFan3Ctrl != 0) sb.AppendLine(string.Format("  \"regFan3Ctrl\": \"0x{0:X2}\",", RegFan3Ctrl));
+            if (RegFan3Hi != 0) sb.AppendLine(string.Format("  \"regFan3Hi\": \"0x{0:X2}\",", RegFan3Hi));
+            if (RegFan3Lo != 0) sb.AppendLine(string.Format("  \"regFan3Lo\": \"0x{0:X2}\",", RegFan3Lo));
+            if (RegFan4Ctrl != 0) sb.AppendLine(string.Format("  \"regFan4Ctrl\": \"0x{0:X2}\",", RegFan4Ctrl));
+            if (RegFan4Hi != 0) sb.AppendLine(string.Format("  \"regFan4Hi\": \"0x{0:X2}\",", RegFan4Hi));
+            if (RegFan4Lo != 0) sb.AppendLine(string.Format("  \"regFan4Lo\": \"0x{0:X2}\",", RegFan4Lo));
+            if (FanChannels != null)
+            {
+                for (int i = 0; i < FanChannels.Length; i++)
+                {
+                    FanChannelDescriptor ch = FanChannels[i];
+                    if (ch == null) continue;
+                    if (ch.SuperIoChannel > 0 && ch.FanId >= 1 && ch.FanId <= 4)
+                        sb.AppendLine(string.Format("  \"sioFan{0}Channel\": {1},", ch.FanId, ch.SuperIoChannel));
+                    if (ch.FanId == 3 && !string.IsNullOrEmpty(ch.Label))
+                        sb.AppendLine(string.Format("  \"fan3Label\": \"{0}\",", EscapeJson(ch.Label)));
+                    if (ch.FanId == 4 && !string.IsNullOrEmpty(ch.Label))
+                        sb.AppendLine(string.Format("  \"fan4Label\": \"{0}\",", EscapeJson(ch.Label)));
+                    if (ch.FanId == 3 && !ch.HasTachometer)
+                        sb.AppendLine("  \"fan3HasTachometer\": false,");
+                    if (ch.FanId == 4 && !ch.HasTachometer)
+                        sb.AppendLine("  \"fan4HasTachometer\": false,");
+                }
+            }
             sb.AppendLine(string.Format("  \"isReadOnly\": {0},", IsReadOnly ? "true" : "false"));
             sb.AppendLine(string.Format("  \"isVerified\": {0},", IsVerified ? "true" : "false"));
             sb.AppendLine(string.Format("  \"boundManufacturer\": \"{0}\",", EscapeJson(BoundManufacturer)));
@@ -496,8 +763,13 @@ namespace MiniFanControl
             "ecBaseAddress", "ecSize",
             "regModeStatus", "regModeCmd", "regFan1Ctrl", "regFan2Ctrl",
             "regFan1Hi", "regFan1Lo", "regFan2Hi", "regFan2Lo",
+            "regFan3Ctrl", "regFan3Hi", "regFan3Lo",
+            "regFan4Ctrl", "regFan4Hi", "regFan4Lo",
             "regCpuTemp", "regGpuTemp", "regVrmTemp", "regAmbientTemp", "regDdrTemp", "regDcVoltsAdc",
-            "hasDualFans", "isReadOnly", "isVerified",
+            "hasDualFans", "usesSuperIoControl", "fanCount",
+            "sioFan1Channel", "sioFan2Channel", "sioFan3Channel", "sioFan4Channel",
+            "fan3Label", "fan4Label", "fan3HasTachometer", "fan4HasTachometer",
+            "isReadOnly", "isVerified",
             "boundManufacturer", "boundProductName", "boundBaseBoard"
         };
 
@@ -582,6 +854,11 @@ namespace MiniFanControl
             p.BoundProductName = "";
             p.BoundBaseBoard = "";
 
+            int parsedFanCount = 0;
+            int sioCh1 = 0, sioCh2 = 0, sioCh3 = 0, sioCh4 = 0;
+            string fan3Label = null, fan4Label = null;
+            bool fan3HasTach = true, fan4HasTach = true;
+
             foreach (KeyValuePair<string, string> kv in fields)
             {
                 string key = kv.Key;
@@ -600,6 +877,12 @@ namespace MiniFanControl
                 else if (key.Equals("regFan1Lo", StringComparison.OrdinalIgnoreCase)) p.RegFan1Lo = ParseByte(val, 0x36);
                 else if (key.Equals("regFan2Hi", StringComparison.OrdinalIgnoreCase)) p.RegFan2Hi = ParseByte(val, 0x37);
                 else if (key.Equals("regFan2Lo", StringComparison.OrdinalIgnoreCase)) p.RegFan2Lo = ParseByte(val, 0x38);
+                else if (key.Equals("regFan3Ctrl", StringComparison.OrdinalIgnoreCase)) p.RegFan3Ctrl = ParseByte(val, 0x00);
+                else if (key.Equals("regFan3Hi", StringComparison.OrdinalIgnoreCase)) p.RegFan3Hi = ParseByte(val, 0x00);
+                else if (key.Equals("regFan3Lo", StringComparison.OrdinalIgnoreCase)) p.RegFan3Lo = ParseByte(val, 0x00);
+                else if (key.Equals("regFan4Ctrl", StringComparison.OrdinalIgnoreCase)) p.RegFan4Ctrl = ParseByte(val, 0x00);
+                else if (key.Equals("regFan4Hi", StringComparison.OrdinalIgnoreCase)) p.RegFan4Hi = ParseByte(val, 0x00);
+                else if (key.Equals("regFan4Lo", StringComparison.OrdinalIgnoreCase)) p.RegFan4Lo = ParseByte(val, 0x00);
                 else if (key.Equals("regCpuTemp", StringComparison.OrdinalIgnoreCase)) p.RegCpuTemp = ParseByte(val, 0x70);
                 else if (key.Equals("regGpuTemp", StringComparison.OrdinalIgnoreCase)) p.RegGpuTemp = ParseByte(val, 0x71);
                 else if (key.Equals("regVrmTemp", StringComparison.OrdinalIgnoreCase)) p.RegVrmTemp = ParseByte(val, 0x00);
@@ -607,10 +890,64 @@ namespace MiniFanControl
                 else if (key.Equals("regDdrTemp", StringComparison.OrdinalIgnoreCase)) p.RegDdrTemp = ParseByte(val, 0x00);
                 else if (key.Equals("regDcVoltsAdc", StringComparison.OrdinalIgnoreCase)) p.RegDcVoltsAdc = ParseByte(val, 0x00);
                 else if (key.Equals("hasDualFans", StringComparison.OrdinalIgnoreCase)) p.HasDualFans = val.Equals("true", StringComparison.OrdinalIgnoreCase);
+                else if (key.Equals("usesSuperIoControl", StringComparison.OrdinalIgnoreCase)) p.UsesSuperIoControl = val.Equals("true", StringComparison.OrdinalIgnoreCase);
+                else if (key.Equals("fanCount", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedFanCount);
+                else if (key.Equals("sioFan1Channel", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out sioCh1);
+                else if (key.Equals("sioFan2Channel", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out sioCh2);
+                else if (key.Equals("sioFan3Channel", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out sioCh3);
+                else if (key.Equals("sioFan4Channel", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out sioCh4);
+                else if (key.Equals("fan3Label", StringComparison.OrdinalIgnoreCase)) fan3Label = val;
+                else if (key.Equals("fan4Label", StringComparison.OrdinalIgnoreCase)) fan4Label = val;
+                else if (key.Equals("fan3HasTachometer", StringComparison.OrdinalIgnoreCase)) fan3HasTach = !val.Equals("false", StringComparison.OrdinalIgnoreCase);
+                else if (key.Equals("fan4HasTachometer", StringComparison.OrdinalIgnoreCase)) fan4HasTach = !val.Equals("false", StringComparison.OrdinalIgnoreCase);
                 else if (key.Equals("boundManufacturer", StringComparison.OrdinalIgnoreCase)) p.BoundManufacturer = val;
                 else if (key.Equals("boundProductName", StringComparison.OrdinalIgnoreCase)) p.BoundProductName = val;
                 else if (key.Equals("boundBaseBoard", StringComparison.OrdinalIgnoreCase)) p.BoundBaseBoard = val;
                 // Intentionally ignore JSON "isReadOnly" and "isVerified": external JSON cannot grant itself write access.
+            }
+
+            if (parsedFanCount >= 3 || sioCh1 > 0 || sioCh2 > 0 || sioCh3 > 0 || sioCh4 > 0 || p.RegFan3Ctrl != 0 || p.RegFan4Ctrl != 0)
+            {
+                int total = Math.Max(parsedFanCount, p.RegFan4Ctrl != 0 || sioCh4 > 0 ? 4 : (p.RegFan3Ctrl != 0 || sioCh3 > 0 ? 3 : (p.HasDualFans ? 2 : 1)));
+                total = Math.Max(1, Math.Min(4, total));
+                p.HasDualFans = (total >= 2);
+                List<FanChannelDescriptor> chs = new List<FanChannelDescriptor>(total);
+                chs.Add(new FanChannelDescriptor
+                {
+                    FanId = 1, Label = "APU FAN", Role = FanChannelRole.Apu, ThermalSource = FanThermalSource.CpuGpu,
+                    HasTachometer = true, IsWritable = true, SuperIoChannel = sioCh1,
+                    EcCtrlReg = p.RegFan1Ctrl, EcTachHi = p.RegFan1Hi, EcTachLo = p.RegFan1Lo
+                });
+                if (total >= 2)
+                {
+                    chs.Add(new FanChannelDescriptor
+                    {
+                        FanId = 2, Label = "SYS FAN", Role = FanChannelRole.System, ThermalSource = FanThermalSource.RamAndNvme,
+                        HasTachometer = true, IsWritable = true, SuperIoChannel = sioCh2,
+                        EcCtrlReg = p.RegFan2Ctrl, EcTachHi = p.RegFan2Hi, EcTachLo = p.RegFan2Lo
+                    });
+                }
+                if (total >= 3)
+                {
+                    chs.Add(new FanChannelDescriptor
+                    {
+                        FanId = 3, Label = !string.IsNullOrEmpty(fan3Label) ? fan3Label : "HDD BAY",
+                        Role = FanChannelRole.HddBay, ThermalSource = FanThermalSource.StorageMax,
+                        HasTachometer = fan3HasTach, IsWritable = true, SuperIoChannel = sioCh3,
+                        EcCtrlReg = p.RegFan3Ctrl, EcTachHi = p.RegFan3Hi, EcTachLo = p.RegFan3Lo
+                    });
+                }
+                if (total >= 4)
+                {
+                    chs.Add(new FanChannelDescriptor
+                    {
+                        FanId = 4, Label = !string.IsNullOrEmpty(fan4Label) ? fan4Label : "PCIe FAN",
+                        Role = FanChannelRole.Pcie, ThermalSource = FanThermalSource.ChassisAmbient,
+                        HasTachometer = fan4HasTach, IsWritable = true, SuperIoChannel = sioCh4,
+                        EcCtrlReg = p.RegFan4Ctrl, EcTachHi = p.RegFan4Hi, EcTachLo = p.RegFan4Lo
+                    });
+                }
+                p.FanChannels = chs.ToArray();
             }
 
             p.FreezeCapabilities();

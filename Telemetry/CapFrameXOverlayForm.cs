@@ -136,6 +136,7 @@ namespace MiniFanControl
         public bool ShowGpuLoad = true;
         public bool ShowApuFan = true;
         public bool ShowSysFan = true;
+        public bool ShowExtraFans = true;
         public bool ShowMode = true;
         public bool ShowPowerMode = false;
         public bool ShowPeaks = true;
@@ -200,6 +201,25 @@ namespace MiniFanControl
             if (!HasDualFans || !ShowSysFan) return false;
             if (IsEffectivelyReadOnly() && _status.Fan2Rpm <= 0) return false;
             return true;
+        }
+
+        private int CountVisibleExtraFanRows()
+        {
+            if (!ShowExtraFans || _status.ExtraFans == null || _status.ExtraFans.Length == 0)
+                return 0;
+            return Math.Min(4, _status.ExtraFans.Length);
+        }
+
+        private Color ResolveExtraFanOsdColor(int idx)
+        {
+            if (IsXmasTheme) return (idx % 2 == 0) ? XmasRed : XmasBlack;
+            switch (idx)
+            {
+                case 0: return Color.FromArgb(0x10, 0xB9, 0x81);
+                case 1: return Color.FromArgb(0xFB, 0x92, 0x3C);
+                case 2: return Color.FromArgb(0xF4, 0x72, 0xB6);
+                default: return Color.FromArgb(0x38, 0xBD, 0xF8);
+            }
         }
 
         private bool ShouldShowModeRow()
@@ -982,6 +1002,16 @@ namespace MiniFanControl
                 hash = hash * 31 + st.ApuPowerWatts;
                 hash = hash * 31 + st.Fan1Rpm;
                 hash = hash * 31 + st.Fan2Rpm;
+                hash = hash * 31 + (ShowExtraFans ? 1 : 0);
+                if (ShowExtraFans && st.ExtraFans != null)
+                {
+                    hash = hash * 31 + st.ExtraFans.Length;
+                    for (int ei = 0; ei < st.ExtraFans.Length; ei++)
+                    {
+                        hash = hash * 31 + st.ExtraFans[ei].Rpm;
+                        hash = hash * 31 + st.ExtraFans[ei].DutyPct;
+                    }
+                }
                 hash = hash * 31 + st.NvmeTemp;
                 hash = hash * 31 + (int)Math.Round((st.NvmeReadMBs + st.NvmeWriteMBs) * 10);
                 hash = hash * 31 + st.RamLoadPct;

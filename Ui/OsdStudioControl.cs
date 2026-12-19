@@ -44,7 +44,7 @@ namespace MiniFanControl
 
         private CheckBox _matchThemeCb, _showCpuCb, _showCpuCoresCb, _showCpuThreadsCb, _showGpuCb, _showNvmeCb, _showPowerCb, _showRamCb;
         private CheckBox _showVrmCurrentCb, _showAmbientCb, _showFabricClockCb, _showNpuCb;
-        private CheckBox _showFpsCb, _showLowsCb, _showGpuLoadCb, _showApuFanCb, _showSysFanCb;
+        private CheckBox _showFpsCb, _showLowsCb, _showGpuLoadCb, _showApuFanCb, _showSysFanCb, _showExtraFansCb;
         private CheckBox _showModeCb, _showPowerModeCb, _showPeaksCb, _showRadeonCb, _showDriverVerCb, _showClocksCb;
         private CheckBox _showGameNameCb, _sparklineBgCb, _showLiveTrendCb, _showFpsGraphCb;
         private CheckBox _plotFpsOnTrendCb, _dfGraphStyleCb, _dfCornerInsetCb, _dfGraphFirstCb;
@@ -533,6 +533,8 @@ namespace MiniFanControl
             _showApuFanCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[0], curY, colW, cbH, "APU Fan RPM", _osd.ShowApuFan, v => { _osd.ShowApuFan = v; RaiseConfigChanged(); }, null), 3);
             _showSysFanCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[1], curY, colW, cbH, dualFans ? "Sys Fan RPM" : "Sys Fan RPM (N/A)", _osd.ShowSysFan && dualFans, v => { _osd.ShowSysFan = v; RaiseConfigChanged(); }, null), 3);
             _showSysFanCb.Enabled = dualFans;
+            _showExtraFansCb = RegisterCatControl(AddCheckBox(_metricsScrollPanel, colX[2], curY, colW, cbH, "Extra NAS Fans (3–6)", _osd.ShowExtraFans, v => { _osd.ShowExtraFans = v; RaiseConfigChanged(); },
+                "Display Fan 3–6 RPMs (or PWM % for tach-less headers) on multi-fan NAS chassis"), 3);
             curY += rowStep;
 
             // Category 4: FPS & Frametime + Graphs, Theme & Global Overlay
@@ -834,6 +836,7 @@ namespace MiniFanControl
                     _showSysFanCb.Enabled = hasDualFans;
                     _showSysFanCb.Text = hasDualFans ? "Sys Fan RPM" : "Sys Fan RPM (N/A)";
                 }
+                if (_showExtraFansCb != null) _showExtraFansCb.Checked = _osd.ShowExtraFans;
                 if (_showModeCb != null) _showModeCb.Checked = _osd.ShowMode;
                 if (_showPowerModeCb != null) _showPowerModeCb.Checked = _osd.ShowPowerMode;
                 if (_showPeaksCb != null) _showPeaksCb.Checked = _osd.ShowPeaks;
@@ -1040,7 +1043,7 @@ namespace MiniFanControl
             {
                 _showCpuCb, _showCpuCoresCb, _showCpuThreadsCb, _showGpuCb, _showNvmeCb, _showRamCb,
                 _showVrmCurrentCb, _showAmbientCb, _showFabricClockCb, _showNpuCb,
-                _showApuFanCb, _showSysFanCb, _showPowerCb, _showGpuLoadCb,
+                _showApuFanCb, _showSysFanCb, _showExtraFansCb, _showPowerCb, _showGpuLoadCb,
                 _showFpsCb, _showLowsCb,
                 _showModeCb, _showPowerModeCb, _showPeaksCb, _showRadeonCb, _showRadeonExtTagsCb, _showDriverVerCb,
                 _showClocksCb, _showGameNameCb, _sparklineBgCb, _matchThemeCb,

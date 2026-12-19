@@ -45,6 +45,9 @@ namespace MiniFanControl
             string sioBase = (hw != null && hw.SuperIoBaseAddr != 0)
                 ? string.Format(CultureInfo.InvariantCulture, "0x{0:X4}", hw.SuperIoBaseAddr)
                 : "none";
+            string sioChannels = (hw != null && hw.SuperIoBaseAddr != 0)
+                ? SanitizeField(hw.BuildSuperIoChannelSummary())
+                : "none";
             string driver = NativeInpOut.ActiveDriverName;
             bool hvci = NativeInpOut.IsHvciEnabled();
 
@@ -62,6 +65,7 @@ namespace MiniFanControl
             sb.AppendFormat(CultureInfo.InvariantCulture, "  \"accessMethod\": \"{0}\",\n", SimpleJson.Escape(accessMethod));
             sb.AppendFormat(CultureInfo.InvariantCulture, "  \"superIoChipId\": \"{0}\",\n", SimpleJson.Escape(sioChip));
             sb.AppendFormat(CultureInfo.InvariantCulture, "  \"superIoBaseAddr\": \"{0}\",\n", SimpleJson.Escape(sioBase));
+            sb.AppendFormat(CultureInfo.InvariantCulture, "  \"superIoChannels\": \"{0}\",\n", SimpleJson.Escape(sioChannels));
             sb.AppendFormat(CultureInfo.InvariantCulture, "  \"activeDriver\": \"{0}\",\n", SimpleJson.Escape(driver));
             sb.AppendFormat(CultureInfo.InvariantCulture, "  \"hvciEnabled\": {0}\n", hvci ? "true" : "false");
             sb.Append("}");

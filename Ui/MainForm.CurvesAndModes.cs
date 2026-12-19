@@ -243,10 +243,38 @@ namespace MiniFanControl
             }
         }
 
+        private string GetExtraFanShortLabel(int fanId)
+        {
+            int idx = fanId - 3;
+            if (_lastStatus.ExtraFans != null && idx >= 0 && idx < _lastStatus.ExtraFans.Length && !string.IsNullOrEmpty(_lastStatus.ExtraFans[idx].Label))
+                return _lastStatus.ExtraFans[idx].Label;
+            return _sessionStats != null ? _sessionStats.GetExtraFanLabel(fanId) : string.Format("Fan {0}", fanId);
+        }
+
+        private void SyncExtraFanSliderVisual(int fanId, int pct)
+        {
+            int idx = fanId - 3;
+            if (idx < 0 || idx >= _extraFanSliders.Length) return;
+            if (_extraFanSliders[idx] != null)
+            {
+                int clamped = Math.Max(_extraFanSliders[idx].Minimum, Math.Min(_extraFanSliders[idx].Maximum, pct));
+                if (_extraFanSliders[idx].Value != clamped) _extraFanSliders[idx].Value = clamped;
+            }
+            if (_extraFanSliderPcts[idx] != null)
+            {
+                _extraFanSliderPcts[idx].Text = pct <= 0 ? "Auto" : string.Format("{0}%", pct);
+            }
+        }
+
         private FanCurveProfile GetSelectedTabProfile()
         {
-            if (_curveCanvas != null && _curveCanvas.EditSysFan)
-                return _sysProfile ?? _builtInProfiles[0];
+            if (_curveCanvas != null)
+            {
+                if (_curveCanvas.EditFanId >= 3)
+                    return (_controller != null ? _controller.GetExtraFanProfile(_curveCanvas.EditFanId) : null) ?? _sysProfile ?? _builtInProfiles[0];
+                if (_curveCanvas.EditSysFan)
+                    return _sysProfile ?? _builtInProfiles[0];
+            }
             return _apuProfile ?? _builtInProfiles[0];
         }
 
@@ -290,21 +318,34 @@ namespace MiniFanControl
                     _statusBarLabel.Text = "↻ Fan calibration running — custom curve activation is locked until the sweep finishes";
                 return;
             }
-            bool editSys = _curveCanvas != null && _curveCanvas.EditSysFan;
-            if (_controller != null) _controller.SetProfileTarget(profile, editSys);
-
-            if (_curveCanvas != null)
+            int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
+            if (editFanId >= 3)
             {
-                _curveCanvas.ApuProfile = _apuProfile;
-                _curveCanvas.SysProfile = _sysProfile;
-                _curveCanvas.Invalidate();
+                if (_controller != null) _controller.SetExtraFanProfile(editFanId, profile);
+                SyncExtraFanSliderVisual(editFanId, 0);
+                if (_curveCanvas != null)
+                {
+                    _curveCanvas.ActiveExtraProfile = profile;
+                    _curveCanvas.Invalidate();
+                }
+            }
+            else
+            {
+                bool editSys = (editFanId == 2);
+                if (_controller != null) _controller.SetProfileTarget(profile, editSys);
+                if (_curveCanvas != null)
+                {
+                    _curveCanvas.ApuProfile = _apuProfile;
+                    _curveCanvas.SysProfile = _sysProfile;
+                    _curveCanvas.Invalidate();
+                }
             }
             PopulateCustomCombo();
             UpdateModeButtonStyles(_lastSelectedModeCode);
             RebuildTrayContextMenus();
             SaveSettings();
-            string fanLabel = editSys ? "Sys Fan" : "APU Fan";
-            StartRampIndication(fanLabel + " → " + profile.Name, editSys ? 2 : 1);
+            string fanLabel = editFanId >= 3 ? GetExtraFanShortLabel(editFanId) : (editFanId == 2 ? "Sys Fan" : "APU Fan");
+            StartRampIndication(fanLabel + " → " + profile.Name, editFanId);
         }
 
         private void PromptCreateCustomMode()
@@ -379,8 +420,8 @@ namespace MiniFanControl
 
             if (IsReadOnlyMonitoringMode)
             {
-                const string roApu = "● APU Fan: Read-Only";
-                const string roSys = "● Sys Fan: Read-Only";
+                const string roApu = "● APU: Read-Only";
+                const string roSys = "● Sys: Read-Only";
                 if (_tabApuCurveBtn.Text != roApu) _tabApuCurveBtn.Text = roApu;
                 if (_tabSysCurveBtn.Text != roSys) _tabSysCurveBtn.Text = roSys;
             }
@@ -388,10 +429,25 @@ namespace MiniFanControl
             {
                 string apuTag = _apuManualOverride ? "Manual" : ShortModeTag(_apuProfile, "Balanced");
                 string sysTag = _sysManualOverride ? "Manual" : ShortModeTag(_sysProfile, "Balanced");
-                string apuTxt = string.Format("● APU Fan: {0}", apuTag);
-                string sysTxt = string.Format("● Sys Fan: {0}", sysTag);
+                bool compactTabs = (_visibleExtraFanCount >= 2 && !_basicDashboardMode);
+                string apuTxt = compactTabs ? string.Format("● APU: {0}", apuTag) : string.Format("● APU Fan: {0}", apuTag);
+                string sysTxt = compactTabs ? string.Format("● Sys: {0}", sysTag) : string.Format("● Sys Fan: {0}", sysTag);
                 if (_tabApuCurveBtn.Text != apuTxt) _tabApuCurveBtn.Text = apuTxt;
                 if (_tabSysCurveBtn.Text != sysTxt) _tabSysCurveBtn.Text = sysTxt;
+            }
+            for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+            {
+                Button exBtn = _tabExtraCurveBtns[e];
+                if (exBtn == null || e >= _visibleExtraFanCount) continue;
+                int fid = 3 + e;
+                string lbl = GetExtraFanShortLabel(fid);
+                if (lbl.Length > 10 && _visibleExtraFanCount >= 3) lbl = lbl.Substring(0, 9).TrimEnd() + "…";
+                string tag;
+                if (IsReadOnlyMonitoringMode) tag = "RO";
+                else if (_controller != null && _controller.IsExtraFanManual(fid)) tag = "Man";
+                else tag = ShortModeTag(_controller != null ? _controller.GetExtraFanProfile(fid) : _sysProfile, "Bal");
+                string txt = string.Format("● {0}: {1}", lbl, tag);
+                if (exBtn.Text != txt) exBtn.Text = txt;
             }
             if (_tabLiveGraphBtn != null)
             {
@@ -401,8 +457,9 @@ namespace MiniFanControl
                     : (_highlightedMetric == 7 ? " (RAM)"
                     : (_highlightedMetric == 4 ? " (APU)"
                     : (_highlightedMetric == 5 ? " (Sys)"
-                    : (_highlightedMetric == 1 ? " (CPU)" : ""))))));
-                string liveTxt = _showingLiveTelemetry ? ("● Live" + hlTag) : "● Live Trend";
+                    : (_highlightedMetric >= 10 && _highlightedMetric <= 13 ? string.Format(" ({0})", GetExtraFanShortLabel(_highlightedMetric - 7))
+                    : (_highlightedMetric == 1 ? " (CPU)" : "")))))));
+                string liveTxt = _showingLiveTelemetry ? ("● Live" + hlTag) : (_visibleExtraFanCount >= 3 ? "● Trend" : "● Live Trend");
                 if (_tabLiveGraphBtn.Text != liveTxt) _tabLiveGraphBtn.Text = liveTxt;
             }
             if (_tabPerfGraphBtn != null)
@@ -438,8 +495,8 @@ namespace MiniFanControl
             bool osdActive = _showingOsdConfig;
             bool perfActive = !osdActive && _showingPerfGraph;
             bool liveActive = !osdActive && !perfActive && _showingLiveTelemetry;
-            bool apuActive = !osdActive && !perfActive && !liveActive && !_curveCanvas.EditSysFan;
-            bool sysActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditSysFan;
+            bool apuActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 1;
+            bool sysActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 2;
 
             if (_tabLiveGraphBtn != null)
             {
@@ -464,6 +521,17 @@ namespace MiniFanControl
             {
                 Font f = sysActive ? TabFontBold : TabFontRegular;
                 if (_tabSysCurveBtn.Font != f) _tabSysCurveBtn.Font = f;
+            }
+            for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+            {
+                Button exBtn = _tabExtraCurveBtns[e];
+                if (exBtn == null || !exBtn.Visible) continue;
+                bool exActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == (3 + e);
+                Color exAcc = TelemetryTileControl.ResolveSeriesColor(10 + e, pal);
+                Color exFg = pal.IsAfterburner ? Color.Black : Color.White;
+                Win11VisualStyle.StylePillButton(exBtn, pal, exActive, exAcc, exFg);
+                Font f = exActive ? TabFontBold : TabFontRegular;
+                if (exBtn.Font != f) exBtn.Font = f;
             }
             if (_tabOsdConfigBtn != null)
             {
@@ -505,7 +573,8 @@ namespace MiniFanControl
                     : (_highlightedMetric == 3 ? "APU Power"
                     : (_highlightedMetric == 9 ? "Chassis Ambient Temp"
                     : (_highlightedMetric == 4 ? "APU Fan Speed"
-                    : (_highlightedMetric == 5 ? "System Fan Speed" : "CPU Temp")))))));
+                    : (_highlightedMetric == 5 ? "System Fan Speed"
+                    : (_highlightedMetric >= 10 && _highlightedMetric <= 13 ? (GetExtraFanShortLabel(_highlightedMetric - 7) + " Speed") : "CPU Temp"))))))));
                 nextHint = string.Format("Spotlighting {0} — click pills to toggle • Shift+click to solo • Space/P = Pause • right-click for PNG export", hlName);
             }
             else if (_biosAutoControlActive)
@@ -515,7 +584,7 @@ namespace MiniFanControl
             else
             {
                 FanCurveProfile prof = GetSelectedTabProfile();
-                string whichFan = _curveCanvas.EditSysFan ? "Sys Fan" : "APU Fan";
+                string whichFan = _curveCanvas.EditFanId >= 3 ? GetExtraFanShortLabel(_curveCanvas.EditFanId) : (_curveCanvas.EditSysFan ? "Sys Fan" : "APU Fan");
                 if (prof.IsBuiltIn)
                 {
                     nextHint = string.Format("{0}: '{1}' — drag points to customize (Shift = 5°/5% snap • PgUp/PgDn + Arrows = nudge)", whichFan, prof.Name);
@@ -532,6 +601,11 @@ namespace MiniFanControl
         {
             if (_fan1Slider != null) _fan1Slider.FloorThreshold = FanCurveProfile.ApuMinSpinPct;
             if (_fan2Slider != null) _fan2Slider.FloorThreshold = FanCurveProfile.SysMinSpinPct;
+            for (int e = 0; e < _extraFanSliders.Length; e++)
+            {
+                if (_extraFanSliders[e] != null)
+                    _extraFanSliders[e].FloorThreshold = FanCurveProfile.GetMinSpinPct(3 + e);
+            }
             if (_calibBadgeLabel == null) return;
             bool isRadeon = (_themePref == ThemePreference.Radeon);
             bool isXmas = IsXmas;
@@ -563,11 +637,15 @@ namespace MiniFanControl
         {
             _lastSelectedModeCode = activeCode;
             ThemePalette pal = CurrentPalette;
-            bool editSys = _curveCanvas != null && _curveCanvas.EditSysFan;
-            Color accent = editSys ? pal.SecondaryAccent : pal.Accent;
+            int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
+            Color accent = editFanId >= 3
+                ? TelemetryTileControl.ResolveSeriesColor(10 + (editFanId - 3), pal)
+                : (editFanId == 2 ? pal.SecondaryAccent : pal.Accent);
 
             FanCurveProfile tabProf = GetSelectedTabProfile();
-            bool tabManual = editSys ? _sysManualOverride : _apuManualOverride;
+            bool tabManual = editFanId >= 3
+                ? (_controller != null && _controller.IsExtraFanManual(editFanId))
+                : (editFanId == 2 ? _sysManualOverride : _apuManualOverride);
             bool biosAuto = _biosAutoControlActive;
 
             for (int i = 0; i < _modeButtons.Length; i++)

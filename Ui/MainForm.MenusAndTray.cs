@@ -901,11 +901,37 @@ namespace MiniFanControl
             if (IsDisposed || res == null || res.WasCanceled || res.WasThermalAborted)
                 return;
 
-            _hasDualFans = res.HasDualFans;
-            FanCurveProfile.ApuMinSpinPct = res.ApuMinSpinPct;
-            FanCurveProfile.SysMinSpinPct = res.SysMinSpinPct;
-            FanCurveProfile.ApuMaxRpm = res.ApuMaxRpm;
-            FanCurveProfile.SysMaxRpm = res.SysMaxRpm;
+            if (res.TargetFanId == 0)
+            {
+                _hasDualFans = res.HasDualFans;
+                FanCurveProfile.ApuMinSpinPct = res.ApuMinSpinPct;
+                FanCurveProfile.SysMinSpinPct = res.SysMinSpinPct;
+                FanCurveProfile.ApuMaxRpm = res.ApuMaxRpm;
+                FanCurveProfile.SysMaxRpm = res.SysMaxRpm;
+            }
+            else if (res.TargetFanId == 1)
+            {
+                FanCurveProfile.ApuMinSpinPct = res.ApuMinSpinPct;
+                FanCurveProfile.ApuMaxRpm = res.ApuMaxRpm;
+            }
+            else if (res.TargetFanId == 2)
+            {
+                FanCurveProfile.SysMinSpinPct = res.SysMinSpinPct;
+                FanCurveProfile.SysMaxRpm = res.SysMaxRpm;
+            }
+
+            if (res.ExtraChannels != null)
+            {
+                for (int e = 0; e < res.ExtraChannels.Length; e++)
+                {
+                    ExtraChannelCalibrationResult ec = res.ExtraChannels[e];
+                    if (ec == null || ec.FanId < 3 || ec.FanId > 6) continue;
+                    if (res.TargetFanId != 0 && res.TargetFanId != ec.FanId) continue;
+                    FanCurveProfile.SetMinSpinPct(ec.FanId, ec.MinSpinPct);
+                    if (!ec.SkippedNoTach && ec.MaxRpm > 0)
+                        FanCurveProfile.SetMaxRpm(ec.FanId, ec.MaxRpm);
+                }
+            }
             FanCurveProfile.LastCalibratedDate = !string.IsNullOrEmpty(res.CalibratedAt)
                 ? res.CalibratedAt
                 : DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
@@ -1006,6 +1032,7 @@ namespace MiniFanControl
 
             if (_tabApuCurveBtn != null && _tabSysCurveBtn != null && _tabLiveGraphBtn != null && _tabPerfGraphBtn != null && _tabOsdConfigBtn != null)
             {
+                int exCount = _visibleExtraFanCount;
                 if (_basicDashboardMode)
                 {
                     _tabLiveGraphBtn.Visible = false;
@@ -1019,12 +1046,36 @@ namespace MiniFanControl
                     }
                     if (_hasDualFans)
                     {
-                        _tabApuCurveBtn.Location = new Point(S(8), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(364), S(28));
+                        int totalTabs = 2 + exCount;
+                        const int gap = 4;
+                        int totalW = 734;
+                        int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
+                        int curX = 8;
+                        _tabApuCurveBtn.Location = new Point(S(curX), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
                         _tabApuCurveBtn.Visible = true;
-                        _tabSysCurveBtn.Location = new Point(S(378), S(8));
-                        _tabSysCurveBtn.Size = new Size(S(364), S(28));
+                        curX += eachW + gap;
+                        _tabSysCurveBtn.Location = new Point(S(curX), S(8));
+                        _tabSysCurveBtn.Size = new Size(S(eachW), S(28));
                         _tabSysCurveBtn.Visible = true;
+                        curX += eachW + gap;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            Button eb = _tabExtraCurveBtns[e];
+                            if (eb == null) continue;
+                            if (e < exCount)
+                            {
+                                int w = (e == exCount - 1) ? (8 + totalW - curX) : eachW;
+                                eb.Location = new Point(S(curX), S(8));
+                                eb.Size = new Size(S(w), S(28));
+                                eb.Visible = true;
+                                curX += w + gap;
+                            }
+                            else
+                            {
+                                eb.Visible = false;
+                            }
+                        }
                     }
                     else
                     {
@@ -1032,6 +1083,10 @@ namespace MiniFanControl
                         _tabApuCurveBtn.Size = new Size(S(734), S(28));
                         _tabApuCurveBtn.Visible = true;
                         _tabSysCurveBtn.Visible = false;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            if (_tabExtraCurveBtns[e] != null) _tabExtraCurveBtns[e].Visible = false;
+                        }
                     }
                 }
                 else
@@ -1041,18 +1096,44 @@ namespace MiniFanControl
                     if (_basicCalibrateBtn != null) _basicCalibrateBtn.Visible = false;
                     if (_hasDualFans)
                     {
-                        _tabLiveGraphBtn.Location = new Point(S(8), S(8));
-                        _tabLiveGraphBtn.Size = new Size(S(208), S(28));
-                        _tabPerfGraphBtn.Location = new Point(S(220), S(8));
-                        _tabPerfGraphBtn.Size = new Size(S(208), S(28));
+                        int totalTabs = 5 + exCount;
+                        const int gap = 4;
+                        int totalW = 1056;
+                        int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
+                        int curX = 8;
+                        _tabLiveGraphBtn.Location = new Point(S(curX), S(8));
+                        _tabLiveGraphBtn.Size = new Size(S(eachW), S(28));
+                        curX += eachW + gap;
+                        _tabPerfGraphBtn.Location = new Point(S(curX), S(8));
+                        _tabPerfGraphBtn.Size = new Size(S(eachW), S(28));
                         _tabPerfGraphBtn.Visible = true;
-                        _tabApuCurveBtn.Location = new Point(S(432), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(208), S(28));
-                        _tabSysCurveBtn.Location = new Point(S(644), S(8));
-                        _tabSysCurveBtn.Size = new Size(S(208), S(28));
+                        curX += eachW + gap;
+                        _tabApuCurveBtn.Location = new Point(S(curX), S(8));
+                        _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
+                        curX += eachW + gap;
+                        _tabSysCurveBtn.Location = new Point(S(curX), S(8));
+                        _tabSysCurveBtn.Size = new Size(S(eachW), S(28));
                         _tabSysCurveBtn.Visible = true;
-                        _tabOsdConfigBtn.Location = new Point(S(856), S(8));
-                        _tabOsdConfigBtn.Size = new Size(S(208), S(28));
+                        curX += eachW + gap;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            Button eb = _tabExtraCurveBtns[e];
+                            if (eb == null) continue;
+                            if (e < exCount)
+                            {
+                                eb.Location = new Point(S(curX), S(8));
+                                eb.Size = new Size(S(eachW), S(28));
+                                eb.Visible = true;
+                                curX += eachW + gap;
+                            }
+                            else
+                            {
+                                eb.Visible = false;
+                            }
+                        }
+                        int osdW = Math.Max(eachW, (8 + totalW) - curX);
+                        _tabOsdConfigBtn.Location = new Point(S(curX), S(8));
+                        _tabOsdConfigBtn.Size = new Size(S(osdW), S(28));
                     }
                     else
                     {
@@ -1064,6 +1145,10 @@ namespace MiniFanControl
                         _tabApuCurveBtn.Location = new Point(S(540), S(8));
                         _tabApuCurveBtn.Size = new Size(S(258), S(28));
                         _tabSysCurveBtn.Visible = false;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            if (_tabExtraCurveBtns[e] != null) _tabExtraCurveBtns[e].Visible = false;
+                        }
                         _tabOsdConfigBtn.Location = new Point(S(806), S(8));
                         _tabOsdConfigBtn.Size = new Size(S(258), S(28));
                     }
@@ -1113,6 +1198,10 @@ namespace MiniFanControl
                         _fan2Tile.Visible = false;
                     }
 
+                    for (int e = 0; e < _extraFanTiles.Length; e++)
+                    {
+                        if (_extraFanTiles[e] != null) _extraFanTiles[e].Visible = false;
+                    }
                     if (_statusCardPanel != null) _statusCardPanel.Height = S(144);
                     SetStatusSummaryRowY(121);
                 }
@@ -1145,8 +1234,59 @@ namespace MiniFanControl
                         _fan1Tile.Visible = true;
                     }
 
-                    if (_statusCardPanel != null) _statusCardPanel.Height = S(254);
-                    SetStatusSummaryRowY(231);
+                    const int row3Y = 232;
+                    for (int e = 0; e < _extraFanTiles.Length; e++)
+                    {
+                        TelemetryTileControl exTile = _extraFanTiles[e];
+                        if (exTile == null) continue;
+                        if (e < _visibleExtraFanCount)
+                        {
+                            exTile.Location = new Point(S(12 + (boxW + boxGapX) * e), S(row3Y));
+                            exTile.Size = new Size(S(boxW), S(boxH));
+                            exTile.Visible = true;
+                        }
+                        else
+                        {
+                            exTile.Visible = false;
+                        }
+                    }
+
+                    if (_statusCardPanel != null) _statusCardPanel.Height = S(_visibleExtraFanCount > 0 ? 368 : 254);
+                    SetStatusSummaryRowY(_visibleExtraFanCount > 0 ? 345 : 231);
+                }
+
+                // Layout & visibility of adaptive extra manual fan sliders (2-column compact rows below Sys Fan slider)
+                for (int e = 0; e < _extraFanSliders.Length; e++)
+                {
+                    bool showEx = (!_basicDashboardMode && e < _visibleExtraFanCount);
+                    int row = e / 2;
+                    int col = e % 2;
+                    int baseX = col == 0 ? 12 : 548;
+                    int baseY = 82 + row * 34;
+                    if (_extraFanSliderLabels[e] != null)
+                    {
+                        _extraFanSliderLabels[e].Location = new Point(S(baseX), S(baseY + 4));
+                        _extraFanSliderLabels[e].Size = new Size(S(96), S(22));
+                        _extraFanSliderLabels[e].Visible = showEx;
+                    }
+                    if (_extraFanSliders[e] != null)
+                    {
+                        _extraFanSliders[e].Location = new Point(S(baseX + 100), S(baseY));
+                        _extraFanSliders[e].Size = new Size(S(280), S(30));
+                        _extraFanSliders[e].Visible = showEx;
+                    }
+                    if (_extraFanSliderPcts[e] != null)
+                    {
+                        _extraFanSliderPcts[e].Location = new Point(S(baseX + 384), S(baseY + 4));
+                        _extraFanSliderPcts[e].Size = new Size(S(56), S(22));
+                        _extraFanSliderPcts[e].Visible = showEx;
+                    }
+                    if (_extraFanAutoBtns[e] != null)
+                    {
+                        _extraFanAutoBtns[e].Location = new Point(S(baseX + 444), S(baseY + 2));
+                        _extraFanAutoBtns[e].Size = new Size(S(72), S(26));
+                        _extraFanAutoBtns[e].Visible = showEx;
+                    }
                 }
             }
 
@@ -1166,6 +1306,7 @@ namespace MiniFanControl
             if (_pct1Label != null) _pct1Label.Location = new Point(S(400), sy);
             if (_statusSysStaticLbl != null) _statusSysStaticLbl.Location = new Point(S(630), sy);
             if (_pct2Label != null) _pct2Label.Location = new Point(S(694), sy);
+            if (_extraFansLabel != null) _extraFansLabel.Location = new Point(S(840), sy);
         }
 
         private static ToolStripMenuItem AddToolMenuItem(ContextMenuStrip menu, string text, string tooltip, EventHandler onClick)
@@ -1208,6 +1349,39 @@ namespace MiniFanControl
                 layoutLabel,
                 "Switch between dual-fan layout (APU cooler + RAM/NVMe Sys fan) and single-fan Mini PC layout.",
                 (s, e) => ToggleDualFanMode());
+            if (_demoMode && _demo != null)
+            {
+                ToolStripMenuItem demoLayoutSub = new ToolStripMenuItem(string.Format("🧪 Demo Fan Layout ({0})", _demo.SimulatedLayoutName));
+                demoLayoutSub.ToolTipText = "Preview how MiniFanControl renders 2-fan Mini PCs vs 3-fan, 4-fan (PWM-only PCIe), and 6-fan NAS chassis in Demo Mode.";
+                demoLayoutSub.AutoToolTip = false;
+                int[] demoCounts = new int[] { 2, 3, 4, 6 };
+                string[] demoLabels = new string[]
+                {
+                    "2-Fan Mini PC (Standard APU + Sys)",
+                    "3-Fan NAS (AOOSTAR WTR MAX — APU + SSD + HDD Bay)",
+                    "4-Fan NAS (Minisforum N5 — + PWM-Only PCIe Fan)",
+                    "6-Fan NAS Workstation (APU + Sys + 2x HDD + PCIe + Rear)"
+                };
+                for (int d = 0; d < demoCounts.Length; d++)
+                {
+                    int targetCount = demoCounts[d];
+                    ToolStripMenuItem dItem = new ToolStripMenuItem(demoLabels[d], null, (s, e) =>
+                    {
+                        _demo.SimulatedFanCount = targetCount;
+                        if (targetCount >= 2 && !_hasDualFans)
+                        {
+                            _hasDualFans = true;
+                            if (_controller != null) _controller.HasDualFans = true;
+                            ApplyFanLayoutMode();
+                        }
+                        RebuildDriversMenu();
+                        RefreshStatus();
+                    });
+                    dItem.Checked = (_demo.SimulatedFanCount == targetCount);
+                    demoLayoutSub.DropDownItems.Add(dItem);
+                }
+                menu.Items.Add(demoLayoutSub);
+            }
             menu.Items.Add(new ToolStripSeparator());
 
             string osdToggleLabel = _showOverlay ? "Hide In-Game OSD Overlay" : "Show In-Game OSD Overlay";
@@ -1439,6 +1613,19 @@ namespace MiniFanControl
                 profileSubMenu.DropDownItems.Add(custItem);
                 profileSubMenu.DropDownItems.Add(new ToolStripSeparator());
             }
+            List<DeviceProfile> extProfiles = ExternalProfileRegistry.GetLoadedProfiles();
+            if (extProfiles != null && extProfiles.Count > 0)
+            {
+                for (int ei = 0; ei < extProfiles.Count; ei++)
+                {
+                    DeviceProfile ep = extProfiles[ei];
+                    string epid = ep.Id;
+                    ToolStripMenuItem epItem = new ToolStripMenuItem("📦 " + ep.DisplayName, null, (s, e) => SetHardwareProfile(epid));
+                    if (!isAuto && _sysInfo.MatchedProfile.Id == epid) epItem.Checked = true;
+                    profileSubMenu.DropDownItems.Add(epItem);
+                }
+                profileSubMenu.DropDownItems.Add(new ToolStripSeparator());
+            }
             foreach (DeviceProfile dp in DeviceProfile.KnownProfiles)
             {
                 string pid = dp.Id;
@@ -1447,6 +1634,31 @@ namespace MiniFanControl
                 profileSubMenu.DropDownItems.Add(dpItem);
             }
             menu.Items.Add(profileSubMenu);
+
+            if (IsReadOnlyMonitoringMode && _hw != null && _hw.SuperIoBaseAddr != 0 && HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
+            {
+                AddToolMenuItem(menu,
+                    string.Format("🔓 Verify && Enable Standard Super I/O Control (ITE IT{0:X4} — Safe Pairing Test)...", _hw.SuperIoChipId),
+                    "Runs a non-destructive 3-second pairing test on your standard ITE Super I/O chip (captures BIOS state, verifies PWM response, restores BIOS) to unlock independent multi-fan control.",
+                    (s, e) => RunInteractiveSuperIoPairingUnlock());
+            }
+            else if (IsReadOnlyMonitoringMode && _hw != null && _hw.Profile != null &&
+                (_hw.Profile.TrustLevel == ProfileTrustLevel.CommunityExternal || _hw.Profile.TrustLevel == ProfileTrustLevel.UserCreated))
+            {
+                AddToolMenuItem(menu,
+                    string.Format("🔓 Unlock Experimental Control for '{0}' (SHA-256 + DMI Bound)...", _hw.Profile.Id),
+                    "Explicitly authorizes active fan writes for this community or scanned profile on this motherboard only (auto-revokes if the JSON changes).",
+                    (s, e) => RunInteractiveExternalProfileUnlock());
+            }
+            else if (!IsReadOnlyMonitoringMode && _hw != null && _hw.Profile != null &&
+                (_hw.Profile.TrustLevel == ProfileTrustLevel.VerifiedStandardSuperIo || _hw.Profile.TrustLevel == ProfileTrustLevel.UserAuthorizedExternal))
+            {
+                AddToolMenuItem(menu,
+                    "🔒 Revoke Local Control Unlock (Return to Safe Read-Only)",
+                    "Restores BIOS Auto and revokes local Tier 2 / Tier 3 write authorization on this motherboard.",
+                    (s, e) => RevokeLocalHardwareUnlock());
+            }
+
             menu.Items.Add(new ToolStripSeparator());
 
             AddToolMenuItem(menu,

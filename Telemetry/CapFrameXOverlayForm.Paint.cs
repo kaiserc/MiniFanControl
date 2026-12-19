@@ -399,6 +399,28 @@ namespace MiniFanControl
                         DrawVertRowAtY(g, vertY, row++, rowH, "Sys Fan", f2Val + " RPM", null, bLabel, bSys, bPeak, showSpark ? (Stats != null ? Stats.Fan2RpmHistory : null) : null, sysCol, sc);
                         vertY += rowH;
                     }
+                    int exRows = CountVisibleExtraFanRows();
+                    if (exRows > 0 && _status.ExtraFans != null)
+                    {
+                        for (int exi = 0; exi < exRows && exi < _status.ExtraFans.Length; exi++)
+                        {
+                            FanChannelReading ex = _status.ExtraFans[exi];
+                            int fid = ex.FanId >= 3 ? ex.FanId : (3 + exi);
+                            string exLbl = !string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("Fan {0}", fid);
+                            string exVal = !ex.HasTachometer
+                                ? string.Format("{0}% PWM", ex.DutyPct)
+                                : (ex.Rpm > 0 ? string.Format("{0} RPM", ex.Rpm) : "-- RPM");
+                            Color exCol = ResolveExtraFanOsdColor(exi);
+                            List<int> exSpark = null;
+                            if (showSpark && Stats != null)
+                                exSpark = ex.HasTachometer ? Stats.GetExtraFanRpmHistory(fid) : Stats.GetExtraFanDutyHistory(fid);
+                            using (SolidBrush bEx = new SolidBrush(exCol))
+                            {
+                                DrawVertRowAtY(g, vertY, row++, rowH, exLbl, exVal, null, bLabel, bEx, bPeak, exSpark, exCol, sc);
+                            }
+                            vertY += rowH;
+                        }
+                    }
                     if (ShouldShowModeRow())
                     {
                         string modeLbl, modeVal;

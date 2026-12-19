@@ -25,14 +25,31 @@ namespace MiniFanControl
 
         public FanCurveProfile ApuProfile;
         public FanCurveProfile SysProfile;
-        public bool EditSysFan = false; // false = APU Fan (Fan 1), true = Sys Fan (Fan 2: RAM/NVMe)
+        public FanCurveProfile ActiveExtraProfile;
+        private int _editFanId = 1; // 1 = APU, 2 = Sys, 3..6 = Extra NAS Fans
+        public int EditFanId
+        {
+            get { return _editFanId; }
+            set { _editFanId = Math.Max(1, Math.Min(6, value)); }
+        }
+        public bool EditSysFan
+        {
+            get { return _editFanId == 2; }
+            set { _editFanId = value ? 2 : 1; }
+        }
         public bool ShowSecondaryCurve = true;
         public int CurrentApuTemp = 45;
         public int CurrentSysTemp = 45;
+        public int CurrentExtraTemp = 40;
         public string CurrentApuSource = "CPU";
         public string CurrentSysSource = "CPU";
+        public string CurrentExtraSource = "Storage";
+        public string ActiveExtraFanLabel = "Fan 3";
         public int CurrentFan1Rpm = 0;
         public int CurrentFan2Rpm = 0;
+        public int CurrentExtraRpm = 0;
+        public bool ActiveExtraHasTach = true;
+        public Color ActiveExtraColor = Color.FromArgb(0x10, 0xB9, 0x81);
         public bool IsDarkMode = true;
         public bool IsRadeonTheme = false;
         public bool IsAfterburnerTheme = false;
@@ -46,7 +63,7 @@ namespace MiniFanControl
         private int _hoverIndex = -1;
         private int _selectedIndex = -1;
         private CurvePoint[] _undoSnapshot = null;
-        private bool _undoWasSysFan = false;
+        private int _undoFanId = 1;
 
         public bool CanUndo { get { return _undoSnapshot != null; } }
 
@@ -55,16 +72,15 @@ namespace MiniFanControl
             CurvePoint[] pts = GetActivePoints();
             if (pts == null || pts.Length == 0) return;
             _undoSnapshot = FanCurveProfile.ClonePoints(pts);
-            _undoWasSysFan = EditSysFan;
+            _undoFanId = _editFanId;
         }
 
         public bool UndoLastEdit()
         {
-            if (_undoSnapshot == null || _undoWasSysFan != EditSysFan) return false;
+            if (_undoSnapshot == null || _undoFanId != _editFanId) return false;
             FanCurveProfile prof = GetActiveProfile();
             if (prof == null || prof.IsBuiltIn) return false;
-            if (EditSysFan) prof.SysPoints = FanCurveProfile.ClonePoints(_undoSnapshot);
-            else prof.ApuPoints = FanCurveProfile.ClonePoints(_undoSnapshot);
+            prof.SetPointsForFan(_editFanId, FanCurveProfile.ClonePoints(_undoSnapshot));
             _undoSnapshot = null;
             Invalidate();
             if (CurveModified != null) CurveModified(this, EventArgs.Empty);
@@ -87,7 +103,9 @@ namespace MiniFanControl
 
         private void SyncPointAccessibility(CurvePoint pt, int index, int total)
         {
-            string fanTag = EditSysFan ? "System Fan" : "APU Fan";
+            string fanTag = _editFanId >= 3
+                ? (string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
+                : (_editFanId == 2 ? "System Fan" : "APU Fan");
             string unit = TelemetrySessionStats.TempUnit(UseFahrenheit);
             int dispT = TelemetrySessionStats.ToDisplayTemp(pt.Temp, UseFahrenheit);
             AccessibleName = string.Format("{0} Curve Editor - Point {1} of {2}: {3}{4} at {5}%",
@@ -197,19 +215,35 @@ namespace MiniFanControl
 
         public FanCurveProfile GetActiveProfile()
         {
-            return EditSysFan ? SysProfile : ApuProfile;
+            if (_editFanId >= 3)
+                return ActiveExtraProfile ?? SysProfile ?? ApuProfile;
+            return _editFanId == 2 ? SysProfile : ApuProfile;
         }
 
         private CurvePoint[] GetActivePoints()
         {
-            if (EditSysFan)
-                return SysProfile != null ? SysProfile.SysPoints : null;
-            return ApuProfile != null ? ApuProfile.ApuPoints : null;
+            FanCurveProfile prof = GetActiveProfile();
+            if (prof == null) return null;
+            if (_editFanId >= 3)
+            {
+                if (!prof.IsBuiltIn)
+                {
+                    int idx = _editFanId - 3;
+                    if (prof.ExtraPoints == null || idx < 0 || idx >= prof.ExtraPoints.Length || prof.ExtraPoints[idx] == null)
+                    {
+                        prof.SetPointsForFan(_editFanId, FanCurveProfile.ClonePoints(prof.SysPoints ?? prof.ApuPoints));
+                    }
+                }
+                return prof.GetPointsForFan(_editFanId);
+            }
+            return _editFanId == 2 ? prof.SysPoints : prof.ApuPoints;
         }
 
         private CurvePoint[] GetSecondaryPoints()
         {
-            if (EditSysFan)
+            if (_editFanId >= 3)
+                return SysProfile != null ? SysProfile.SysPoints : (ApuProfile != null ? ApuProfile.ApuPoints : null);
+            if (_editFanId == 2)
                 return ApuProfile != null ? ApuProfile.ApuPoints : null;
             return SysProfile != null ? SysProfile.SysPoints : null;
         }
@@ -374,8 +408,8 @@ namespace MiniFanControl
                         ? Color.FromArgb(0xFB, 0x92, 0x3C)
                         : (IsDarkMode ? Color.FromArgb(0x2D, 0xD4, 0xBF) : Color.FromArgb(0x0D, 0x94, 0x88))));
 
-            Color primaryColor = EditSysFan ? sysColor : apuColor;
-            Color secondaryColor = EditSysFan ? apuColor : sysColor;
+            Color primaryColor = _editFanId >= 3 ? ActiveExtraColor : (_editFanId == 2 ? sysColor : apuColor);
+            Color secondaryColor = _editFanId >= 3 ? sysColor : (_editFanId == 2 ? apuColor : sysColor);
 
             Color fillTop = Color.FromArgb(IsXmasTheme ? 38 : (IsDarkMode ? 65 : 45), primaryColor.R, primaryColor.G, primaryColor.B);
             Color fillBot = Color.FromArgb(5, primaryColor.R, primaryColor.G, primaryColor.B);
@@ -441,7 +475,7 @@ namespace MiniFanControl
                 }
 
                 // Safety Zone 2: Calibrated Anti-Stall Minimum Spin Floor band
-                int minFloorBand = EditSysFan ? FanCurveProfile.SysMinSpinPct : FanCurveProfile.ApuMinSpinPct;
+                int minFloorBand = FanCurveProfile.GetMinSpinPct(_editFanId);
                 if (minFloorBand > 0 && minFloorBand < 60)
                 {
                     float yFloor = plot.Bottom - (minFloorBand / 100f) * plot.Height;
@@ -500,9 +534,9 @@ namespace MiniFanControl
                 }
 
                 // Live Temperature vertical marker + operating point on curve (using calibrated minSpinFloor)
-                int activeTemp = EditSysFan ? CurrentSysTemp : CurrentApuTemp;
+                int activeTemp = _editFanId >= 3 ? CurrentExtraTemp : (_editFanId == 2 ? CurrentSysTemp : CurrentApuTemp);
                 int clampedTemp = Math.Max(MIN_TEMP, Math.Min(MAX_TEMP, activeTemp));
-                int minFloor = EditSysFan ? FanCurveProfile.SysMinSpinPct : FanCurveProfile.ApuMinSpinPct;
+                int minFloor = FanCurveProfile.GetMinSpinPct(_editFanId);
                 int evalPct = FanCurveProfile.EvaluateCurve(activePts, activeTemp, minFloor);
                 PointF livePt = PointToScreen(new CurvePoint(clampedTemp, evalPct), plot);
 
@@ -519,17 +553,21 @@ namespace MiniFanControl
                 // Live operating badge: Source Temp • Target Duty % • Live RPM (hidden while dragging/hovering a control point)
                 if (_dragIndex < 0 && _hoverIndex < 0)
                 {
-                    int liveRpm = EditSysFan ? CurrentFan2Rpm : CurrentFan1Rpm;
-                    string srcTag = EditSysFan
-                        ? (string.IsNullOrEmpty(CurrentSysSource) ? "Sys" : CurrentSysSource)
-                        : (string.IsNullOrEmpty(CurrentApuSource) ? "CPU" : CurrentApuSource);
+                    int liveRpm = _editFanId >= 3 ? (ActiveExtraHasTach ? CurrentExtraRpm : 0) : (_editFanId == 2 ? CurrentFan2Rpm : CurrentFan1Rpm);
+                    string srcTag = _editFanId >= 3
+                        ? (string.IsNullOrEmpty(CurrentExtraSource) ? "Storage" : CurrentExtraSource)
+                        : (_editFanId == 2
+                            ? (string.IsNullOrEmpty(CurrentSysSource) ? "Sys" : CurrentSysSource)
+                            : (string.IsNullOrEmpty(CurrentApuSource) ? "CPU" : CurrentApuSource));
                     string tempTxt = string.Format("{0} {1}{2}",
                         srcTag,
                         TelemetrySessionStats.ToDisplayTemp(activeTemp, UseFahrenheit),
                         TelemetrySessionStats.TempUnit(UseFahrenheit));
-                    string badgeTxt = liveRpm > 0
-                        ? string.Format("{0} • {1}% • {2} RPM", tempTxt, evalPct, liveRpm)
-                        : string.Format("{0} • {1}%", tempTxt, evalPct);
+                    string badgeTxt = (_editFanId >= 3 && !ActiveExtraHasTach)
+                        ? string.Format("{0} • {1}% (PWM-Only)", tempTxt, evalPct)
+                        : (liveRpm > 0
+                            ? string.Format("{0} • {1}% • {2} RPM", tempTxt, evalPct, liveRpm)
+                            : string.Format("{0} • {1}%", tempTxt, evalPct));
 
                     SizeF bSz = g.MeasureString(badgeTxt, PointTipFont);
                     float bw = bSz.Width + 10f;
@@ -562,7 +600,7 @@ namespace MiniFanControl
                 }
 
                 // Draggable control points
-                int maxRpm = EditSysFan ? FanCurveProfile.SysMaxRpm : FanCurveProfile.ApuMaxRpm;
+                int maxRpm = (_editFanId >= 3 && !ActiveExtraHasTach) ? 0 : FanCurveProfile.GetMaxRpm(_editFanId);
                 for (int i = 0; i < activePts.Length; i++)
                 {
                     PointF p = PointToScreen(activePts[i], plot);
@@ -578,7 +616,9 @@ namespace MiniFanControl
 
                     if (activePt)
                     {
-                        string fanTag = EditSysFan ? "Sys" : "APU";
+                        string fanTag = _editFanId >= 3
+                            ? (string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
+                            : (_editFanId == 2 ? "Sys" : "APU");
                         int estRpm = (maxRpm > 0 && activePts[i].Pct > 0) ? (int)Math.Round((activePts[i].Pct / 100.0) * maxRpm) : 0;
                         string rpmPart = estRpm > 0 ? string.Format(" (~{0} RPM)", estRpm) : "";
                         string tip = string.Format("{0}: {1}{2} → {3}%{4}",
@@ -609,15 +649,23 @@ namespace MiniFanControl
             // Inline Curve Legend (top-left of plot) so primary vs dashed secondary reference curve is unmistakable
             if (plot.Width > 220)
             {
-                string priLabel = EditSysFan ? "Sys Fan (Editing)" : "APU Fan (Editing)";
-                string secLabel = EditSysFan ? "APU Fan (Ref)" : "Sys Fan (Ref)";
+                string priLabel = _editFanId >= 3
+                    ? string.Format("{0} (Editing)", string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
+                    : (_editFanId == 2 ? "Sys Fan (Editing)" : "APU Fan (Editing)");
+                string secLabel = _editFanId >= 3
+                    ? "Sys Fan (Ref)"
+                    : (_editFanId == 2 ? "APU Fan (Ref)" : "Sys Fan (Ref)");
                 bool hasSec = (secPts != null && secPts.Length > 0);
 
-                Size priSz = TextRenderer.MeasureText(g, priLabel, AxisFont, new Size(160, 16), TextFormatFlags.NoPadding);
-                Size secSz = hasSec ? TextRenderer.MeasureText(g, secLabel, AxisFont, new Size(140, 16), TextFormatFlags.NoPadding) : Size.Empty;
-                int legW = 24 + priSz.Width + (hasSec ? (28 + secSz.Width) : 0) + 10;
-                int legH = 18;
-                Rectangle legRect = new Rectangle(plot.Left + 6, plot.Top + 4, legW, legH);
+                float legSc = DpiScaler.GetControlScale(this);
+                Size priSz = TextRenderer.MeasureText(g, priLabel, AxisFont, Size.Empty, TextFormatFlags.NoPadding);
+                Size secSz = hasSec ? TextRenderer.MeasureText(g, secLabel, AxisFont, Size.Empty, TextFormatFlags.NoPadding) : Size.Empty;
+                int lineW = DpiScaler.Scale(12, legSc);
+                int padL = DpiScaler.Scale(7, legSc);
+                int gapL = DpiScaler.Scale(10, legSc);
+                int legW = padL + lineW + DpiScaler.Scale(6, legSc) + priSz.Width + (hasSec ? (gapL + lineW + DpiScaler.Scale(6, legSc) + secSz.Width) : 0) + padL;
+                int legH = Math.Max(DpiScaler.Scale(18, legSc), Math.Max(priSz.Height, secSz.Height) + DpiScaler.Scale(5, legSc));
+                Rectangle legRect = new Rectangle(plot.Left + DpiScaler.Scale(6, legSc), plot.Top + DpiScaler.Scale(4, legSc), legW, legH);
                 Color legBg = pal.IsHighContrast
                     ? SystemColors.Window
                     : Color.FromArgb(IsDarkMode ? 210 : 228, bg);
@@ -627,23 +675,27 @@ namespace MiniFanControl
                 }
                 Win11VisualStyle.DrawRoundedCardBorder(g, legRect, gridColor, 4, 1f);
 
-                int lx = legRect.X + 7;
+                int lx = legRect.X + padL;
                 int ly = legRect.Y + legH / 2;
                 using (Pen priPen = new Pen(primaryColor, 2.2f))
                 {
-                    g.DrawLine(priPen, lx, ly, lx + 12, ly);
+                    g.DrawLine(priPen, lx, ly, lx + lineW, ly);
                 }
-                TextRenderer.DrawText(g, priLabel, AxisFont, new Point(lx + 16, legRect.Y + 3), pal.IsHighContrast ? SystemColors.WindowText : pal.Text, TextFormatFlags.NoPadding);
+                Rectangle priTxtRect = new Rectangle(lx + lineW + DpiScaler.Scale(4, legSc), legRect.Y, priSz.Width + 2, legH);
+                TextRenderer.DrawText(g, priLabel, AxisFont, priTxtRect, pal.IsHighContrast ? SystemColors.WindowText : pal.Text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
                 if (hasSec)
                 {
-                    int sx = lx + 16 + priSz.Width + 10;
+                    int sx = priTxtRect.Right + gapL;
                     using (Pen secLegPen = new Pen(secondaryColor, 1.6f))
                     {
                         secLegPen.DashStyle = DashStyle.Dash;
-                        g.DrawLine(secLegPen, sx, ly, sx + 12, ly);
+                        g.DrawLine(secLegPen, sx, ly, sx + lineW, ly);
                     }
-                    TextRenderer.DrawText(g, secLabel, AxisFont, new Point(sx + 16, legRect.Y + 3), labelColor, TextFormatFlags.NoPadding);
+                    Rectangle secTxtRect = new Rectangle(sx + lineW + DpiScaler.Scale(4, legSc), legRect.Y, secSz.Width + 2, legH);
+                    TextRenderer.DrawText(g, secLabel, AxisFont, secTxtRect, labelColor,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
             }
 

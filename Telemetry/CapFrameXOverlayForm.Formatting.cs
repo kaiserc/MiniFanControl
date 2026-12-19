@@ -27,6 +27,7 @@ namespace MiniFanControl
             if (ShowLows) c++;
             if (ShouldShowApuFanRow()) c++;
             if (ShouldShowSysFanRow()) c++;
+            c += CountVisibleExtraFanRows();
             if (ShouldShowModeRow()) c++;
             if (ShowDriverVersion && !string.IsNullOrEmpty(_status.RadeonSoftwareVer)) c++;
             if (ShowRadeonSettings)
@@ -679,6 +680,37 @@ namespace MiniFanControl
                     SparkSamples = showSpark ? (Stats != null ? Stats.Fan2RpmHistory : null) : null,
                     SparkColor = sysCol
                 });
+            }
+
+            int exRows = CountVisibleExtraFanRows();
+            if (exRows > 0 && _status.ExtraFans != null)
+            {
+                for (int e = 0; e < exRows && e < _status.ExtraFans.Length; e++)
+                {
+                    FanChannelReading ex = _status.ExtraFans[e];
+                    int fid = ex.FanId >= 3 ? ex.FanId : (3 + e);
+                    string shortLbl = !string.IsNullOrEmpty(ex.Label) ? ex.Label : ("F" + fid);
+                    if (shortLbl.Length > 6) shortLbl = shortLbl.Substring(0, 6).TrimEnd();
+                    string valStr = !ex.HasTachometer
+                        ? string.Format("{0}%", ex.DutyPct)
+                        : (ex.Rpm > 0 ? ex.Rpm.ToString() : "--");
+                    List<int> exSpark = null;
+                    if (showSpark && Stats != null)
+                    {
+                        exSpark = ex.HasTachometer ? Stats.GetExtraFanRpmHistory(fid) : Stats.GetExtraFanDutyHistory(fid);
+                    }
+                    list.Add(new HorizColumn {
+                        Key = "FAN" + fid,
+                        Label = shortLbl.ToUpperInvariant(),
+                        Value = valStr,
+                        Peak = null,
+                        LabelBrush = bLabel,
+                        ValueBrush = (e % 2 == 0) ? bSys : bApu,
+                        PeakBrush = bPeak,
+                        SparkSamples = exSpark,
+                        SparkColor = ResolveExtraFanOsdColor(e)
+                    });
+                }
             }
 
             if (ShouldShowModeRow())

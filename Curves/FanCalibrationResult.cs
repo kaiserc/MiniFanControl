@@ -29,16 +29,34 @@ namespace MiniFanControl
         public FanStatus LiveStatus;
     }
 
+    public class ExtraChannelCalibrationResult
+    {
+        public int FanId;
+        public string Label = "";
+        public bool HasTachometer = true;
+        public bool IsWritable = true;
+        public bool SkippedNoTach = false;
+        public int BareSpinPct = 28;
+        public int MinSpinPct = 30;
+        public int MaxRpm = 0;
+        public int BaselineRpm = 0;
+        public bool SupportsZeroRpm = true;
+        public int[] PassMin = new int[0];
+    }
+
     public class FanCalibrationResult
     {
         public static readonly int[] CalibrationSteps = new int[] { 12, 15, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100 };
         public const int CALIBRATION_THERMAL_ABORT_C = 88;
+        public const int CALIBRATION_NVME_ABORT_C = 78;
+        public const int CALIBRATION_HDD_ABORT_C = 55;
         public const int IDLE_ADVISORY_MAX_CPU_C = 68;
         public const int IDLE_ADVISORY_MAX_POWER_W = 25;
         public const int IDLE_ADVISORY_MAX_CPU_LOAD_PCT = 35;
         public const int IDLE_ADVISORY_MAX_GPU_LOAD_PCT = 40;
         public const int IDLE_ADVISORY_MAX_NPU_LOAD_PCT = 30;
         public const int IDLE_ADVISORY_MAX_NVME_C = 68;
+        public const int IDLE_ADVISORY_MAX_HDD_C = 48;
 
         public const string ZERO_RPM_TUNING_ADVISORY =
             "Fans will drop to 0 RPM for a short while during calibration to measure their exact motor spin-up floor. " +
@@ -66,6 +84,8 @@ namespace MiniFanControl
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "NPU Load {0}%", st.NpuActivityPct));
             if (st.NvmeTemp >= IDLE_ADVISORY_MAX_NVME_C)
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "NVMe {0}°C", st.NvmeTemp));
+            if (st.HddTemp >= IDLE_ADVISORY_MAX_HDD_C)
+                reasons.Add(string.Format(CultureInfo.InvariantCulture, "SATA HDD {0}°C", st.HddTemp));
 
             if (reasons.Count > 0)
             {
@@ -87,9 +107,37 @@ namespace MiniFanControl
         }
 
         public bool HasDualFans = true;
+        public int TargetFanId = 0; // 0 = All Fans, 1..6 = Single-Channel Target
         public bool WasCanceled = false;
         public bool WasThermalAborted = false;
         public int ThermalAbortTempC = 0;
+        public string ThermalAbortReason = "";
+
+        public static bool EvaluateThermalSafetyAbort(FanStatus st, out int abortTempC, out string reason)
+        {
+            abortTempC = 0;
+            reason = "";
+            int hotApu = Math.Max(st.CpuTemp, st.GpuTemp);
+            if (hotApu >= CALIBRATION_THERMAL_ABORT_C && hotApu <= 115 && hotApu != 127)
+            {
+                abortTempC = hotApu;
+                reason = string.Format(CultureInfo.InvariantCulture, "APU hit {0}°C (>= {1}°C)", hotApu, CALIBRATION_THERMAL_ABORT_C);
+                return true;
+            }
+            if (st.NvmeTemp >= CALIBRATION_NVME_ABORT_C && st.NvmeTemp <= 115 && st.NvmeTemp != 127)
+            {
+                abortTempC = st.NvmeTemp;
+                reason = string.Format(CultureInfo.InvariantCulture, "NVMe SSD hit {0}°C (>= {1}°C)", st.NvmeTemp, CALIBRATION_NVME_ABORT_C);
+                return true;
+            }
+            if (st.HddTemp >= CALIBRATION_HDD_ABORT_C && st.HddTemp <= 90)
+            {
+                abortTempC = st.HddTemp;
+                reason = string.Format(CultureInfo.InvariantCulture, "SATA HDD bay hit {0}°C (>= {1}°C)", st.HddTemp, CALIBRATION_HDD_ABORT_C);
+                return true;
+            }
+            return false;
+        }
         public int PassesCompleted = 0;
         public int ApuBareSpinPct = 28;
         public int SysBareSpinPct = 28;
@@ -103,8 +151,41 @@ namespace MiniFanControl
         public bool SysSupportsZeroRpm = true;
         public int[] PassApuMin = new int[0];
         public int[] PassSysMin = new int[0];
+        public ExtraChannelCalibrationResult[] ExtraChannels = new ExtraChannelCalibrationResult[0];
         public string CalibratedAt = "";
         public string SummaryReport = "";
+
+        public int DetectedFanCount
+        {
+            get
+            {
+                int count = HasDualFans ? 2 : 1;
+                if (ExtraChannels != null)
+                {
+                    for (int i = 0; i < ExtraChannels.Length; i++)
+                    {
+                        if (ExtraChannels[i] != null && (ExtraChannels[i].MaxRpm >= 250 || ExtraChannels[i].SkippedNoTach))
+                            count++;
+                    }
+                }
+                return count;
+            }
+        }
+
+        private static int ReadExtraFanRpmFromStatus(FanStatus st, int fanId)
+        {
+            if (st.ExtraFans != null)
+            {
+                for (int i = 0; i < st.ExtraFans.Length; i++)
+                {
+                    if (st.ExtraFans[i].FanId == fanId)
+                        return st.ExtraFans[i].Rpm;
+                }
+            }
+            if (fanId == 3) return st.Fan3Rpm;
+            if (fanId == 4) return st.Fan4Rpm;
+            return 0;
+        }
 
         public static bool IsRpmWindowSettled(List<int> window, int maxSpanRpm)
         {
@@ -146,14 +227,66 @@ namespace MiniFanControl
             int stepDelayMs,
             int numPasses = 1,
             Action<FanCalibrationProgress> onProgress = null,
-            Func<bool> checkCanceled = null)
+            Func<bool> checkCanceled = null,
+            int targetFanId = 0)
         {
             if (numPasses < 1) numPasses = 1;
             if (numPasses > 5) numPasses = 5;
+            if (targetFanId < 0 || targetFanId > 6) targetFanId = 0;
+
+            bool sweepApu = (targetFanId == 0 || targetFanId == 1);
+            bool sweepSys = (targetFanId == 0 || targetFanId == 2);
 
             FanCalibrationResult res = new FanCalibrationResult();
+            res.TargetFanId = targetFanId;
             res.PassApuMin = new int[numPasses];
             res.PassSysMin = new int[numPasses];
+
+            // Discover any extra channels (Fan 3..6) on multi-fan NAS profiles or multi-fan Demo Mode.
+            // PWM-only channels (HasTachometer == false, e.g. Minisforum N5 PCIe fan) are explicitly marked
+            // SkippedNoTach = true so they retain a safe 30% floor without blocking 0-RPM coast-down or failing tach checks.
+            List<FanChannelDescriptor> extraDescs = new List<FanChannelDescriptor>();
+            FanChannelDescriptor[] rawChannels = null;
+            if (demoMode && demo != null && demo.SimulatedFanCount > 2)
+                rawChannels = demo.GetSimulatedFanChannels();
+            else if (!demoMode && hw != null && hw.Profile != null && hw.Profile.FanCount > 2)
+                rawChannels = hw.Profile.GetEffectiveFanChannels();
+
+            if (rawChannels != null)
+            {
+                for (int i = 0; i < rawChannels.Length; i++)
+                {
+                    FanChannelDescriptor ch = rawChannels[i];
+                    if (ch != null && ch.FanId >= 3 && ch.FanId <= 6 && ch.IsWritable)
+                    {
+                        if (targetFanId == 0 || targetFanId == ch.FanId)
+                            extraDescs.Add(ch);
+                    }
+                }
+            }
+
+            int extraCount = extraDescs.Count;
+            res.ExtraChannels = new ExtraChannelCalibrationResult[extraCount];
+            int[] extraWorstBare = new int[extraCount];
+            int[] extraMaxRpm = new int[extraCount];
+            int[] extraMinBaseline = new int[extraCount];
+            bool[] extraCanStopZero = new bool[extraCount];
+            for (int e = 0; e < extraCount; e++)
+            {
+                FanChannelDescriptor ch = extraDescs[e];
+                res.ExtraChannels[e] = new ExtraChannelCalibrationResult
+                {
+                    FanId = ch.FanId,
+                    Label = !string.IsNullOrEmpty(ch.Label) ? ch.Label : string.Format("Fan {0}", ch.FanId),
+                    HasTachometer = ch.HasTachometer,
+                    IsWritable = ch.IsWritable,
+                    SkippedNoTach = !ch.HasTachometer,
+                    BareSpinPct = 28,
+                    MinSpinPct = 30,
+                    PassMin = new int[numPasses]
+                };
+                extraMinBaseline[e] = int.MaxValue;
+            }
 
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("======================================================================");
@@ -197,7 +330,8 @@ namespace MiniFanControl
                         break;
                     }
 
-                    string passHeader = string.Format("--- PASS {0} OF {1} (Spin-Down to {2}% Stop + {3}-Step Sweep) ---", pass, numPasses, stopPct, CalibrationSteps.Length);
+                    string targetTag = targetFanId == 0 ? "ALL FANS" : string.Format("SINGLE FAN #{0}", targetFanId);
+                    string passHeader = string.Format("--- PASS {0} OF {1} [{2}] (Spin-Down to {3}% Stop + {4}-Step Sweep) ---", pass, numPasses, targetTag, stopPct, CalibrationSteps.Length);
                     sb.AppendLine(passHeader);
                     EmitProgress(onProgress, pass, numPasses, 0, CalcPct(completedUnits, totalUnits),
                         string.Format("Pass {0}/{1} • Stopping fans ({2}% PWM coast-down)...", pass, numPasses, stopPct),
@@ -213,6 +347,7 @@ namespace MiniFanControl
                         {
                             hw.SetFan(1, 100);
                             hw.SetFan(2, 100);
+                            for (int e = 0; e < extraCount; e++) hw.SetFan(extraDescs[e].FanId, 100);
                             int elapsedCool = 0;
                             int curHot = startHotTemp;
                             while (elapsedCool < 12000 && curHot > 65)
@@ -240,12 +375,29 @@ namespace MiniFanControl
                     // 1. Command lowest manual stop (0% on Super I/O IT8613E, 1% / 0x81 on ACPI EC) and wait for coast-down.
                     // Reset tachometer debounce state so 0 RPM coast-down detection has zero filter lag on any EC/Super I/O.
                     HardwareBackend.ResetTachometerFilterState();
-                    if (demoMode) { demo.SetFan(1, 1); demo.SetFan(2, 1); }
+                    if (demoMode)
+                    {
+                        if (sweepApu) demo.SetFan(1, 1);
+                        if (sweepSys) demo.SetFan(2, 1);
+                        for (int e = 0; e < extraCount; e++)
+                        {
+                            if (extraDescs[e].HasTachometer) demo.SetFan(extraDescs[e].FanId, 1);
+                        }
+                    }
                     else
                     {
-                        hw.SetFan(1, stopPct);
-                        if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
-                        hw.SetFan(2, stopPct);
+                        if (sweepApu) hw.SetFan(1, stopPct);
+                        if (sweepSys)
+                        {
+                            if (sweepApu && isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                            hw.SetFan(2, stopPct);
+                        }
+                        for (int e = 0; e < extraCount; e++)
+                        {
+                            if (!extraDescs[e].HasTachometer) continue;
+                            if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                            hw.SetFan(extraDescs[e].FanId, stopPct);
+                        }
                     }
 
                     int maxSpinDownMs = stepDelayMs > 0
@@ -259,6 +411,8 @@ namespace MiniFanControl
                     int lastKeepAliveMs = 0;
                     List<int> recentF1 = new List<int>();
                     List<int> recentF2 = new List<int>();
+                    List<int>[] recentExtra = new List<int>[extraCount];
+                    for (int e = 0; e < extraCount; e++) recentExtra[e] = new List<int>();
                     FanStatus lastSt = demoMode ? demo.GetStatus() : hw.GetStatus();
 
                     while (elapsedSpinDown < maxSpinDownMs)
@@ -269,36 +423,77 @@ namespace MiniFanControl
 
                         // Re-assert manual stop periodically (5s on ACPI EC Port I/O, 2s on MMIO/Super I/O) only while rotors are still spinning
                         int keepAliveIntervalMs = isAcpiPortIo ? 5000 : 2000;
-                        if (!demoMode && elapsedSpinDown - lastKeepAliveMs >= keepAliveIntervalMs && (lastSt.Fan1Rpm > 0 || lastSt.Fan2Rpm > 0))
+                        bool anyExtraSpinning = false;
+                        for (int e = 0; e < extraCount; e++)
                         {
-                            hw.SetFan(1, stopPct);
-                            if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
-                            hw.SetFan(2, stopPct);
+                            if (extraDescs[e].HasTachometer && ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId) > 0)
+                            {
+                                anyExtraSpinning = true;
+                                break;
+                            }
+                        }
+                        if (!demoMode && elapsedSpinDown - lastKeepAliveMs >= keepAliveIntervalMs && ((sweepApu && lastSt.Fan1Rpm > 0) || (sweepSys && lastSt.Fan2Rpm > 0) || anyExtraSpinning))
+                        {
+                            if (sweepApu) hw.SetFan(1, stopPct);
+                            if (sweepSys)
+                            {
+                                if (sweepApu && isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                                hw.SetFan(2, stopPct);
+                            }
+                            for (int e = 0; e < extraCount; e++)
+                            {
+                                if (!extraDescs[e].HasTachometer) continue;
+                                if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                                hw.SetFan(extraDescs[e].FanId, stopPct);
+                            }
                             lastKeepAliveMs = elapsedSpinDown;
                         }
 
                         lastSt = demoMode ? demo.GetStatus() : hw.GetStatus();
-                        int coastHotTemp = Math.Max(lastSt.CpuTemp, lastSt.GpuTemp);
-                        if (coastHotTemp >= CALIBRATION_THERMAL_ABORT_C && coastHotTemp <= 115 && coastHotTemp != 127)
+                        int abortTemp;
+                        string abortReason;
+                        if (EvaluateThermalSafetyAbort(lastSt, out abortTemp, out abortReason))
                         {
                             res.WasThermalAborted = true;
-                            res.ThermalAbortTempC = coastHotTemp;
-                            if (demoMode) { demo.SetFan(1, 100); demo.SetFan(2, 100); }
-                            else { hw.SetFan(1, 100); hw.SetFan(2, 100); }
+                            res.ThermalAbortTempC = abortTemp;
+                            res.ThermalAbortReason = abortReason;
+                            if (demoMode)
+                            {
+                                demo.SetFan(1, 100);
+                                demo.SetFan(2, 100);
+                                for (int e = 0; e < extraCount; e++) demo.SetFan(extraDescs[e].FanId, 100);
+                            }
+                            else
+                            {
+                                hw.SetFan(1, 100);
+                                hw.SetFan(2, 100);
+                                for (int e = 0; e < extraCount; e++) hw.SetFan(extraDescs[e].FanId, 100);
+                            }
                             break;
                         }
-                        if (lastSt.Fan1Rpm == 0) apuCanStopToZero = true;
-                        if (lastSt.Fan2Rpm == 0) sysCanStopToZero = true;
+                        if (sweepApu && lastSt.Fan1Rpm == 0) apuCanStopToZero = true;
+                        if (sweepSys && lastSt.Fan2Rpm == 0) sysCanStopToZero = true;
 
-                        recentF1.Add(lastSt.Fan1Rpm);
-                        recentF2.Add(lastSt.Fan2Rpm);
-                        if (recentF1.Count > 10) recentF1.RemoveAt(0);
-                        if (recentF2.Count > 10) recentF2.RemoveAt(0);
+                        if (sweepApu) { recentF1.Add(lastSt.Fan1Rpm); if (recentF1.Count > 10) recentF1.RemoveAt(0); }
+                        if (sweepSys) { recentF2.Add(lastSt.Fan2Rpm); if (recentF2.Count > 10) recentF2.RemoveAt(0); }
 
-                        if (lastSt.Fan1Rpm == 0 && lastSt.Fan2Rpm == 0)
+                        bool allExtraZero = true;
+                        for (int e = 0; e < extraCount; e++)
+                        {
+                            if (!extraDescs[e].HasTachometer) continue;
+                            int exRpm = ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId);
+                            if (exRpm == 0) extraCanStopZero[e] = true;
+                            else allExtraZero = false;
+                            recentExtra[e].Add(exRpm);
+                            if (recentExtra[e].Count > 10) recentExtra[e].RemoveAt(0);
+                        }
+
+                        bool apuZeroOrUntargeted = (!sweepApu || lastSt.Fan1Rpm == 0);
+                        bool sysZeroOrUntargeted = (!sweepSys || lastSt.Fan2Rpm == 0);
+                        if (apuZeroOrUntargeted && sysZeroOrUntargeted && allExtraZero)
                         {
                             zeroConsecutive++;
-                            if (zeroConsecutive >= 4) // Confirmed 0 RPM on both fans for ~1 second
+                            if (zeroConsecutive >= 4) // Confirmed 0 RPM on all targeted tach-equipped fans for ~1 second
                                 break;
                         }
                         else
@@ -308,11 +503,23 @@ namespace MiniFanControl
                             // If hardware has a non-zero minimum floor (e.g. ~320 RPM on 4-pin Super I/O blowers),
                             // exit as soon as RPMs are completely flat over a 2.5s window once past minPlateauWaitMs
                             // (5s on instant-PWM Super I/O, 12s on slow-slewing ACPI EC).
-                            if (!demoMode && elapsedSpinDown >= minPlateauWaitMs && recentF1.Count >= 10)
+                            int refWinCount = sweepApu ? recentF1.Count : (sweepSys ? recentF2.Count : (extraCount > 0 ? recentExtra[0].Count : 0));
+                            if (!demoMode && elapsedSpinDown >= minPlateauWaitMs && refWinCount >= 10)
                             {
-                                bool f1Settled = (lastSt.Fan1Rpm == 0) || (!apuCanStopToZero && IsRpmWindowSettled(recentF1, maxPlateauSpanRpm));
-                                bool f2Settled = (lastSt.Fan2Rpm == 0) || (!sysCanStopToZero && IsRpmWindowSettled(recentF2, maxPlateauSpanRpm));
-                                if (f1Settled && f2Settled)
+                                bool f1Settled = !sweepApu || (lastSt.Fan1Rpm == 0) || (!apuCanStopToZero && IsRpmWindowSettled(recentF1, maxPlateauSpanRpm));
+                                bool f2Settled = !sweepSys || (lastSt.Fan2Rpm == 0) || (!sysCanStopToZero && IsRpmWindowSettled(recentF2, maxPlateauSpanRpm));
+                                bool exSettled = true;
+                                for (int e = 0; e < extraCount; e++)
+                                {
+                                    if (!extraDescs[e].HasTachometer) continue;
+                                    int exRpm = ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId);
+                                    if (!(exRpm == 0 || (!extraCanStopZero[e] && IsRpmWindowSettled(recentExtra[e], maxPlateauSpanRpm))))
+                                    {
+                                        exSettled = false;
+                                        break;
+                                    }
+                                }
+                                if (f1Settled && f2Settled && exSettled)
                                     break;
                             }
                         }
@@ -331,8 +538,26 @@ namespace MiniFanControl
                     if (baseApuRpm < minBaselineApu) minBaselineApu = baseApuRpm;
                     if (baseSysRpm < minBaselineSys) minBaselineSys = baseSysRpm;
 
-                    string spinDownMsg = string.Format("  [Pass {0}] Baseline Stop ({1}% PWM) -> APU: {2,4} RPM | Sys: {3,4} RPM (after {4:0.0}s)",
-                        pass, stopPct, baseApuRpm, baseSysRpm, elapsedSpinDown / 1000.0);
+                    int[] baseExtraRpm = new int[extraCount];
+                    int[] passExtraMin = new int[extraCount];
+                    int[] prevStepExtraRpm = new int[extraCount];
+                    StringBuilder extraBaseSb = new StringBuilder();
+                    for (int e = 0; e < extraCount; e++)
+                    {
+                        if (!extraDescs[e].HasTachometer)
+                        {
+                            extraBaseSb.AppendFormat(" | {0}: PWM-Only (Skip)", res.ExtraChannels[e].Label);
+                            continue;
+                        }
+                        int bRpm = ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId);
+                        baseExtraRpm[e] = bRpm;
+                        prevStepExtraRpm[e] = bRpm;
+                        if (bRpm < extraMinBaseline[e]) extraMinBaseline[e] = bRpm;
+                        extraBaseSb.AppendFormat(" | {0}: {1,4} RPM", res.ExtraChannels[e].Label, bRpm);
+                    }
+
+                    string spinDownMsg = string.Format("  [Pass {0}] Baseline Stop ({1}% PWM) -> APU: {2,4} RPM | Sys: {3,4} RPM{4} (after {5:0.0}s)",
+                        pass, stopPct, baseApuRpm, baseSysRpm, extraBaseSb.ToString(), elapsedSpinDown / 1000.0);
                     sb.AppendLine(spinDownMsg);
                     string baselineReadyMsg = (baseApuRpm == 0 && baseSysRpm == 0)
                         ? string.Format("Pass {0}/{1} • 0 RPM baseline ready", pass, numPasses)
@@ -353,34 +578,86 @@ namespace MiniFanControl
                         if (checkCanceled != null && checkCanceled()) { res.WasCanceled = true; break; }
 
                         int pct = CalibrationSteps[sIdx];
-                        if (demoMode) { demo.SetFan(1, pct); demo.SetFan(2, pct); }
+                        if (demoMode)
+                        {
+                            if (sweepApu) demo.SetFan(1, pct);
+                            if (sweepSys) demo.SetFan(2, pct);
+                            for (int e = 0; e < extraCount; e++)
+                            {
+                                if (extraDescs[e].HasTachometer) demo.SetFan(extraDescs[e].FanId, pct);
+                            }
+                        }
                         else
                         {
-                            hw.SetFan(1, pct);
-                            if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
-                            hw.SetFan(2, pct);
+                            if (sweepApu) hw.SetFan(1, pct);
+                            if (sweepSys)
+                            {
+                                if (sweepApu && isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                                hw.SetFan(2, pct);
+                            }
+                            for (int e = 0; e < extraCount; e++)
+                            {
+                                if (!extraDescs[e].HasTachometer) continue;
+                                if (isAcpiPortIo && stepDelayMs >= 1000) Thread.Sleep(15);
+                                hw.SetFan(extraDescs[e].FanId, pct);
+                            }
                         }
 
                         int elapsedStep = 0;
                         List<int> f1Samples = new List<int>();
                         List<int> f2Samples = new List<int>();
+                        List<int>[] extraSamples = new List<int>[extraCount];
+                        for (int e = 0; e < extraCount; e++) extraSamples[e] = new List<int>();
 
                         if (stepDelayMs <= 0)
                         {
                             lastSt = demoMode ? demo.GetStatus() : hw.GetStatus();
+                            int quickAbortTemp;
+                            string quickAbortReason;
+                            if (EvaluateThermalSafetyAbort(lastSt, out quickAbortTemp, out quickAbortReason))
+                            {
+                                res.WasThermalAborted = true;
+                                res.ThermalAbortTempC = quickAbortTemp;
+                                res.ThermalAbortReason = quickAbortReason;
+                                if (demoMode)
+                                {
+                                    demo.SetFan(1, 100);
+                                    demo.SetFan(2, 100);
+                                    for (int e = 0; e < extraCount; e++) demo.SetFan(extraDescs[e].FanId, 100);
+                                }
+                                else
+                                {
+                                    hw.SetFan(1, 100);
+                                    hw.SetFan(2, 100);
+                                    for (int e = 0; e < extraCount; e++) hw.SetFan(extraDescs[e].FanId, 100);
+                                }
+                                break;
+                            }
                             f1Samples.Add(lastSt.Fan1Rpm);
                             f2Samples.Add(lastSt.Fan2Rpm);
+                            for (int e = 0; e < extraCount; e++)
+                            {
+                                if (extraDescs[e].HasTachometer)
+                                    extraSamples[e].Add(ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId));
+                            }
                         }
                         else
                         {
                             int targetStepMs = stepDelayMs;
-                            // Allow longer settle on 100% (up to +8s) and intermediate steps (+3s) to accommodate
-                            // both fast Super I/O blowers and slow-slewing laptop/mini-PC EC firmware.
-                            int maxExtraSettleMs = (!demoMode && stepDelayMs >= 1000) ? (pct >= 100 ? 8000 : 3000) : 0;
+                            // Allow longer settle on 100% (up to +8s) and intermediate steps (+3s, or +5s for heavy-inertia 120mm NAS fans)
+                            // to accommodate both fast Super I/O blowers, large NAS bay rotors, and slow-slewing EC firmware.
+                            int maxExtraSettleMs = (!demoMode && stepDelayMs >= 1000) ? (pct >= 100 ? 8000 : (extraCount > 0 ? 5000 : 3000)) : 0;
                             Queue<int> f1SlewWindow = new Queue<int>();
                             Queue<int> f2SlewWindow = new Queue<int>();
+                            Queue<int>[] extraSlewWindows = new Queue<int>[extraCount];
                             f1SlewWindow.Enqueue(lastSt.Fan1Rpm);
                             f2SlewWindow.Enqueue(lastSt.Fan2Rpm);
+                            for (int e = 0; e < extraCount; e++)
+                            {
+                                extraSlewWindows[e] = new Queue<int>();
+                                if (extraDescs[e].HasTachometer)
+                                    extraSlewWindows[e].Enqueue(ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId));
+                            }
 
                             while (elapsedStep < targetStepMs)
                             {
@@ -390,13 +667,25 @@ namespace MiniFanControl
                                 elapsedStep += sleepChunk;
 
                                 lastSt = demoMode ? demo.GetStatus() : hw.GetStatus();
-                                int stepHotTemp = Math.Max(lastSt.CpuTemp, lastSt.GpuTemp);
-                                if (stepHotTemp >= CALIBRATION_THERMAL_ABORT_C && stepHotTemp <= 115 && stepHotTemp != 127)
+                                int stepAbortTemp;
+                                string stepAbortReason;
+                                if (EvaluateThermalSafetyAbort(lastSt, out stepAbortTemp, out stepAbortReason))
                                 {
                                     res.WasThermalAborted = true;
-                                    res.ThermalAbortTempC = stepHotTemp;
-                                    if (demoMode) { demo.SetFan(1, 100); demo.SetFan(2, 100); }
-                                    else { hw.SetFan(1, 100); hw.SetFan(2, 100); }
+                                    res.ThermalAbortTempC = stepAbortTemp;
+                                    res.ThermalAbortReason = stepAbortReason;
+                                    if (demoMode)
+                                    {
+                                        demo.SetFan(1, 100);
+                                        demo.SetFan(2, 100);
+                                        for (int e = 0; e < extraCount; e++) demo.SetFan(extraDescs[e].FanId, 100);
+                                    }
+                                    else
+                                    {
+                                        hw.SetFan(1, 100);
+                                        hw.SetFan(2, 100);
+                                        for (int e = 0; e < extraCount; e++) hw.SetFan(extraDescs[e].FanId, 100);
+                                    }
                                     break;
                                 }
 
@@ -404,18 +693,36 @@ namespace MiniFanControl
                                 f2SlewWindow.Enqueue(lastSt.Fan2Rpm);
                                 while (f1SlewWindow.Count > 5) f1SlewWindow.Dequeue(); // ~1.0s window at 250ms tick
                                 while (f2SlewWindow.Count > 5) f2SlewWindow.Dequeue();
+                                for (int e = 0; e < extraCount; e++)
+                                {
+                                    if (!extraDescs[e].HasTachometer) continue;
+                                    extraSlewWindows[e].Enqueue(ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId));
+                                    while (extraSlewWindows[e].Count > 5) extraSlewWindows[e].Dequeue();
+                                }
 
-                                // If at the end of the nominal step window the rotor is still accelerating/decelerating
-                                // (> 40 RPM change over the last ~1.0 second), extend stabilization for true steady-state RPM.
+                                // If at the end of the nominal step window any targeted rotor (including heavy 120mm NAS fans)
+                                // is still accelerating/decelerating (> 40 RPM change over the last ~1.0 second), extend stabilization.
                                 if (maxExtraSettleMs > 0 && elapsedStep >= targetStepMs && targetStepMs < stepDelayMs + maxExtraSettleMs)
                                 {
-                                    bool f1Moving = (f1SlewWindow.Count >= 4 && Math.Abs(lastSt.Fan1Rpm - f1SlewWindow.Peek()) > 40);
-                                    bool f2Moving = (f2SlewWindow.Count >= 4 && Math.Abs(lastSt.Fan2Rpm - f2SlewWindow.Peek()) > 40);
-                                    if (f1Moving || f2Moving)
+                                    bool f1Moving = (sweepApu && f1SlewWindow.Count >= 4 && Math.Abs(lastSt.Fan1Rpm - f1SlewWindow.Peek()) > 40);
+                                    bool f2Moving = (sweepSys && f2SlewWindow.Count >= 4 && Math.Abs(lastSt.Fan2Rpm - f2SlewWindow.Peek()) > 40);
+                                    bool exMoving = false;
+                                    for (int e = 0; e < extraCount; e++)
+                                    {
+                                        if (!extraDescs[e].HasTachometer) continue;
+                                        int curExRpm = ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId);
+                                        if (extraSlewWindows[e].Count >= 4 && Math.Abs(curExRpm - extraSlewWindows[e].Peek()) > 40)
+                                        {
+                                            exMoving = true;
+                                            break;
+                                        }
+                                    }
+                                    if (f1Moving || f2Moving || exMoving)
                                     {
                                         targetStepMs += tickMs * 2;
                                         f1Samples.Clear();
                                         f2Samples.Clear();
+                                        for (int e = 0; e < extraCount; e++) extraSamples[e].Clear();
                                     }
                                 }
 
@@ -425,6 +732,11 @@ namespace MiniFanControl
                                 {
                                     f1Samples.Add(lastSt.Fan1Rpm);
                                     f2Samples.Add(lastSt.Fan2Rpm);
+                                    for (int e = 0; e < extraCount; e++)
+                                    {
+                                        if (extraDescs[e].HasTachometer)
+                                            extraSamples[e].Add(ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId));
+                                    }
                                 }
 
                                 double remSec = Math.Max(0.0, (targetStepMs - elapsedStep) / 1000.0);
@@ -481,8 +793,24 @@ namespace MiniFanControl
                         else if (apuJustSpun) note = string.Format("  <-- APU Fan {0}!", apuTag);
                         else if (sysJustSpun) note = string.Format("  <-- Sys Fan {0}!", sysTag);
 
-                        string stepLine = string.Format("  [Pass {0}] Step {1,3}% PWM -> APU Fan: {2,4} RPM | Sys Fan: {3,4} RPM{4}",
-                            pass, pct, avgF1, avgF2, note);
+                        StringBuilder extraStepSb = new StringBuilder();
+                        for (int e = 0; e < extraCount; e++)
+                        {
+                            if (!extraDescs[e].HasTachometer) continue;
+                            int avgEx = ComputeRobustStepRpm(extraSamples[e], ReadExtraFanRpmFromStatus(lastSt, extraDescs[e].FanId));
+                            bool exSpun = IsSpinUpDetected(avgEx, baseExtraRpm[e], prevStepExtraRpm[e], passExtraMin[e]);
+                            prevStepExtraRpm[e] = avgEx;
+                            if (exSpun)
+                            {
+                                passExtraMin[e] = pct;
+                                note += string.Format("  <-- {0} Spin-Up!", res.ExtraChannels[e].Label);
+                            }
+                            if (avgEx > extraMaxRpm[e]) extraMaxRpm[e] = avgEx;
+                            extraStepSb.AppendFormat(" | {0}: {1,4} RPM", res.ExtraChannels[e].Label, avgEx);
+                        }
+
+                        string stepLine = string.Format("  [Pass {0}] Step {1,3}% PWM -> APU Fan: {2,4} RPM | Sys Fan: {3,4} RPM{4}{5}",
+                            pass, pct, avgF1, avgF2, extraStepSb.ToString(), note);
                         sb.AppendLine(stepLine);
 
                         EmitProgress(onProgress, pass, numPasses, pct, CalcPct(completedUnits, totalUnits),
@@ -504,6 +832,11 @@ namespace MiniFanControl
 
                     if (passApuMin > worstApuBare) worstApuBare = passApuMin;
                     if (passSysMin > worstSysBare) worstSysBare = passSysMin;
+                    for (int e = 0; e < extraCount; e++)
+                    {
+                        res.ExtraChannels[e].PassMin[pass - 1] = passExtraMin[e];
+                        if (passExtraMin[e] > extraWorstBare[e]) extraWorstBare[e] = passExtraMin[e];
+                    }
                 }
             }
             finally
@@ -532,14 +865,36 @@ namespace MiniFanControl
             res.SysMinSpinPct = worstSysBare > 0 ? Math.Max(14, Math.Min(45, worstSysBare + 2)) : 30;
             res.ApuMaxRpm = maxApu > 0 ? maxApu : 3150;
             res.SysMaxRpm = maxSys > 0 ? maxSys : (res.HasDualFans ? 1940 : 0);
+            for (int e = 0; e < extraCount; e++)
+            {
+                ExtraChannelCalibrationResult ec = res.ExtraChannels[e];
+                if (ec.SkippedNoTach)
+                {
+                    ec.BaselineRpm = 0;
+                    ec.SupportsZeroRpm = true;
+                    ec.BareSpinPct = 28;
+                    ec.MinSpinPct = 30;
+                    ec.MaxRpm = 0;
+                }
+                else
+                {
+                    ec.BaselineRpm = (extraMinBaseline[e] < int.MaxValue) ? extraMinBaseline[e] : 0;
+                    ec.SupportsZeroRpm = (ec.BaselineRpm < 200);
+                    ec.BareSpinPct = extraWorstBare[e] > 0 ? extraWorstBare[e] : 28;
+                    ec.MinSpinPct = extraWorstBare[e] > 0 ? Math.Max(14, Math.Min(45, extraWorstBare[e] + 2)) : 30;
+                    ec.MaxRpm = extraMaxRpm[e];
+                }
+            }
             res.CalibratedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
             sb.AppendLine("----------------------------------------------------------------------");
             if (res.WasThermalAborted)
             {
-                sb.AppendFormat("  STATUS                : THERMAL SAFETY ABORT (APU hit {0}°C >= {1}°C — Fans restored to Auto)\r\n",
-                    res.ThermalAbortTempC, CALIBRATION_THERMAL_ABORT_C);
-                sb.AppendLine("  ACTION                : Close background CPU/GPU workloads and re-run calibration at idle.");
+                string why = !string.IsNullOrEmpty(res.ThermalAbortReason)
+                    ? res.ThermalAbortReason
+                    : string.Format(CultureInfo.InvariantCulture, "APU hit {0}°C >= {1}°C", res.ThermalAbortTempC, CALIBRATION_THERMAL_ABORT_C);
+                sb.AppendFormat("  STATUS                : THERMAL SAFETY ABORT ({0} — All fans forced to 100% then Auto)\r\n", why);
+                sb.AppendLine("  ACTION                : Close background CPU/GPU/storage workloads (or calibrate one fan at a time) and retry.");
             }
             else if (res.WasCanceled)
             {
@@ -555,7 +910,10 @@ namespace MiniFanControl
                     if (res.HasDualFans)
                         sb.AppendFormat("  Sys Bare Spin-Up/Pass : [{0}%] PWM\r\n", string.Join("%, ", Array.ConvertAll(res.PassSysMin, x => x.ToString())));
                 }
-                sb.AppendFormat("  Detected Fan Layout   : {0}\r\n", res.HasDualFans ? "2 Fans (APU Fan + System RAM/NVMe Fan)" : "1 Fan (APU Fan Only)");
+                sb.AppendFormat("  Detected Fan Layout   : {0}\r\n",
+                    res.DetectedFanCount > 2
+                        ? string.Format("{0} Fans (APU + Sys + {1} Extra NAS Channel{2})", res.DetectedFanCount, res.DetectedFanCount - 2, (res.DetectedFanCount - 2) == 1 ? "" : "s")
+                        : (res.HasDualFans ? "2 Fans (APU Fan + System RAM/NVMe Fan)" : "1 Fan (APU Fan Only)"));
                 if (!res.ApuSupportsZeroRpm && res.ApuBaselineRpm > 0)
                     sb.AppendFormat("  APU Hardware Floor    : {0} RPM @ {1}% PWM (does not stop to 0 RPM)\r\n", res.ApuBaselineRpm, stopPct);
                 if (res.HasDualFans && !res.SysSupportsZeroRpm && res.SysBaselineRpm > 0)
@@ -567,6 +925,16 @@ namespace MiniFanControl
                         res.SysMinSpinPct, res.SysBareSpinPct, res.SysMaxRpm);
                 else
                     sb.AppendLine("  Sys Fan               : Not Detected (Single-Fan Mode Enabled)");
+                for (int e = 0; e < extraCount; e++)
+                {
+                    ExtraChannelCalibrationResult ec = res.ExtraChannels[e];
+                    if (ec.SkippedNoTach)
+                        sb.AppendFormat("  {0,-21} : PWM-Only (No Tachometer — Skipped sweep, safe {1}% floor)\r\n",
+                            string.Format("{0} (Fan {1})", ec.Label, ec.FanId), ec.MinSpinPct);
+                    else
+                        sb.AppendFormat("  {0,-21} : {1}% PWM (Bare {2}% + 2% margin) / {3} RPM\r\n",
+                            string.Format("{0} (Fan {1})", ec.Label, ec.FanId), ec.MinSpinPct, ec.BareSpinPct, ec.MaxRpm);
+                }
             }
             sb.AppendLine("======================================================================");
 

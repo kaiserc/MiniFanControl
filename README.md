@@ -2,10 +2,10 @@
 
 [![GitHub Stars](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/stars.svg)](https://github.com/kaiserc/MiniFanControl/stargazers)
 [![GitHub Downloads](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/downloads.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Release: v1.7.2](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
+[![Release: v1.7.3](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 172/172 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 177/177 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -63,9 +63,11 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | **KTHIN K8 (`Recoreqich K8`)** | AMD Ryzen AI 9 HX PRO 370 (Radeon 890M) | ITE IT5570E EC v1.09 (`0x62/0x66`) | ✅ Dual | **Hands-On Verified Native (Dual EC)** — BIOS 1.09 |
 | **ADREAMER AriesBox 10 / PB07** | AMD Ryzen 7 7840HS (Radeon 780M) | ITE IT5570E EC @ `LPC 0x4E` | 1 Fan | **Hands-On Tested — Safe Read-Only** (`0x70` Temp; I2EC Fan Scan Pending) |
 | **GMKtec NucBox K8 Plus / K11** | AMD Ryzen 7 8845HS / 8945HS | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Safe Read-Only** *(Awaiting Physical Unit Verification)* |
-| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Safe Read-Only** *(Awaiting Physical Unit Verification)* |
-| **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Safe Read-Only** *(Awaiting Exact-Platform Verification)* |
-| **Unrecognized / Desktop PC** | Any unverified CPU / Motherboard | Unverified | — | **Safe Read-Only Telemetry Mode** |
+| **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Safe Read-Only** *(Eligible for Tier 2 Safe Super I/O Pairing)* |
+| **Standard Super I/O Mini PC / NAS** *(e.g., AOOSTAR WTR MAX / WTR Pro, CWWK N7)* | AMD Ryzen / x86 with ITE `IT8613E` / `IT8625E` / `IT8728F` | Silicon-Standard ITE IT86xx / IT87xx Super I/O | ✅ 1–6 Ch | **Tier 2: Live Read-Only RPMs + 1-Click Safe 3s Pairing Unlock** (`VerifiedStandardSuperIo`, independent channels) |
+| **Community / Scanned Profiles (`profiles/*.json`)** *(e.g., Minisforum N5, Beelink)* | Any Ryzen Mini PC / NAS | EC or Super I/O (`fanCount` 1–4, PWM-only supported) | ✅ 1–4 Ch | **Tier 3: Read-Only Default + SHA-256 & DMI-Bound User Unlock** (`UserAuthorizedExternal`) |
+| **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Safe Read-Only** *(EC Diff Scanner / Tier 3 Opt-In)* |
+| **Unrecognized Proprietary EC** | Any unverified CPU / Motherboard | Unverified EC | — | **Tier 4: Safe Read-Only Telemetry Mode** (Zero blind EC writes) |
 
 > Have another Ryzen Mini PC? Run `minifan-helper.exe submit-report` (or **Tools & Drivers ▾ → Submit Hardware Profile**) to generate a PII-redacted probe report and open a [Hardware Profile Request](https://github.com/kaiserc/MiniFanControl/issues/new/choose).
 
@@ -73,9 +75,10 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 
 ## Key Features
 
-- **Independent Dual-Fan Curves, Basic/Advanced Mode & Curve JSON Sharing:** Separate curves for **APU Fan** (`max(CPU, iGPU)`) and **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & both NVMe SSDs** with 30 s freshness TTL and ≥85°C APU chassis assist), 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), decoupled modeless 3-pass stall-floor calibration with ≥88°C abort & idle readiness advisory, sustained runtime fan-stall protection, **1-click Basic / Advanced Dashboard Mode**, and **versioned JSON curve import/export** (`profiles/curves/`) with automatic local anti-stall floor clamping.
+- **Multi-Channel Fan Curves (1–6 Fans / NAS Ready), Basic/Advanced Mode & Curve JSON Sharing:** Separate curves for **APU Fan** (`max(CPU, iGPU)`), **Sys Fan** (tracks the highest measured temp across **both DDR5 RAM sticks & NVMe SSDs** with 30 s freshness TTL and ≥85°C APU chassis assist), and **Extra NAS Fan Channels (Fan 3–6: HDD Bay / Rear Exhaust / SSD / PCIe)** with per-channel thermal binding (`StorageMax`, `NvmeMax`, `HddMax`, `ChassisAmbient`) and **PWM-only stall-guard exemption** (`HasTachometer = false`). Includes 4°C asymmetric cooldown hysteresis, optional smooth acoustic slew-rate limiting (emergency ≥90°C tripwire exempt), decoupled modeless 3-pass stall-floor calibration with ≥88°C abort & idle readiness advisory, sustained runtime fan-stall protection, **1-click Basic / Advanced Dashboard Mode**, and **versioned JSON curve import/export** (`profiles/curves/`) with automatic local anti-stall floor clamping.
+- **4-Tier Hardware Trust & Instant Super I/O Adoption:** Replaces strict read-only lockouts on unlisted boards: standard **ITE IT86xx/IT87xx** Super I/O systems immediately display live RPMs across all active channels and unlock independent multi-channel control via a **1-click Safe 3-Second Pairing Test** (BIOS SmartGuardian snapshot + single-channel PWM probe + immediate BIOS restore). Community `profiles/*.json` and EC Differential Scanner profiles load read-only by default and unlock locally via **SHA-256 + DMI-bound user consent** (auto-revoking if edited or moved).
 - **Low-RAM Windows Service, MQTT / Home Assistant & Modern Standby (S0ix) Self-Healing:** `MiniFanControlService` runs headlessly at ~1.8–5 MB RAM (`~0.1%` CPU) with native COM Task Scheduler 2.0 autostart, automatic GUI ↔ Service handoff, live config hot-reload, automatic profile switching for 3D games and headless local-LLM servers (`ollama.exe`, `lmstudio.exe`, `llama-server.exe`, NPU load), opt-in **zero-dependency MQTT 3.1.1 telemetry & Home Assistant Auto-Discovery** (optional TLS + DPAPI-encrypted password, strictly read-only outbound), minimized safety tray alerts, and S0ix wake protection.
-- **Deep Native Silicon Telemetry, Live FSR4/FG Badges & Session Reports:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, multi-NVMe SMART temps & R/W throughput, live hook-free **AMD `HKIDs` FSR4 / FSR4 FG / FSR4 MFG / FSR4 RR / NRC** & passive **CapFrameX Vulkan/D3D Frame-Gen** (`DLSS FG` / `XeSS FG` / `FSR FG`) badges, plus **Gaming & Thermal Session Summary Reports** (`.txt` / `.json`), automatic per-game **Run History**, and **continuous CSV / JSONL disk logging**.
+- **Deep Native Silicon & 12-Drive NAS Storage Telemetry, Live FSR4/FG Badges & Session Reports:** Direct AMD SMN `Tctl/Tdie` & per-core `APERF/MPERF` active boost clocks (via PawnIO `AMDFamily17.bin`), live dual-DIMM DDR5 SPD5118 hub temperatures & `ΔT` spread (via PawnIO `SmbusPIIX4.bin`), WHQL AMD ADL2 iGPU/PPT/NPU telemetry, NVIDIA NVML desktop GPU support, **up to 12-drive multi-NVMe + SATA HDD temperatures** (native Windows `StorageDeviceTemperatureProperty` + NVMe SMART health & R/W throughput), live hook-free **AMD `HKIDs` FSR4 / FSR4 FG / FSR4 MFG / FSR4 RR / NRC** & passive **CapFrameX Vulkan/D3D Frame-Gen** (`DLSS FG` / `XeSS FG` / `FSR FG`) badges, plus **Gaming & Thermal Session Summary Reports** (`.txt` / `.json`), automatic per-game **Run History**, and **continuous CSV / JSONL disk logging**.
 - **Hook-Free In-Game OSD, OLED Burn-In Mitigation & Digital Foundry Graphs:** Non-activating (`WS_EX_NOACTIVATE`) floating overlay with passive RTSS FPS/frametime reader + native Windows **DXGI/DxgKrnl ETW Display Latency**, compact multi-column **CPU Cores** & **CPU Threads** grids with automatic **Zen5 / Zen5c** (and Intel P/E) hybrid badges, merged `Pwr / Fan` Power Mode readout, `Split (DF)` / `DF Zoom` / `DF Corner` stutter graphs, **`OLED Safe`** low-luminance preset + **60s orbital Pixel Shift** (burn-in mitigation), full-width **`⬌ Edge Strip`** top/bottom layout, in-overlay **Run History (Last 3)** mini-table, 4 scale tiers (`100%`–`185% 4K`), and `Ctrl+Alt+F9` hotkeys. *(By design, the hook-free overlay avoids DLL injection and displays over **Borderless Fullscreen & Windowed** games rather than legacy exclusive fullscreen; compatibility with individual anti-cheat systems may vary.)*
 - **Native `PerMonitorV2` High-DPI Scaling & 6 Built-In Themes:** Crisp native vector scaling across 100%–200%+ / 4K and mixed-DPI monitors (`WM_DPICHANGED`), paired with System Auto, Dark, Light, AMD Radeon Crimson, MSI Afterburner, and **Xmas Edition** themes plus 6 community localization packs (`lang/*.json`).
 
@@ -104,9 +107,9 @@ MiniFanControl is built **fail-closed** from the ground up:
 - **Strict Port, Profile Trust & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT), enforces frozen `ProfileTrustLevel` capabilities (external `profiles/*.json` can never self-assert write access), and restricts EC MMIO physical writes exclusively to an application-owned allowlist (`0xFE0B0400`, ≤256 B) on physically verified models.
 - **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats from the healthy hardware worker with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification + IPC latch coordination on crash/hang. At ≥90°C, an emergency tripwire forces 100% cooling on verified writable hardware even if a manual curve or runtime failsafe latch is active (unknown and read-only profiles never receive unauthorized hardware writes).
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
-- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **172 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
+- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **177 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
-  gh attestation verify MiniFanControl-Setup-v1.7.2.exe --repo kaiserc/MiniFanControl
+  gh attestation verify MiniFanControl-Setup-v1.7.3.exe --repo kaiserc/MiniFanControl
   ```
 
 ---
@@ -130,7 +133,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 .\minifan-helper.exe mqtt-status            # Inspect MQTT & Home Assistant config
 .\minifan-helper.exe mqtt-test              # Test broker connection & HA discovery
 
-# Diagnostics, hardware reports, 172-point self-test suite & resource soak gate
+# Diagnostics, hardware reports, 177-point self-test suite & resource soak gate
 .\minifan-helper.exe dump --json
 .\minifan-helper.exe submit-report
 .\minifan-helper.exe validate-curves
@@ -151,9 +154,9 @@ MiniFanControl is built **fail-closed** from the ground up:
 
 | Document | Contents |
 | :--- | :--- |
-| [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, Basic/Advanced mode, curve JSON sharing, OSD Studio (OLED/Edge Strip), session reports, MQTT/Home Assistant, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
-| [**172-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 172 safety, driver, mutex, calibration, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
-| [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 9-profile register matrix, oscilloscope protocols, and IT8613E PWM polarity specs |
+| [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, 4-tier hardware unlock, multi-fan NAS setup, Basic/Advanced mode, curve JSON sharing, OSD Studio (OLED/Edge Strip), session reports, MQTT/Home Assistant, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
+| [**177-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 177 safety, driver, mutex, calibration, multi-fan NAS, Tier 2/3 unlock, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
+| [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 9-profile register matrix, 4-tier unlock protocol, oscilloscope protocols, and IT8613E PWM polarity specs |
 | [**Public Roadmap (`ROADMAP.md`)**](ROADMAP.md) | Completed milestones, upcoming release priorities, and planned hardware/distribution work |
 | [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) & [**Release Notes (`RELEASE_NOTES.md`)**](RELEASE_NOTES.md) | Release history and architectural hardening log |
 | [**Contributing (`CONTRIBUTING.md`)**](CONTRIBUTING.md) | Safety principles, C# 5 build rules, and submitting new Mini PC profiles |

@@ -425,6 +425,14 @@ namespace MiniFanControl
                     return Color.FromArgb(0xC0, 0x84, 0xFC);
                 case 5:
                     return Color.FromArgb(0x2D, 0xD4, 0xBF);
+                case 10:
+                    return pal.IsDark ? Color.FromArgb(0x10, 0xB9, 0x81) : Color.FromArgb(0x05, 0x96, 0x69);
+                case 11:
+                    return pal.IsDark ? Color.FromArgb(0xFB, 0x92, 0x3C) : Color.FromArgb(0xEA, 0x58, 0x0C);
+                case 12:
+                    return pal.IsDark ? Color.FromArgb(0xF4, 0x72, 0xB6) : Color.FromArgb(0xDB, 0x27, 0x77);
+                case 13:
+                    return pal.IsDark ? Color.FromArgb(0x38, 0xBD, 0xF8) : Color.FromArgb(0x02, 0x84, 0xC7);
                 default:
                     return pal.Accent;
             }

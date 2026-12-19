@@ -194,6 +194,69 @@ namespace MiniFanControl
         public List<int> NvmeHistory { get { return _nvmeHist; } }
         public List<int> PowerHistory { get { return _pwrHist; } }
         public List<int> RamPowerHistory { get { return _ramPowerHist; } }
+        public const int MAX_EXTRA_FANS = 4; // Fans 3..6
+        private readonly List<int>[] _extraFanRpmHist = new List<int>[MAX_EXTRA_FANS]
+        {
+            new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN)
+        };
+        private readonly List<int>[] _extraFanDutyHist = new List<int>[MAX_EXTRA_FANS]
+        {
+            new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN), new List<int>(HISTORY_LEN)
+        };
+        private readonly int[] _minExtraFanRpm = new int[MAX_EXTRA_FANS];
+        private readonly int[] _maxExtraFanRpm = new int[MAX_EXTRA_FANS];
+        private readonly long[] _sumExtraFanRpm = new long[MAX_EXTRA_FANS];
+        private readonly int[] _extraFanSampleCount = new int[MAX_EXTRA_FANS];
+        private readonly string[] _extraFanLabels = new string[MAX_EXTRA_FANS];
+        private readonly bool[] _extraFanHasTach = new bool[MAX_EXTRA_FANS];
+        public int ActiveExtraFanCount { get; private set; }
+
+        public List<int> GetExtraFanRpmHistory(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS) ? _extraFanRpmHist[idx] : null;
+        }
+
+        public List<int> GetExtraFanDutyHistory(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS) ? _extraFanDutyHist[idx] : null;
+        }
+
+        public int GetMinExtraFanRpm(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS) ? _minExtraFanRpm[idx] : int.MaxValue;
+        }
+
+        public int GetMaxExtraFanRpm(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS) ? _maxExtraFanRpm[idx] : 0;
+        }
+
+        public double GetAvgExtraFanRpm(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS && _extraFanSampleCount[idx] > 0)
+                ? (double)_sumExtraFanRpm[idx] / _extraFanSampleCount[idx]
+                : 0.0;
+        }
+
+        public string GetExtraFanLabel(int fanId)
+        {
+            int idx = fanId - 3;
+            if (idx >= 0 && idx < MAX_EXTRA_FANS && !string.IsNullOrEmpty(_extraFanLabels[idx]))
+                return _extraFanLabels[idx];
+            return string.Format("Fan {0}", fanId);
+        }
+
+        public bool GetExtraFanHasTach(int fanId)
+        {
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < MAX_EXTRA_FANS) ? _extraFanHasTach[idx] : true;
+        }
+
         public List<int> Fan1RpmHistory { get { return _fan1RpmHist; } }
         public List<int> Fan2RpmHistory { get { return _fan2RpmHist; } }
         public List<int> GpuLoadHistory { get { return _gpuLoadHist; } }
@@ -360,6 +423,18 @@ namespace MiniFanControl
             _ramPowerHist.Clear();
             _fan1RpmHist.Clear();
             _fan2RpmHist.Clear();
+            ActiveExtraFanCount = 0;
+            for (int e = 0; e < MAX_EXTRA_FANS; e++)
+            {
+                _extraFanRpmHist[e].Clear();
+                _extraFanDutyHist[e].Clear();
+                _minExtraFanRpm[e] = int.MaxValue;
+                _maxExtraFanRpm[e] = 0;
+                _sumExtraFanRpm[e] = 0;
+                _extraFanSampleCount[e] = 0;
+                _extraFanLabels[e] = null;
+                _extraFanHasTach[e] = true;
+            }
             _gpuLoadHist.Clear();
             _fpsHist.Clear();
             _avgFpsHist.Clear();
@@ -488,6 +563,47 @@ namespace MiniFanControl
 
             PushSample(_fan1RpmHist, Math.Max(0, st.Fan1Rpm));
             PushSample(_fan2RpmHist, Math.Max(0, st.Fan2Rpm));
+
+            if (st.ExtraFans != null && st.ExtraFans.Length > 0)
+            {
+                int nExtra = Math.Min(MAX_EXTRA_FANS, st.ExtraFans.Length);
+                if (nExtra > ActiveExtraFanCount) ActiveExtraFanCount = nExtra;
+                for (int e = 0; e < MAX_EXTRA_FANS; e++)
+                {
+                    if (e < st.ExtraFans.Length)
+                    {
+                        FanChannelReading ex = st.ExtraFans[e];
+                        int slot = ex.FanId - 3;
+                        if (slot < 0 || slot >= MAX_EXTRA_FANS) slot = e;
+                        if (!string.IsNullOrEmpty(ex.Label)) _extraFanLabels[slot] = ex.Label;
+                        _extraFanHasTach[slot] = ex.HasTachometer;
+                        int rpmVal = Math.Max(0, ex.Rpm);
+                        int dutyVal = Math.Max(0, Math.Min(100, ex.DutyPct));
+                        PushSample(_extraFanRpmHist[slot], rpmVal);
+                        PushSample(_extraFanDutyHist[slot], dutyVal);
+                        if (ex.HasTachometer && rpmVal > 0)
+                        {
+                            _extraFanSampleCount[slot]++;
+                            _sumExtraFanRpm[slot] += rpmVal;
+                            if (rpmVal < _minExtraFanRpm[slot]) _minExtraFanRpm[slot] = rpmVal;
+                            if (rpmVal > _maxExtraFanRpm[slot]) _maxExtraFanRpm[slot] = rpmVal;
+                        }
+                    }
+                    else if (_extraFanRpmHist[e].Count > 0)
+                    {
+                        PushSample(_extraFanRpmHist[e], 0);
+                        PushSample(_extraFanDutyHist[e], 0);
+                    }
+                }
+            }
+            else if (ActiveExtraFanCount > 0)
+            {
+                for (int e = 0; e < ActiveExtraFanCount && e < MAX_EXTRA_FANS; e++)
+                {
+                    PushSample(_extraFanRpmHist[e], 0);
+                    PushSample(_extraFanDutyHist[e], 0);
+                }
+            }
 
             int loadSample = st.RtssFps > 0 ? st.RtssFps : Math.Max(0, st.GfxActivityPct);
             PushSample(_gpuLoadHist, loadSample);

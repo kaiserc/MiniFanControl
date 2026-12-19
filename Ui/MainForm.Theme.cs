@@ -345,6 +345,30 @@ namespace MiniFanControl
             _fan1SliderPct.ForeColor = text;
             _fan2SliderPct.BackColor = surface;
             _fan2SliderPct.ForeColor = text;
+            for (int e = 0; e < _extraFanSliders.Length; e++)
+            {
+                if (_extraFanSliders[e] != null)
+                {
+                    _extraFanSliders[e].BackColor = surface;
+                    _extraFanSliders[e].AccentOverride = TelemetryTileControl.ResolveSeriesColor(10 + e, pal);
+                    _extraFanSliders[e].FloorThreshold = FanCurveProfile.GetMinSpinPct(3 + e);
+                    _extraFanSliders[e].Invalidate();
+                }
+                if (_extraFanSliderLabels[e] != null)
+                {
+                    _extraFanSliderLabels[e].BackColor = surface;
+                    _extraFanSliderLabels[e].ForeColor = textDim;
+                }
+                if (_extraFanSliderPcts[e] != null)
+                {
+                    _extraFanSliderPcts[e].BackColor = surface;
+                    _extraFanSliderPcts[e].ForeColor = text;
+                }
+                if (_extraFanAutoBtns[e] != null)
+                {
+                    Win11VisualStyle.StyleModernButton(_extraFanAutoBtns[e], surface2, text, cardBorder, _isDarkMode);
+                }
+            }
 
             foreach (Button b in new[] { _autoTuneCustomBtn, _basicCalibrateBtn, _addCustomBtn, _importCurveBtn, _exportCurveBtn, _deleteCustomBtn, _fan1AutoBtn, _fan2AutoBtn, _allAutoBtn, _closeBtn })
             {

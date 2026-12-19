@@ -178,8 +178,18 @@ namespace MiniFanControl
                     : (chartKind == 3 ? _sessionStats.PowerHistory
                     : (chartKind == 7 ? (ramHasTemp ? _sessionStats.RamTempHistory : _sessionStats.RamPowerHistory)
                     : (chartKind == 9 ? _sessionStats.AmbientHistory
-                    : (chartKind == 4 ? _sessionStats.Fan1RpmHistory : _sessionStats.Fan2RpmHistory))))));
-                string unit = (chartKind == 3 || (chartKind == 7 && !ramHasTemp)) ? "W" : ((chartKind == 4 || chartKind == 5) ? " RPM" : TelemetrySessionStats.TempUnit(_useFahrenheit));
+                    : (chartKind == 4 ? _sessionStats.Fan1RpmHistory
+                    : (chartKind == 5 ? _sessionStats.Fan2RpmHistory
+                    : (chartKind >= 10 && chartKind <= 13
+                        ? (_sessionStats.GetExtraFanHasTach(chartKind - 7) ? _sessionStats.GetExtraFanRpmHistory(chartKind - 7) : _sessionStats.GetExtraFanDutyHistory(chartKind - 7))
+                        : _sessionStats.Fan2RpmHistory))))))));
+                string unit = (chartKind == 3 || (chartKind == 7 && !ramHasTemp))
+                    ? "W"
+                    : ((chartKind == 4 || chartKind == 5)
+                        ? " RPM"
+                        : (chartKind >= 10 && chartKind <= 13
+                            ? (_sessionStats.GetExtraFanHasTach(chartKind - 7) ? " RPM" : "%")
+                            : TelemetrySessionStats.TempUnit(_useFahrenheit)));
                 Color lineCol = TelemetryTileControl.ResolveSeriesColor(chartKind, pal);
                 TelemetryTileControl.DrawMiniSparklineChart(g, chartRect, samples, lineCol, unit, true, pal, chartKind == 7 && !ramHasTemp);
             }
@@ -280,10 +290,12 @@ namespace MiniFanControl
             {
                 if (_curveCanvas != null)
                 {
-                    if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
-                        _curveCanvas.EditSysFan = true;
+                    if (metricKind >= 10 && metricKind <= 13)
+                        _curveCanvas.EditFanId = metricKind - 7;
+                    else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
+                        _curveCanvas.EditFanId = 2;
                     else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
-                        _curveCanvas.EditSysFan = false;
+                        _curveCanvas.EditFanId = 1;
                 }
                 SetGraphViewMode(false, 0);
                 PopulateCustomCombo();
@@ -297,12 +309,15 @@ namespace MiniFanControl
                 if (_curveCanvas != null)
                 {
                     // Second click opens the fan curve tab responsible for cooling this sensor:
+                    // Extra Fan tiles (10..13) -> Fan 3..6 tuning tab;
                     // RAM (7), NVMe (6), and Sys Fan (5) -> Sys Fan (dual-fan systems);
                     // CPU (1), iGPU (2), and APU Fan (4) -> APU Fan.
-                    if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
-                        _curveCanvas.EditSysFan = true;
+                    if (metricKind >= 10 && metricKind <= 13)
+                        _curveCanvas.EditFanId = metricKind - 7;
+                    else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
+                        _curveCanvas.EditFanId = 2;
                     else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
-                        _curveCanvas.EditSysFan = false;
+                        _curveCanvas.EditFanId = 1;
                 }
                 SetGraphViewMode(false, 0);
                 PopulateCustomCombo();
@@ -488,9 +503,15 @@ namespace MiniFanControl
                     ? string.Format(" • SSD2 {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.Nvme2Temp, _useFahrenheit), tUnit)
                     : "";
                 bool nvmeStale = st.IsNvmeStale(DateTime.UtcNow);
-                string nvmeDetail2 = (!string.IsNullOrEmpty(st.NvmeModel) ? st.NvmeModel : "NVMe SSD") + (nvmeStale ? " [Stale]" : "");
-                _nvmeTile.UpdateMetric("NVMe", nvmeValTxt, nvmeFg, nvmePeakTxt, nvmeSubTxt, nvmeHealthPart + nvmeQdPart + nvmeSsd2Part, nvmeDetail2,
-                    Color.Empty, Color.Empty, string.Format("NVMe Temperature: {0}", nvmeValTxt));
+                string nvmeTitle = (st.HddDriveCount > 0 || st.HddTemp > 0) ? "NVMe / HDD" : "NVMe";
+                string hddPart = (st.HddTemp > 0)
+                    ? string.Format(" • HDD {0}{1} ({2})", TelemetrySessionStats.ToDisplayTemp(st.HddTemp, _useFahrenheit), tUnit, Math.Max(1, st.HddDriveCount))
+                    : (st.HddDriveCount > 0 ? string.Format(" • {0} SATA", st.HddDriveCount) : "");
+                string nvmeDetail2 = ((st.HddTemp > 0 && st.HddDriveCount > 0)
+                    ? string.Format("{0} NVMe + {1} SATA (HDD Max {2}{3})", Math.Max(0, st.NvmeDriveCount), st.HddDriveCount, TelemetrySessionStats.ToDisplayTemp(st.HddTemp, _useFahrenheit), tUnit)
+                    : (!string.IsNullOrEmpty(st.NvmeModel) ? st.NvmeModel : "NVMe SSD")) + (nvmeStale ? " [Stale]" : "");
+                _nvmeTile.UpdateMetric(nvmeTitle, nvmeValTxt, nvmeFg, nvmePeakTxt, nvmeSubTxt, nvmeHealthPart + nvmeQdPart + nvmeSsd2Part + hddPart, nvmeDetail2,
+                    Color.Empty, Color.Empty, string.Format("Storage Temperature: {0}", nvmeValTxt));
             }
 
             // 5. APU Power Tile (Row 2, Col 0)
@@ -621,6 +642,177 @@ namespace MiniFanControl
                 _fan2Tile.UpdateMetric("SYS FAN", f2ValTxt, tempFg, fan2PeakTxt, _pct2Label.Text, fan2Detail1, fan2Detail2,
                     _pct2Label.ForeColor, (!_hasDualFans || readOnlyMonitor) ? dimText : tempFg,
                     !_hasDualFans ? "System Fan: Disabled" : string.Format("System Fan Speed: {0} RPM", st.Fan2Rpm));
+            }
+
+            // 9. Dedicated Extra Fan Readout Tiles (Row 3 in Advanced Mode — Fans 3..6 right after SYS FAN)
+            int extraCount = (st.ExtraFans != null) ? Math.Min(4, st.ExtraFans.Length) : 0;
+            bool extraLayoutChanged = (extraCount != _visibleExtraFanCount);
+            if (extraLayoutChanged)
+            {
+                _visibleExtraFanCount = extraCount;
+                if (_curveCanvas != null && _curveCanvas.EditFanId > 2 + extraCount)
+                    _curveCanvas.EditFanId = 1;
+                ApplyFanLayoutMode();
+                UpdateWideLayout();
+            }
+
+            for (int e = 0; e < _extraFanTiles.Length; e++)
+            {
+                TelemetryTileControl tile = _extraFanTiles[e];
+                if (tile == null) continue;
+                if (e < extraCount && st.ExtraFans != null)
+                {
+                    FanChannelReading ex = st.ExtraFans[e];
+                    int fid = ex.FanId >= 3 ? ex.FanId : (3 + e);
+                    string shortLbl = (!string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("FAN {0}", fid)).ToUpperInvariant();
+                    string heroVal = !ex.HasTachometer
+                        ? string.Format("{0}% PWM", ex.DutyPct)
+                        : (ex.Rpm > 0 ? string.Format("{0} RPM", ex.Rpm) : "-- RPM");
+                    int minR = _sessionStats.GetMinExtraFanRpm(fid);
+                    int maxR = _sessionStats.GetMaxExtraFanRpm(fid);
+                    double avgR = _sessionStats.GetAvgExtraFanRpm(fid);
+                    string peakTxt = !ex.HasTachometer
+                        ? "PWM-Only (No Tach)"
+                        : ((_sessionStats.SampleCount > 0 && maxR > 0 && minR < int.MaxValue)
+                            ? string.Format("▼{0} ~{1:0} ▲{2}", minR, avgR, maxR)
+                            : "");
+                    bool isExManual = (_controller != null && _controller.IsExtraFanManual(fid)) || ex.IsManual;
+                    FanCurveProfile exProf = (_controller != null ? _controller.GetExtraFanProfile(fid) : null) ?? _sysProfile;
+                    string exModeName = exProf != null ? exProf.Name : sysModeName;
+                    string exTag = ShortModeTag(exProf, exModeName);
+                    string subTxt = readOnlyMonitor
+                        ? "Read-Only"
+                        : (_emergencyThermalActive
+                            ? "100% (Throttling)"
+                            : (biosAutoActive
+                                ? "BIOS Auto"
+                                : (isExManual
+                                    ? string.Format("{0}% (Man)", ex.DutyPct)
+                                    : string.Format("{0}% ({1})", ex.DutyPct, exTag))));
+                    Color subCol = readOnlyMonitor ? dimText : (_emergencyThermalActive ? pal.Warning : (isExManual ? pal.Accent : pal.Success));
+                    string roleName = FanChannelDescriptor.GetDefaultLabel(fid, ex.Role);
+                    string detail1 = readOnlyMonitor
+                        ? (roleName + " • Motherboard Controlled")
+                        : (_emergencyThermalActive
+                            ? (roleName + " • Thermal Throttling")
+                            : (biosAutoActive
+                                ? (roleName + " • BIOS Auto")
+                                : (isExManual
+                                    ? (roleName + " • Manual Override")
+                                    : (roleName + (!ex.HasTachometer ? " • PWM-Only Curve" : " • Active Curve")))));
+                    string detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : exModeName;
+                    tile.UpdateMetric(shortLbl, heroVal, tempFg, peakTxt, subTxt, detail1, detail2,
+                        subCol, readOnlyMonitor ? dimText : tempFg,
+                        string.Format("{0}: {1}", shortLbl, heroVal));
+                    if (_uiToolTip != null)
+                        _uiToolTip.SetToolTip(tile, st.FormatExtraFanTooltip(ex, _hw != null ? _hw.Profile : null) +
+                            "\r\nLeft-click to spotlight on Live Trend • Click again to open its Tuning Tab.");
+
+                    if (_extraFanSliderLabels[e] != null)
+                    {
+                        string slLbl = (!string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("Fan {0}", fid)) + ":";
+                        if (_extraFanSliderLabels[e].Text != slLbl) _extraFanSliderLabels[e].Text = slLbl;
+                    }
+                    if (_extraFanSliders[e] != null && !_extraFanSliders[e].Capture)
+                    {
+                        int targetSliderVal = isExManual ? Math.Max(0, Math.Min(100, ex.DutyPct)) : 0;
+                        if (_extraFanSliders[e].Value != targetSliderVal)
+                            _extraFanSliders[e].Value = targetSliderVal;
+                        if (_extraFanSliderPcts[e] != null)
+                            _extraFanSliderPcts[e].Text = isExManual ? string.Format("{0}%", targetSliderVal) : "Auto";
+                    }
+                }
+            }
+
+            // Hide legacy cramped label in Advanced Mode (superseded by full Row 3 readout tiles);
+            // keep compact clickable summary only in Basic Mode when 3+ fans exist.
+            if (_extraFansLabel != null)
+            {
+                if (_basicDashboardMode && extraCount > 0 && st.ExtraFans != null)
+                {
+                    StringBuilder exSb = new StringBuilder();
+                    StringBuilder tipSb = new StringBuilder();
+                    bool anyWritable = false;
+                    for (int i = 0; i < extraCount; i++)
+                    {
+                        FanChannelReading ex = st.ExtraFans[i];
+                        if (i > 0) exSb.Append("  |  ");
+                        string shortLbl = !string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("FAN {0}", ex.FanId);
+                        if (!ex.HasTachometer)
+                            exSb.AppendFormat("{0}: {1}% PWM", shortLbl, ex.DutyPct);
+                        else
+                            exSb.AppendFormat("{0}: {1} RPM", shortLbl, ex.Rpm);
+                        if (ex.IsWritable && !readOnlyMonitor) anyWritable = true;
+                        if (i > 0) tipSb.AppendLine("────────────────────────────────────────────");
+                        tipSb.Append(st.FormatExtraFanTooltip(ex, _hw != null ? _hw.Profile : null));
+                    }
+                    _extraFansLabel.Text = exSb.ToString();
+                    _extraFansLabel.ForeColor = anyWritable ? pal.Accent : dimText;
+                    _extraFansLabel.Cursor = anyWritable ? Cursors.Hand : Cursors.Default;
+                    _extraFansLabel.Visible = true;
+                    if (_uiToolTip != null) _uiToolTip.SetToolTip(_extraFansLabel, tipSb.ToString());
+                }
+                else
+                {
+                    _extraFansLabel.Visible = false;
+                    if (_pct2Label != null && _pct2Label.Width < S(248)) _pct2Label.Width = S(248);
+                }
+            }
+        }
+
+        private void ShowExtraFansQuickControlMenu()
+        {
+            if (IsReadOnlyMonitoringMode || _controller == null || _lastStatus.ExtraFans == null || _lastStatus.ExtraFans.Length == 0)
+                return;
+
+            ContextMenuStrip prevMenu = _extraFansMenu;
+            ContextMenuStrip cms = new ContextMenuStrip();
+            int added = 0;
+            for (int i = 0; i < _lastStatus.ExtraFans.Length; i++)
+            {
+                FanChannelReading ex = _lastStatus.ExtraFans[i];
+                if (!ex.IsWritable) continue;
+                int targetFanId = ex.FanId;
+                string label = !string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("Aux Fan {0}", targetFanId);
+                ToolStripMenuItem fanMenu = new ToolStripMenuItem(string.Format("{0} ({1})",
+                    label,
+                    ex.HasTachometer ? string.Format("{0} RPM • {1}%", ex.Rpm, ex.DutyPct) : string.Format("{0}% PWM", ex.DutyPct)));
+
+                ToolStripMenuItem autoItem = new ToolStripMenuItem("Follow Curve / Auto", null, (s, e) =>
+                {
+                    _controller.ApplyManualFan(targetFanId, 0);
+                    RefreshStatus();
+                });
+                autoItem.Checked = !_controller.IsExtraFanManual(targetFanId);
+                fanMenu.DropDownItems.Add(autoItem);
+                fanMenu.DropDownItems.Add(new ToolStripSeparator());
+
+                int[] presets = new int[] { 30, 40, 50, 65, 80, 100 };
+                for (int p = 0; p < presets.Length; p++)
+                {
+                    int duty = presets[p];
+                    ToolStripMenuItem pItem = new ToolStripMenuItem(string.Format("Fixed {0}%", duty), null, (s, e) =>
+                    {
+                        _controller.ApplyManualFan(targetFanId, duty);
+                        RefreshStatus();
+                    });
+                    pItem.Checked = _controller.IsExtraFanManual(targetFanId) && _controller.GetExtraFanManualPct(targetFanId) == duty;
+                    fanMenu.DropDownItems.Add(pItem);
+                }
+
+                cms.Items.Add(fanMenu);
+                added++;
+            }
+
+            if (added > 0 && _extraFansLabel != null)
+            {
+                _extraFansMenu = cms;
+                SafeDisposeContextMenuDeferred(prevMenu);
+                cms.Show(_extraFansLabel, new Point(0, _extraFansLabel.Height));
+            }
+            else
+            {
+                cms.Dispose();
             }
         }
 
@@ -867,10 +1059,29 @@ namespace MiniFanControl
                 "System RAM / NVMe Fan Tachometer & Active Duty\r\nLeft-click to highlight Sys Fan • Click again to open Sys Fan curve • Right-click to reset peaks.",
                 () => _sessionStats.Fan2RpmHistory);
 
+            // Row 3 (Adaptive Extra NAS Fans 3..6 — shown right after SYS FAN in Advanced Mode on 3+ fan systems)
+            const int row3Y = 232;
+            for (int e = 0; e < 4; e++)
+            {
+                int fanId = 3 + e;
+                int metricKind = 10 + e;
+                TelemetryTileControl exTile = CreateTelemetryTile(statusCard, metricKind, string.Format("FAN {0}", fanId), "-- RPM", true,
+                    12 + (boxW + boxGapX) * e, row3Y, boxW, boxH,
+                    string.Format("Extra Fan {0} Speed", fanId),
+                    string.Format("Press Enter or Space to toggle Fan {0} speed trend highlight on the live graph.", fanId),
+                    string.Format("Extra NAS Fan {0} Tachometer & Active Duty\r\nLeft-click to highlight on Live Trend • Click again to open its Tuning Tab.", fanId),
+                    () => _sessionStats.GetExtraFanHasTach(fanId)
+                        ? _sessionStats.GetExtraFanRpmHistory(fanId)
+                        : _sessionStats.GetExtraFanDutyHistory(fanId));
+                exTile.Visible = false;
+                _extraFanTiles[e] = exTile;
+            }
+
             _telemetryTiles = new[]
             {
                 _cpuTile, _gpuTile, _ramTile, _nvmeTile,
-                _pwrTile, _ambientTile, _fan1Tile, _fan2Tile
+                _pwrTile, _ambientTile, _fan1Tile, _fan2Tile,
+                _extraFanTiles[0], _extraFanTiles[1], _extraFanTiles[2], _extraFanTiles[3]
             };
 
             // Row 3: Active Fan Modes & Duty Status
@@ -912,6 +1123,19 @@ namespace MiniFanControl
                 AutoEllipsis = true
             };
             statusCard.Controls.Add(_pct2Label);
+
+            _extraFansLabel = new Label
+            {
+                Text = "",
+                Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
+                Location = new Point(840, 231),
+                Size = new Size(222, 19),
+                AutoEllipsis = true,
+                Visible = false,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+            _extraFansLabel.Click += (s, e) => ShowExtraFansQuickControlMenu();
+            statusCard.Controls.Add(_extraFansLabel);
 
             // 2. Modes & Fan Curve Section (top = 370, card = 390..756, height = 366; shifts up in Basic Mode)
             Panel modeCard = CreateSectionCard("Modes, Fan Curves & Live Telemetry Graph", 370, 366);
@@ -982,12 +1206,39 @@ namespace MiniFanControl
             _tabSysCurveBtn.FlatAppearance.BorderSize = 0;
             _tabSysCurveBtn.Click += (s, e) =>
             {
-                _curveCanvas.EditSysFan = true;
+                _curveCanvas.EditFanId = 2;
                 SetGraphViewMode(false, false, 0);
                 PopulateCustomCombo();
                 _curveCanvas.Invalidate();
             };
             modeCard.Controls.Add(_tabSysCurveBtn);
+
+            for (int e = 0; e < 4; e++)
+            {
+                int targetFid = 3 + e;
+                Button exTab = new Button
+                {
+                    Text = string.Format("● Fan {0}: Bal", targetFid),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                    Location = new Point(644, 8),
+                    Size = new Size(140, 28),
+                    Cursor = Cursors.Hand,
+                    Visible = false,
+                    UseMnemonic = false
+                };
+                exTab.FlatAppearance.BorderSize = 0;
+                exTab.Click += (s, args) =>
+                {
+                    _curveCanvas.EditFanId = targetFid;
+                    if (_controller != null) _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(targetFid);
+                    SetGraphViewMode(false, false, 0);
+                    PopulateCustomCombo();
+                    _curveCanvas.Invalidate();
+                };
+                modeCard.Controls.Add(exTab);
+                _tabExtraCurveBtns[e] = exTab;
+            }
 
             _tabOsdConfigBtn = new Button
             {
@@ -1180,12 +1431,14 @@ namespace MiniFanControl
                     }
                     else
                     {
-                        if (_curveCanvas.EditSysFan)
-                            existing.SysPoints = FanCurveProfile.ClonePoints(curProf.SysPoints);
-                        else
-                            existing.ApuPoints = FanCurveProfile.ClonePoints(curProf.ApuPoints);
+                        existing.SetPointsForFan(_curveCanvas.EditFanId, FanCurveProfile.ClonePoints(curProf.GetPointsForFan(_curveCanvas.EditFanId)));
                     }
-                    if (_curveCanvas.EditSysFan)
+                    if (_curveCanvas.EditFanId >= 3)
+                    {
+                        if (_controller != null) _controller.SetExtraFanProfile(_curveCanvas.EditFanId, existing);
+                        _curveCanvas.ActiveExtraProfile = existing;
+                    }
+                    else if (_curveCanvas.EditSysFan)
                     {
                         if (_controller != null) _controller.SetProfileTarget(existing, true);
                         _curveCanvas.SysProfile = _sysProfile;
@@ -1396,6 +1649,76 @@ namespace MiniFanControl
             _fan2AutoBtn.FlatAppearance.BorderSize = 0;
             _fan2AutoBtn.Click += (s, e) => ApplyFan(2, 0);
             fanCard.Controls.Add(_fan2AutoBtn);
+
+            // Adaptive Extra NAS Fan Manual Sliders (Fans 3..6 in clean 2-column rows; hidden on 1-2 fan systems)
+            for (int e = 0; e < 4; e++)
+            {
+                int targetFid = 3 + e;
+                int exIdx = e;
+                int row = e / 2;
+                int col = e % 2;
+                int baseX = col == 0 ? 12 : 548;
+                int baseY = 82 + row * 34;
+
+                Label exLbl = AddStaticLabel(fanCard, string.Format("Fan {0}:", targetFid), baseX, baseY + 4, 96, 22);
+                exLbl.Visible = false;
+                _extraFanSliderLabels[e] = exLbl;
+
+                ModernSlider exSlider = new ModernSlider
+                {
+                    Minimum = 0,
+                    Maximum = 100,
+                    ZeroLabel = "Auto",
+                    UnitSuffix = "%",
+                    FloorThreshold = FanCurveProfile.GetMinSpinPct(targetFid),
+                    PaletteProvider = () => CurrentPalette,
+                    Location = new Point(baseX + 100, baseY),
+                    Size = new Size(280, 30),
+                    Visible = false,
+                    AccessibleName = string.Format("Extra Fan {0} Manual Speed Percentage (0 equals Auto)", targetFid)
+                };
+                exSlider.Scroll += (s, args) =>
+                {
+                    int v = exSlider.Value;
+                    if (_extraFanSliderPcts[exIdx] != null)
+                        _extraFanSliderPcts[exIdx].Text = v == 0 ? "Auto" : string.Format("{0}%", v);
+                };
+                exSlider.ValueCommitted += (s, args) =>
+                {
+                    int v = exSlider.Value;
+                    if (_extraFanSliderPcts[exIdx] != null)
+                        _extraFanSliderPcts[exIdx].Text = v == 0 ? "Auto" : string.Format("{0}%", v);
+                    ApplyFan(targetFid, v);
+                };
+                fanCard.Controls.Add(exSlider);
+                _extraFanSliders[e] = exSlider;
+
+                Label exPct = new Label
+                {
+                    Text = "Auto",
+                    Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                    Location = new Point(baseX + 384, baseY + 4),
+                    Size = new Size(56, 22),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Visible = false
+                };
+                fanCard.Controls.Add(exPct);
+                _extraFanSliderPcts[e] = exPct;
+
+                Button exAuto = new Button
+                {
+                    Text = "Auto",
+                    FlatStyle = FlatStyle.Flat,
+                    Location = new Point(baseX + 444, baseY + 2),
+                    Size = new Size(72, 26),
+                    Cursor = Cursors.Hand,
+                    Visible = false
+                };
+                exAuto.FlatAppearance.BorderSize = 0;
+                exAuto.Click += (s, args) => ApplyFan(targetFid, 0);
+                fanCard.Controls.Add(exAuto);
+                _extraFanAutoBtns[e] = exAuto;
+            }
 
             // 4. Options Section (dynamically anchored to bottom by ApplyDynamicVerticalLayout)
             Panel optCard = CreateSectionCard("Options", 846, 78);
@@ -1713,7 +2036,12 @@ namespace MiniFanControl
             if (_modeCardPanel == null || _optCardPanel == null)
                 return;
 
-            int bottom = Math.Max(S(760), rawClientH);
+            int extraTileShift = (!_basicDashboardMode && _visibleExtraFanCount > 0) ? 114 : 0;
+            int extraSliderRows = (!_basicDashboardMode && _visibleExtraFanCount > 0) ? ((_visibleExtraFanCount + 1) / 2) : 0;
+            int fanCardHLogical = 84 + extraSliderRows * 34;
+
+            int minBottomLogical = 760 + extraTileShift + extraSliderRows * 34;
+            int bottom = Math.Max(S(minBottomLogical), rawClientH);
 
             // Bottom status bar (y = bottom - 29 .. bottom - 3)
             if (_statusBarLabel != null) _statusBarLabel.Location = new Point(S(14), bottom - S(26));
@@ -1729,8 +2057,8 @@ namespace MiniFanControl
 
             // Middle zone ends 6px above Options header
             int middleBottom = optHeaderY - S(6);
-            int modeHeaderTop = S(_basicDashboardMode ? 260 : 370);
-            int modeCardTop = S(_basicDashboardMode ? 280 : 390);
+            int modeHeaderTop = S((_basicDashboardMode ? 260 : 370) + extraTileShift);
+            int modeCardTop = S((_basicDashboardMode ? 280 : 390) + extraTileShift);
 
             if (_modeHeaderLabel != null)
             {
@@ -1742,10 +2070,10 @@ namespace MiniFanControl
             if (_modeCardPanel.Top != modeCardTop)
                 _modeCardPanel.Top = modeCardTop;
 
-            // Manual Fan Control section (header = 20px, card = 84px) anchored above Options
+            // Manual Fan Control section (header = 20px, card = 84px + 34px per extra 2-fan row) anchored above Options
             bool effectiveManualVisible = _manualFanControlVisible && !_basicDashboardMode;
-            int fanHeaderY = middleBottom - S(104);
-            int fanCardY = middleBottom - S(84);
+            int fanHeaderY = middleBottom - S(fanCardHLogical + 20);
+            int fanCardY = middleBottom - S(fanCardHLogical);
             if (_manualFanHeaderLabel != null)
             {
                 _manualFanHeaderLabel.Location = new Point(S(14), fanHeaderY);
@@ -1759,6 +2087,7 @@ namespace MiniFanControl
             if (_fanCardPanel != null)
             {
                 _fanCardPanel.Location = new Point(S(14), fanCardY);
+                _fanCardPanel.Height = S(fanCardHLogical);
                 _fanCardPanel.Visible = effectiveManualVisible;
             }
 

@@ -23,7 +23,49 @@ namespace MiniFanControl
         public static int SysMinSpinPct = 30;
         public static int ApuMaxRpm = 3150;
         public static int SysMaxRpm = 1940;
+        public static readonly int[] ExtraMinSpinPct = new int[] { 30, 30, 30, 30 }; // Fans 3..6
+        public static readonly int[] ExtraMaxRpm = new int[] { 2100, 2100, 2100, 2100 };
         public static string LastCalibratedDate = "";
+
+        public static int GetMinSpinPct(int fanId)
+        {
+            if (fanId == 1) return ApuMinSpinPct;
+            if (fanId == 2) return SysMinSpinPct;
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < ExtraMinSpinPct.Length) ? ExtraMinSpinPct[idx] : MIN_SPIN_PCT;
+        }
+
+        public static void SetMinSpinPct(int fanId, int pct)
+        {
+            int clamped = Math.Max(14, Math.Min(50, pct));
+            if (fanId == 1) ApuMinSpinPct = clamped;
+            else if (fanId == 2) SysMinSpinPct = clamped;
+            else
+            {
+                int idx = fanId - 3;
+                if (idx >= 0 && idx < ExtraMinSpinPct.Length) ExtraMinSpinPct[idx] = clamped;
+            }
+        }
+
+        public static int GetMaxRpm(int fanId)
+        {
+            if (fanId == 1) return ApuMaxRpm;
+            if (fanId == 2) return SysMaxRpm;
+            int idx = fanId - 3;
+            return (idx >= 0 && idx < ExtraMaxRpm.Length) ? ExtraMaxRpm[idx] : 2100;
+        }
+
+        public static void SetMaxRpm(int fanId, int rpm)
+        {
+            int clamped = Math.Max(0, Math.Min(15000, rpm));
+            if (fanId == 1) ApuMaxRpm = clamped;
+            else if (fanId == 2) SysMaxRpm = clamped;
+            else
+            {
+                int idx = fanId - 3;
+                if (idx >= 0 && idx < ExtraMaxRpm.Length) ExtraMaxRpm[idx] = clamped;
+            }
+        }
 
         public static string FormatCalibrationStatusBadge(bool hasDualFans, out bool isCalibrated, out bool isStale)
         {
@@ -64,8 +106,36 @@ namespace MiniFanControl
         public bool IsProtectedExample;
         public CurvePoint[] ApuPoints; // Fan 1: APU (CPU + iGPU)
         public CurvePoint[] SysPoints; // Fan 2: System (RAM + NVMe)
+        public CurvePoint[][] ExtraPoints; // Optional per-channel overrides for Fans 3..6 (index = fanId - 3); null falls back to SysPoints
         public CurvePoint[] DefaultApuPoints;
         public CurvePoint[] DefaultSysPoints;
+
+        public CurvePoint[] GetPointsForFan(int fanId)
+        {
+            if (fanId == 1) return ApuPoints;
+            if (fanId == 2) return SysPoints;
+            int idx = fanId - 3;
+            if (idx >= 0 && idx < 4 && ExtraPoints != null && idx < ExtraPoints.Length && ExtraPoints[idx] != null && ExtraPoints[idx].Length >= 2)
+                return ExtraPoints[idx];
+            return SysPoints;
+        }
+
+        public void SetPointsForFan(int fanId, CurvePoint[] pts)
+        {
+            if (fanId == 1) { ApuPoints = pts; return; }
+            if (fanId == 2) { SysPoints = pts; return; }
+            int idx = fanId - 3;
+            if (idx >= 0 && idx < 4)
+            {
+                if (ExtraPoints == null) ExtraPoints = new CurvePoint[4][];
+                ExtraPoints[idx] = pts;
+            }
+        }
+
+        public int EvaluateFan(int fanId, int tempC)
+        {
+            return EvaluateCurve(GetPointsForFan(fanId), tempC, GetMinSpinPct(fanId));
+        }
 
         public FanCurveProfile(string name, bool isBuiltIn, int builtInCode, CurvePoint[] apuPoints, CurvePoint[] sysPoints, bool isProtectedExample = false, string shortTag = null)
         {
@@ -111,6 +181,7 @@ namespace MiniFanControl
                 ApuPoints = ClonePoints(DefaultApuPoints);
             if (DefaultSysPoints != null && DefaultSysPoints.Length >= 2)
                 SysPoints = ClonePoints(DefaultSysPoints);
+            ExtraPoints = null;
         }
 
         public static FanCurveProfile[] CreateBuiltInProfiles()
@@ -313,7 +384,17 @@ namespace MiniFanControl
 
         public FanCurveProfile CloneAsCustom(string newName)
         {
-            return new FanCurveProfile(newName, false, -1, ClonePoints(ApuPoints), ClonePoints(SysPoints));
+            FanCurveProfile copy = new FanCurveProfile(newName, false, -1, ClonePoints(ApuPoints), ClonePoints(SysPoints));
+            if (ExtraPoints != null)
+            {
+                copy.ExtraPoints = new CurvePoint[4][];
+                for (int i = 0; i < 4 && i < ExtraPoints.Length; i++)
+                {
+                    if (ExtraPoints[i] != null)
+                        copy.ExtraPoints[i] = ClonePoints(ExtraPoints[i]);
+                }
+            }
+            return copy;
         }
 
         public static int EvaluateCurve(CurvePoint[] points, int tempC)

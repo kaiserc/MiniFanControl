@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (172/172 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (177/177 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 172 automated self-tests (standalone Windows build)
+# Run all 177 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 172-Test Catalog
+## Full 177-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -172,7 +172,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination & Sys Fan Tracking (`#138–#164`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS & Tier 2/3 Unlock (`#138–#175`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -208,3 +208,6 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 170. **Zero-Dependency MQTT 3.1.1 Telemetry Publisher, Home Assistant Auto-Discovery & DPAPI Config Round-Trip**: Verifies Win32 DPAPI secret encryption (`dpapi:` prefix, plaintext exclusion, fail-closed rejection), `MqttConfig` topic/slug sanitization and config persistence round-trip, Home Assistant `sensor` + `binary_sensor` discovery generation (17 dual-fan / 15 single-fan including `telemetry_stale`), sensor validity / `apu_power_quality: "unavailable"` / `telemetry_stale` freshness JSON fields, opt-in `active_app` suppression, QoS 1 `PUBACK` verification & publish-ACL rejection in `TestConnection` without polluting production availability/discovery, live background `MqttTelemetryPublisher` full discovery purge on disable + graceful retained `offline`, plaintext-credentials-without-TLS dialog warning, and CLI driver-preload gating.
 171. **PerMonitorV2 High-DPI Scaling (Manifest, Zero-Drift 96↔144↔192 DPI Dialogs, MainForm & Pixel-Unit OSD)**: Verifies `app.manifest` declares native `PerMonitorV2`, validates `DpiScaler` clamping/math, confirms zero-drift `96 → 144 (150%) → 192 (200%) → 96 DPI` transitions with zero clipping on dialogs (including multiline `TextBox` scaling & non-overlapping footer buttons in `ThemedInfoDialog`), verifies `MainForm` Advanced & Basic Mode dynamic scaling + `TelemetryTileControl` rendering at 150% DPI, and confirms `CapFrameXOverlayForm` scales smoothly at 150% DPI with `GraphicsUnit.Pixel` fonts.
 172. **Session Logger Size/Daily Rotation, Retention Cap, Clear Logs & DPAPI Config ACL Hardening**: Verifies 10 MB / daily CSV segment rotation, 10-file retention pruning, `ClearLogDirectory` preserving the active log file, hardened NTFS ACLs (inheritance removed, no `Users` allow rule) on config files containing `MqttPasswordEnc=`, and fail-closed `UnauthorizedAccessException` refusal (with `.tmp` cleanup) when ACL hardening fails for protected credentials.
+173. **Tier 2 Standard Super I/O 3-Fan Discovery, Safe Pairing Test & Independent Channel Control**: Verifies `IsSupportedStandardSuperIoChip()` accepts datasheet-standard IT86xx/IT87xx chips (`0x8613`, `0x8625`, `0x8728`) and rejects programmable ECs (`0x5570`, `0x5571`), confirms read-only discovery on an unlisted 3-fan IT8613E board exposes all 3 tachometers without orphaning Ch2, verifies `RunSafeSuperIoPairingTest()` captures & restores BIOS SmartGuardian registers and creates a frozen `VerifiedStandardSuperIo` profile with independent Ch1/Ch2/Ch3 writes (no Ch1+Ch2 mirroring), and verifies stored DMI+ChipID auto-unlock rejects mismatched motherboards.
+174. **Tier 3 SHA-256 + DMI-Bound User Unlock for External Community Profiles (Tamper-Evident)**: Verifies 4-channel community JSON profiles (Minisforum N5 `F8NAA` style with PWM-only Fan 4) load strictly read-only, stay blocked without explicit consent, unlock as a new frozen `UserAuthorizedExternal` clone (leaving the original immutable) after `HardwareUnlockStore.AuthorizeExternalProfile()`, and automatically reject any 1-byte JSON edit (SHA-256 mismatch) or different motherboard DMI (`F8NAB`).
+175. **Multi-Channel NAS Storage Thermal Coupling (SATA HDD + NVMe) & PWM-Only Stall-Guard Exemption**: Verifies `ResolveChannelThermalSource()` routes `StorageMax` to the hottest temperature across NVMe + SATA HDDs (`HddTemp = 48 °C > NvmeTemp = 41 °C`), confirms Fan 3 (`HasTachometer = true`) still trips genuine runtime stall detection, and confirms PWM-only Fan 4 (`HasTachometer = false`) at `0 RPM` never triggers false stall alarms.

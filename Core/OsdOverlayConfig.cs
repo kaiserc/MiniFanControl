@@ -36,6 +36,7 @@ namespace MiniFanControl
         public bool ShowGpuLoad = true;
         public bool ShowApuFan = true;
         public bool ShowSysFan = true;
+        public bool ShowExtraFans = true;
         public bool ShowMode = true;
         public bool ShowPowerMode = true;
         public bool ShowPeaks = true;
@@ -405,6 +406,7 @@ namespace MiniFanControl
             overlay.ShowGpuLoad = ShowGpuLoad;
             overlay.ShowApuFan = ShowApuFan;
             overlay.ShowSysFan = ShowSysFan;
+            overlay.ShowExtraFans = ShowExtraFans;
             overlay.ShowMode = ShowMode;
             overlay.ShowPowerMode = ShowPowerMode;
             overlay.ShowPeaks = ShowPeaks;
@@ -478,6 +480,7 @@ namespace MiniFanControl
             ShowGpuLoad = overlay.ShowGpuLoad;
             ShowApuFan = overlay.ShowApuFan;
             ShowSysFan = overlay.ShowSysFan;
+            ShowExtraFans = overlay.ShowExtraFans;
             ShowMode = overlay.ShowMode;
             ShowPowerMode = overlay.ShowPowerMode;
             ShowPeaks = overlay.ShowPeaks;
@@ -563,6 +566,7 @@ namespace MiniFanControl
             if (k == "OsdShowGpuLoad") { ShowGpuLoad = ParseBool(v); return true; }
             if (k == "OsdShowApuFan") { ShowApuFan = ParseBool(v); return true; }
             if (k == "OsdShowSysFan") { ShowSysFan = ParseBool(v); return true; }
+            if (k == "OsdShowExtraFans") { ShowExtraFans = ParseBool(v); return true; }
             if (k == "OsdShowMode") { ShowMode = ParseBool(v); return true; }
             if (k == "OsdShowPowerMode") { ShowPowerMode = ParseBool(v); return true; }
             if (k == "OsdShowPeaks") { ShowPeaks = ParseBool(v); return true; }
@@ -692,6 +696,7 @@ namespace MiniFanControl
             lines.Add("OsdShowGpuLoad=" + (ShowGpuLoad ? "1" : "0"));
             lines.Add("OsdShowApuFan=" + (ShowApuFan ? "1" : "0"));
             lines.Add("OsdShowSysFan=" + (ShowSysFan ? "1" : "0"));
+            lines.Add("OsdShowExtraFans=" + (ShowExtraFans ? "1" : "0"));
             lines.Add("OsdShowMode=" + (ShowMode ? "1" : "0"));
             lines.Add("OsdShowPowerMode=" + (ShowPowerMode ? "1" : "0"));
             lines.Add("OsdShowPeaks=" + (ShowPeaks ? "1" : "0"));

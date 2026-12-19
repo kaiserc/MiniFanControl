@@ -58,12 +58,20 @@ namespace MiniFanControl
         public string PowerSource;
         public int Fan1Rpm;
         public int Fan2Rpm;
+        public int Fan3Rpm;
+        public int Fan4Rpm;
         public string Mode;
         public int ModeCode;
         public int Fan1Pct;
         public int Fan2Pct;
+        public int Fan3Pct;
+        public int Fan4Pct;
         public int Fan1Manual;
         public int Fan2Manual;
+        public int Fan3Manual;
+        public int Fan4Manual;
+        public FanChannelReading[] ExtraFans;   // Channels 3..6 on 3+ fan NAS / Mini PCs (e.g. HDD Bay, SSD, PCIe)
+        public int DetectedFanChannelCount;     // Total active or configured fan channels (1..6)
 
         // Tier 2 Motherboard Telemetry (Discovered EC Sensors & Power Rails)
         public int VrmTemp;          // VRM MOSFET / Power Delivery stage thermistor (°C)
@@ -120,6 +128,21 @@ namespace MiniFanControl
         public string Nvme2Model;        // Secondary NVMe model name
         public double Nvme2ReadMBs;      // Secondary NVMe Read throughput (MB/s)
         public double Nvme2WriteMBs;     // Secondary NVMe Write throughput (MB/s)
+        public int HddTemp;              // Hottest SATA/HDD bay temperature (°C) via StorageDeviceTemperatureProperty
+        public int HddDriveCount;        // Number of SATA/non-NVMe drives detected (e.g. 5-6 bay NAS arrays)
+        public string HddHottestModel;   // Model name of hottest SATA/HDD drive
+        public string[] ExtraDriveSummaries; // Additional NVMe 3..5+ & SATA drive temperature lines
+        public int StorageMaxTemp
+        {
+            get
+            {
+                int best = 0;
+                if (NvmeTemp > best) best = NvmeTemp;
+                if (Nvme2Temp > best) best = Nvme2Temp;
+                if (HddTemp > best) best = HddTemp;
+                return best;
+            }
+        }
         public double RamUsedGb;
         public double RamTotalGb;
         public int RamLoadPct;
@@ -401,6 +424,38 @@ namespace MiniFanControl
             return sb.ToString();
         }
 
+        public string FormatExtraFanTooltip(FanChannelReading fan, DeviceProfile profile = null)
+        {
+            StringBuilder sb = new StringBuilder();
+            string label = !string.IsNullOrEmpty(fan.Label) ? fan.Label : string.Format("AUX FAN {0}", fan.FanId);
+            if (!fan.HasTachometer)
+            {
+                sb.AppendFormat("{0}: PWM-Only Header (Duty: {1}% — No RPM Tachometer)\r\n", label, fan.DutyPct);
+                sb.AppendLine("• Stall Guard: Exempted (PWM-only hardware header without tachometer feedback).");
+            }
+            else
+            {
+                sb.AppendFormat("{0} Tachometer: {1} RPM (PWM Duty: {2}%)\r\n", label, fan.Rpm, fan.DutyPct);
+            }
+            if (fan.SuperIoChannel > 0)
+            {
+                sb.AppendFormat("• Hardware Channel: Super I/O Channel {0}\r\n", fan.SuperIoChannel);
+            }
+            else if (profile != null)
+            {
+                sb.AppendFormat("• Profile: {0}\r\n", profile.DisplayName);
+            }
+            sb.AppendFormat("• Control State: {0}\r\n",
+                !fan.IsWritable ? "Read-Only Telemetry" : (fan.IsManual ? "Active Software PWM" : "Motherboard / BIOS Auto"));
+            if (StorageMaxTemp > 0)
+            {
+                sb.AppendFormat("• Storage Thermal Context: NVMe {0}°C{1}\r\n",
+                    NvmeTemp,
+                    HddTemp > 0 ? string.Format(" • SATA HDD Max {0}°C ({1} drives)", HddTemp, Math.Max(1, HddDriveCount)) : "");
+            }
+            return sb.ToString();
+        }
+
         public string FormatNvmeTooltip(TelemetrySessionStats stats = null)
         {
             StringBuilder sb = new StringBuilder();
@@ -432,6 +487,21 @@ namespace MiniFanControl
                 sb.AppendFormat("• Drive Health: {0}% ({1}% Lifetime Wear)\r\n", NvmeHealthPct, NvmeWearPct);
                 sb.AppendFormat("• Available Spare Blocks: {0}%\r\n", NvmeAvailableSpare);
                 sb.AppendFormat("• SMART Reliability Status: {0}\r\n", NvmeCritWarning == 0 ? "Healthy (0x00)" : string.Format("WARNING (0x{0:X2})", NvmeCritWarning));
+            }
+            if (HddDriveCount > 0 || HddTemp > 0)
+            {
+                sb.AppendLine("────────────────────────────────────────────");
+                sb.AppendFormat("SATA / HDD Array ({0} Drives Detected): Hottest {1}{2}\r\n",
+                    Math.Max(1, HddDriveCount),
+                    HddTemp > 0 ? string.Format("{0}°C", HddTemp) : "N/A",
+                    !string.IsNullOrEmpty(HddHottestModel) ? string.Format(" ({0})", HddHottestModel) : "");
+            }
+            if (ExtraDriveSummaries != null && ExtraDriveSummaries.Length > 0)
+            {
+                for (int i = 0; i < ExtraDriveSummaries.Length && i < 10; i++)
+                {
+                    sb.AppendFormat("  • {0}\r\n", ExtraDriveSummaries[i]);
+                }
             }
             if (stats != null && stats.SampleCount > 0 && stats.MaxNvmeTemp > 0)
             {

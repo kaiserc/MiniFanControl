@@ -80,6 +80,7 @@ namespace MiniFanControl
         public static int Main(string[] args)
         {
             bool demoMode = false;
+            int demoFanCount = 2;
             bool startMinimized = false;
             bool forceWrite = false;
             string cmd = null;
@@ -90,6 +91,27 @@ namespace MiniFanControl
             {
                 string a = args[i];
                 if (a == "--demo" || a == "--simulate") demoMode = true;
+                else if (a == "--demo-nas3") { demoMode = true; demoFanCount = 3; }
+                else if (a == "--demo-nas4") { demoMode = true; demoFanCount = 4; }
+                else if (a == "--demo-nas6") { demoMode = true; demoFanCount = 6; }
+                else if ((a == "--fans" || a == "--demo-fans") && i + 1 < args.Length)
+                {
+                    int parsed;
+                    if (int.TryParse(args[i + 1], out parsed))
+                    {
+                        demoFanCount = Math.Max(2, Math.Min(6, parsed));
+                        i++;
+                    }
+                }
+                else if (a.StartsWith("--fans=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--demo-fans=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int eq = a.IndexOf('=');
+                    int parsed;
+                    if (eq > 0 && int.TryParse(a.Substring(eq + 1), out parsed))
+                    {
+                        demoFanCount = Math.Max(2, Math.Min(6, parsed));
+                    }
+                }
                 else if (a == "--minimized" || a == "--tray" || a == "-m") startMinimized = true;
                 else if (a == "--force" || a == "-f") forceWrite = true;
                 else if (cmd == null) cmd = a;
@@ -125,7 +147,7 @@ namespace MiniFanControl
                 }
             }
 
-            return RunGuiApplication(demoMode, startMinimized);
+            return RunGuiApplication(demoMode, startMinimized, demoFanCount);
         }
 
         private static volatile Func<bool> _activeCrashRestoreHandler;
@@ -157,7 +179,7 @@ namespace MiniFanControl
             }
         }
 
-        private static int RunGuiApplication(bool demoMode, bool startMinimized)
+        private static int RunGuiApplication(bool demoMode, bool startMinimized, int demoFanCount)
         {
 #if NET5_0_OR_GREATER
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -221,7 +243,7 @@ namespace MiniFanControl
 
             try
             {
-                Application.Run(new MainForm(demoMode, startMinimized));
+                Application.Run(new MainForm(demoMode, startMinimized, false, demoFanCount));
                 return 0;
             }
             finally

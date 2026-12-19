@@ -48,6 +48,8 @@ namespace MiniFanControl
         public int? LoadedSysMinSpinPct = null;
         public int? LoadedApuMaxRpm = null;
         public int? LoadedSysMaxRpm = null;
+        public int[] LoadedExtraMinSpinPct = null;
+        public int[] LoadedExtraMaxRpm = null;
         public string LoadedLastCalibratedDate = null;
         public bool LoadedFromBackup = false;
         public string LastSaveError { get; private set; }
@@ -70,6 +72,16 @@ namespace MiniFanControl
             if (LoadedSysMinSpinPct.HasValue) FanCurveProfile.SysMinSpinPct = LoadedSysMinSpinPct.Value;
             if (LoadedApuMaxRpm.HasValue) FanCurveProfile.ApuMaxRpm = LoadedApuMaxRpm.Value;
             if (LoadedSysMaxRpm.HasValue) FanCurveProfile.SysMaxRpm = LoadedSysMaxRpm.Value;
+            if (LoadedExtraMinSpinPct != null)
+            {
+                for (int i = 0; i < LoadedExtraMinSpinPct.Length && i < FanCurveProfile.ExtraMinSpinPct.Length; i++)
+                    FanCurveProfile.SetMinSpinPct(3 + i, LoadedExtraMinSpinPct[i]);
+            }
+            if (LoadedExtraMaxRpm != null)
+            {
+                for (int i = 0; i < LoadedExtraMaxRpm.Length && i < FanCurveProfile.ExtraMaxRpm.Length; i++)
+                    FanCurveProfile.SetMaxRpm(3 + i, LoadedExtraMaxRpm[i]);
+            }
             if (LoadedLastCalibratedDate != null) FanCurveProfile.LastCalibratedDate = LoadedLastCalibratedDate;
         }
 
@@ -569,6 +581,30 @@ namespace MiniFanControl
                 else if (k == "SysMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMinSpinPct = Math.Max(14, Math.Min(45, intVal)); validEntries++; }
                 else if (k == "ApuMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMaxRpm = Math.Max(500, Math.Min(6000, intVal)); validEntries++; }
                 else if (k == "SysMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMaxRpm = Math.Max(0, Math.Min(6000, intVal)); validEntries++; }
+                else if (k == "ExtraFanMinSpinPct")
+                {
+                    string[] parts = v.Split(',');
+                    int[] arr = new int[Math.Min(4, parts.Length)];
+                    for (int pi = 0; pi < arr.Length; pi++)
+                    {
+                        int pv;
+                        arr[pi] = (int.TryParse(parts[pi].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pv))
+                            ? Math.Max(14, Math.Min(50, pv)) : 30;
+                    }
+                    if (arr.Length > 0) { LoadedExtraMinSpinPct = arr; validEntries++; }
+                }
+                else if (k == "ExtraFanMaxRpm")
+                {
+                    string[] parts = v.Split(',');
+                    int[] arr = new int[Math.Min(4, parts.Length)];
+                    for (int pi = 0; pi < arr.Length; pi++)
+                    {
+                        int pv;
+                        arr[pi] = (int.TryParse(parts[pi].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pv))
+                            ? Math.Max(0, Math.Min(15000, pv)) : 2100;
+                    }
+                    if (arr.Length > 0) { LoadedExtraMaxRpm = arr; validEntries++; }
+                }
                 else if (k == "LastCalibratedDate") { LoadedLastCalibratedDate = v; validEntries++; }
                 else if (k == "Theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= 0 && intVal <= 5)
                 {
@@ -810,6 +846,8 @@ namespace MiniFanControl
                 lines.Add("SysMinSpinPct=" + FanCurveProfile.SysMinSpinPct.ToString(CultureInfo.InvariantCulture));
                 lines.Add("ApuMaxRpm=" + FanCurveProfile.ApuMaxRpm.ToString(CultureInfo.InvariantCulture));
                 lines.Add("SysMaxRpm=" + FanCurveProfile.SysMaxRpm.ToString(CultureInfo.InvariantCulture));
+                lines.Add("ExtraFanMinSpinPct=" + string.Join(",", Array.ConvertAll(FanCurveProfile.ExtraMinSpinPct, x => x.ToString(CultureInfo.InvariantCulture))));
+                lines.Add("ExtraFanMaxRpm=" + string.Join(",", Array.ConvertAll(FanCurveProfile.ExtraMaxRpm, x => x.ToString(CultureInfo.InvariantCulture))));
                 if (!string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
                     lines.Add("LastCalibratedDate=" + FanCurveProfile.LastCalibratedDate);
                 lines.Add("Theme=" + ((int)ThemePref).ToString(CultureInfo.InvariantCulture));

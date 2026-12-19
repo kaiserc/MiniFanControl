@@ -66,6 +66,12 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 - **High-APU Chassis Exhaust Assist (`≥ 85 °C` APU)**: When APU temperature reaches `≥ 85 °C` (`SafetyPolicy.SysApuChassisAssistThresholdC`), a secondary chassis-exhaust floor (`APU - 15 °C`, i.e., `70 °C+`) engages on Fan 2 to assist shared VRM/SoC exhaust before the mandatory `90 °C` 100% emergency tripwire.
 - **30-Second Auxiliary Freshness TTL**: Cached NVMe SMART and DDR5 SPD5118 temperatures carry UTC sample timestamps (`NvmeSampledUtc`, `DdrSampledUtc`). If a drive controller or SMBus sensor stops refreshing for `> 30 s` (`SafetyPolicy.SysAuxSensorStaleTimeout`), the stale source is automatically excluded from Sys Fan control (falling back to the remaining fresh sensor or APU) and marked `[Stale]` in the UI tile.
 
+### 7. Multi-Channel NAS Support (3–6 Fans) & 4-Tier Hardware Unlock Model
+- **Generalized N-Channel Architecture (`Core/FanChannelDescriptor.cs`)**: Supports 1–6 logical fan channels with explicit roles (`Apu`, `System`, `Ssd`, `HddBay`, `Pcie`, `Aux`), per-channel thermal sources (`CpuGpu`, `RamAndNvme`, `NvmeMax`, `HddMax`, `StorageMax`, `ChassisAmbient`), and `HasTachometer = false` exemption for PWM-only headers (such as the Minisforum N5 PCIe fan header) so `0 RPM` never triggers false runtime stall escalation.
+- **Multi-Drive Storage Telemetry (`Hardware/SystemStorageMemorySensor.cs`)**: Enumerates `PhysicalDrive0..11` (covering 10–11 bay NAS chassis such as AOOSTAR WTR MAX and Minisforum N5 Max) and queries native Windows `StorageDeviceTemperatureProperty` (`PropertyId = 14`) alongside NVMe SMART Log Page `0x02` so SATA HDD bay temperatures and multi-NVMe hotspots drive NAS exhaust channels safely.
+- **Tier 2 — Silicon-Verified Standard Super I/O (`VerifiedStandardSuperIo`)**: Unlisted boards with datasheet-standard ITE IT86xx/IT87xx chips (`0x8613`, `0x8625`, `0x8728`, etc.; programmable `0x55xx` ECs excluded) undergo strictly read-only discovery (`allowConfigWrites = false`) to expose live Ch1–Ch6 RPMs immediately without orphaning Ch2. Users can run a **Safe 3-Second Pairing Test** (`RunSafeSuperIoPairingTest`) that captures `BiosFanStateSnapshot`, verifies a single bounded PWM probe on an active channel, restores the original BIOS registers immediately, and unlocks independent per-channel PWM writes (`0x15/0x63`, `0x16/0x6B`, `0x17/0x73` without Ch1+Ch2 mirroring) bound to the board's DMI + Chip ID.
+- **Tier 3 — SHA-256 & DMI-Bound External Profile Authorization (`UserAuthorizedExternal`)**: External `profiles/*.json` and Differential Scanner profiles still load strictly read-only and immutable (`CommunityExternal`/`UserCreated`). Explicit local user approval writes a tamper-evident `(ProfileId + SHA-256 + Local DMI)` consent record to `hardware-unlocks.cfg`; any file modification or board mismatch automatically revokes write access back to Safe Read-Only.
+
 ---
 
 ## 🛠️ Automated Hardware Matrix Verification
@@ -73,13 +79,13 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 You can execute the hardware validation matrix directly from the command line:
 
 ```powershell
-# Run the complete 6-profile hardware validation matrix
+# Run the complete 9-profile hardware validation matrix
 .\minifan-helper.exe hw-matrix
 
 # Export supported hardware profiles & probed Super I/O ID prefixes (JSON or table)
 .\minifan-helper.exe export-profiles --json
 
-# Execute the 137-point automated hardware safety & regression test suite
+# Execute the 177-point automated hardware safety & regression test suite
 .\minifan-helper.exe test
 
 # Dump hardware registers & diagnostic report for new Mini PC qualification

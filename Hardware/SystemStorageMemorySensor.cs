@@ -12,6 +12,8 @@ namespace MiniFanControl
         public int DiskIndex;
         public string Model;
         public string SerialNumber;
+        public int BusType;              // STORAGE_BUS_TYPE (17=NVMe, 11=SATA, 3=ATA, 10=SAS, 7=USB)
+        public bool IsNvme;
         public int CompositeTemp;
         public int HealthPct;
         public byte CriticalWarning;
@@ -33,7 +35,7 @@ namespace MiniFanControl
         public byte AvailableSpare;
         public byte PercentageUsed;
 
-        // Multi-NVMe & Real-Time Throughput
+        // Multi-NVMe & Real-Time Throughput (supports 1..12 drives for 5-11 bay NAS Mini PCs)
         public int DriveCount;
         public double TotalReadRateMBs;
         public double TotalWriteRateMBs;
@@ -45,6 +47,12 @@ namespace MiniFanControl
         public string Drive2Model;
         public double Drive2ReadRateMBs;
         public double Drive2WriteRateMBs;
+
+        // SATA / HDD bay telemetry (Windows StorageDeviceTemperatureProperty, e.g. 5-6 bay NAS arrays)
+        public int HddDriveCount;
+        public int HddMaxTemp;
+        public string HddHottestModel;
+        public string[] ExtraDriveSummaries;
         public DateTime SampledUtc;
     }
 
@@ -72,11 +80,18 @@ namespace MiniFanControl
         private const uint OPEN_EXISTING = 3;
 
         private const int StorageDeviceProperty = 0;
+        private const int StorageDeviceTemperatureProperty = 14;
         private const int StorageDeviceProtocolSpecificProperty = 48;
         private const int StorageAdapterProtocolSpecificProperty = 49;
         private const int ProtocolTypeNvme = 3;
         private const int NVMeDataTypeLogPage = 2;
         private const int NVME_LOG_PAGE_HEALTH_INFO = 0x02;
+        private const int BusTypeNvme = 17;
+        private const int BusTypeSata = 11;
+        private const int BusTypeAta = 3;
+        private const int BusTypeSas = 10;
+        private const int BusTypeRaid = 8;
+        private const int MAX_PHYSICAL_DRIVES = 12;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct MEMORYSTATUSEX
@@ -129,6 +144,7 @@ namespace MiniFanControl
             public int QueueDepth;
             public string Model;
             public string Serial;
+            public int BusType;
             public bool StaticProbed;
 
             // Cached SMART health values to avoid querying the disk log page on every poll
@@ -137,14 +153,19 @@ namespace MiniFanControl
             public byte CachedCritWarn;
             public byte CachedAvailSpare;
             public byte CachedPctUsed;
+            public bool CachedIsNvme;
             public bool HasCachedSmart;
         }
 
-        private static readonly DriveIoTracker[] _trackers = new DriveIoTracker[4]
-        {
-            new DriveIoTracker(), new DriveIoTracker(), new DriveIoTracker(), new DriveIoTracker()
-        };
+        private static readonly DriveIoTracker[] _trackers = CreateTrackers(MAX_PHYSICAL_DRIVES);
         private static readonly DriveIoTracker _cDriveTracker = new DriveIoTracker();
+
+        private static DriveIoTracker[] CreateTrackers(int count)
+        {
+            DriveIoTracker[] arr = new DriveIoTracker[count];
+            for (int i = 0; i < count; i++) arr[i] = new DriveIoTracker();
+            return arr;
+        }
 
         private static NvmeTelemetry _cachedNvme = new NvmeTelemetry { IsAvailable = false };
         // Non-blocking background refresh: NVMe SMART Log Page 0x02 (IOCTL_STORAGE_QUERY_PROPERTY) can stall
@@ -278,11 +299,12 @@ namespace MiniFanControl
         {
             DateTime now = DateTime.UtcNow;
             bool querySmartNow = _nvmeSmartThrottle.TryBegin();
-            List<NvmeDiskInfo> activeDisks = new List<NvmeDiskInfo>(4);
+            List<NvmeDiskInfo> nvmeDisks = new List<NvmeDiskInfo>(6);
+            List<NvmeDiskInfo> hddDisks = new List<NvmeDiskInfo>(8);
 
-            // Probe PhysicalDrive0 through PhysicalDrive3
+            // Probe PhysicalDrive0 through PhysicalDrive11 (covers 5-11 bay NAS Mini PCs: SATA + NVMe)
             bool drive0Found = false;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < MAX_PHYSICAL_DRIVES; i++)
             {
                 string path = string.Format(@"\\.\PhysicalDrive{0}", i);
                 using (SafeFileHandle h = CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero))
@@ -293,27 +315,48 @@ namespace MiniFanControl
                     if (!tracker.StaticProbed)
                     {
                         string m = null, s = null;
-                        ProbeStaticDeviceInfo(h, ref m, ref s);
+                        int busType = 0;
+                        ProbeStaticDeviceInfo(h, ref m, ref s, ref busType);
                         if (!string.IsNullOrEmpty(m)) tracker.Model = m;
                         if (!string.IsNullOrEmpty(s)) tracker.Serial = s;
+                        tracker.BusType = busType;
                         tracker.StaticProbed = true;
                     }
+
+                    bool isKnownSataOrHdd = (tracker.BusType == BusTypeSata || tracker.BusType == BusTypeAta || tracker.BusType == BusTypeSas);
+                    bool isKnownNvme = (tracker.BusType == BusTypeNvme);
 
                     NvmeDiskInfo disk = new NvmeDiskInfo
                     {
                         DiskIndex = i,
-                        Model = tracker.Model ?? "NVMe SSD",
-                        SerialNumber = tracker.Serial ?? ""
+                        Model = tracker.Model ?? (isKnownSataOrHdd ? "SATA Drive" : "NVMe SSD"),
+                        SerialNumber = tracker.Serial ?? "",
+                        BusType = tracker.BusType,
+                        IsNvme = isKnownNvme
                     };
 
                     if (querySmartNow || !tracker.HasCachedSmart)
                     {
-                        QueryNvmeHealth(h, ref disk);
+                        bool nvmeOk = false;
+                        if (!isKnownSataOrHdd)
+                        {
+                            nvmeOk = QueryNvmeHealth(h, ref disk);
+                            if (nvmeOk) disk.IsNvme = true;
+                        }
+                        if (!nvmeOk)
+                        {
+                            int genericTemp;
+                            if (QueryStorageTemperatureProperty(h, out genericTemp))
+                            {
+                                disk.CompositeTemp = genericTemp;
+                            }
+                        }
                         tracker.CachedTemp = disk.CompositeTemp;
                         tracker.CachedHealthPct = disk.HealthPct;
                         tracker.CachedCritWarn = disk.CriticalWarning;
                         tracker.CachedAvailSpare = disk.AvailableSpare;
                         tracker.CachedPctUsed = disk.PercentageUsed;
+                        tracker.CachedIsNvme = disk.IsNvme;
                         tracker.HasCachedSmart = true;
                     }
                     else
@@ -323,6 +366,7 @@ namespace MiniFanControl
                         disk.CriticalWarning = tracker.CachedCritWarn;
                         disk.AvailableSpare = tracker.CachedAvailSpare;
                         disk.PercentageUsed = tracker.CachedPctUsed;
+                        disk.IsNvme = tracker.CachedIsNvme;
                     }
 
                     QueryDiskPerformance(h, tracker, now);
@@ -331,7 +375,14 @@ namespace MiniFanControl
                     disk.WriteRateMBs = tracker.WriteRateMBs;
                     disk.QueueDepth = tracker.QueueDepth;
 
-                    activeDisks.Add(disk);
+                    if (isKnownSataOrHdd && !disk.IsNvme)
+                    {
+                        hddDisks.Add(disk);
+                    }
+                    else
+                    {
+                        nvmeDisks.Add(disk);
+                    }
                     if (i == 0) drive0Found = true;
                 }
             }
@@ -347,9 +398,11 @@ namespace MiniFanControl
                         if (!tracker.StaticProbed)
                         {
                             string m = null, s = null;
-                            ProbeStaticDeviceInfo(h, ref m, ref s);
+                            int busType = 0;
+                            ProbeStaticDeviceInfo(h, ref m, ref s, ref busType);
                             if (!string.IsNullOrEmpty(m)) tracker.Model = m;
                             if (!string.IsNullOrEmpty(s)) tracker.Serial = s;
+                            tracker.BusType = busType;
                             tracker.StaticProbed = true;
                         }
 
@@ -357,17 +410,29 @@ namespace MiniFanControl
                         {
                             DiskIndex = 0,
                             Model = tracker.Model ?? "NVMe SSD",
-                            SerialNumber = tracker.Serial ?? ""
+                            SerialNumber = tracker.Serial ?? "",
+                            BusType = tracker.BusType,
+                            IsNvme = (tracker.BusType == BusTypeNvme)
                         };
 
                         if (querySmartNow || !tracker.HasCachedSmart)
                         {
-                            QueryNvmeHealth(h, ref disk);
+                            bool nvmeOk = QueryNvmeHealth(h, ref disk);
+                            if (nvmeOk) disk.IsNvme = true;
+                            else
+                            {
+                                int genericTemp;
+                                if (QueryStorageTemperatureProperty(h, out genericTemp))
+                                {
+                                    disk.CompositeTemp = genericTemp;
+                                }
+                            }
                             tracker.CachedTemp = disk.CompositeTemp;
                             tracker.CachedHealthPct = disk.HealthPct;
                             tracker.CachedCritWarn = disk.CriticalWarning;
                             tracker.CachedAvailSpare = disk.AvailableSpare;
                             tracker.CachedPctUsed = disk.PercentageUsed;
+                            tracker.CachedIsNvme = disk.IsNvme;
                             tracker.HasCachedSmart = true;
                         }
                         else
@@ -377,6 +442,7 @@ namespace MiniFanControl
                             disk.CriticalWarning = tracker.CachedCritWarn;
                             disk.AvailableSpare = tracker.CachedAvailSpare;
                             disk.PercentageUsed = tracker.CachedPctUsed;
+                            disk.IsNvme = tracker.CachedIsNvme;
                         }
 
                         QueryDiskPerformance(h, tracker, now);
@@ -385,12 +451,12 @@ namespace MiniFanControl
                         disk.WriteRateMBs = tracker.WriteRateMBs;
                         disk.QueueDepth = tracker.QueueDepth;
 
-                        activeDisks.Insert(0, disk);
+                        nvmeDisks.Insert(0, disk);
                     }
                 }
             }
 
-            if (activeDisks.Count == 0)
+            if (nvmeDisks.Count == 0 && hddDisks.Count == 0)
             {
                 lock (_cacheLock) { nvme = _cachedNvme; }
                 return;
@@ -398,47 +464,83 @@ namespace MiniFanControl
 
             nvme.IsAvailable = true;
             nvme.SampledUtc = DateTime.UtcNow;
-            nvme.DriveCount = activeDisks.Count;
+            nvme.DriveCount = nvmeDisks.Count;
+            nvme.HddDriveCount = hddDisks.Count;
 
-            NvmeDiskInfo primary = activeDisks[0];
-            nvme.Model = primary.Model;
-            nvme.SerialNumber = primary.SerialNumber;
-            nvme.CompositeTemp = primary.CompositeTemp;
-            nvme.HealthPct = primary.HealthPct;
-            nvme.CriticalWarning = primary.CriticalWarning;
-            nvme.AvailableSpare = primary.AvailableSpare;
-            nvme.PercentageUsed = primary.PercentageUsed;
-
-            double totRead = 0.0;
-            double totWrite = 0.0;
-            int totQd = 0;
-            for (int k = 0; k < activeDisks.Count; k++)
+            if (nvmeDisks.Count > 0)
             {
-                totRead += activeDisks[k].ReadRateMBs;
-                totWrite += activeDisks[k].WriteRateMBs;
-                totQd += activeDisks[k].QueueDepth;
-            }
-            nvme.TotalReadRateMBs = Math.Round(totRead, 1);
-            nvme.TotalWriteRateMBs = Math.Round(totWrite, 1);
-            nvme.QueueDepth = totQd;
+                NvmeDiskInfo primary = nvmeDisks[0];
+                nvme.Model = primary.Model;
+                nvme.SerialNumber = primary.SerialNumber;
+                nvme.CompositeTemp = primary.CompositeTemp;
+                nvme.HealthPct = primary.HealthPct;
+                nvme.CriticalWarning = primary.CriticalWarning;
+                nvme.AvailableSpare = primary.AvailableSpare;
+                nvme.PercentageUsed = primary.PercentageUsed;
 
-            if (activeDisks.Count > 1)
-            {
-                NvmeDiskInfo sec = activeDisks[1];
-                nvme.Drive2Temp = sec.CompositeTemp;
-                nvme.Drive2HealthPct = sec.HealthPct;
-                nvme.Drive2Model = sec.Model;
-                nvme.Drive2ReadRateMBs = sec.ReadRateMBs;
-                nvme.Drive2WriteRateMBs = sec.WriteRateMBs;
-
-                // For composite thermal tracking: report the highest temperature across all detected NVMe drives
-                for (int k = 1; k < activeDisks.Count; k++)
+                double totRead = 0.0;
+                double totWrite = 0.0;
+                int totQd = 0;
+                for (int k = 0; k < nvmeDisks.Count; k++)
                 {
-                    if (activeDisks[k].CompositeTemp > nvme.CompositeTemp)
+                    totRead += nvmeDisks[k].ReadRateMBs;
+                    totWrite += nvmeDisks[k].WriteRateMBs;
+                    totQd += nvmeDisks[k].QueueDepth;
+                }
+                nvme.TotalReadRateMBs = Math.Round(totRead, 1);
+                nvme.TotalWriteRateMBs = Math.Round(totWrite, 1);
+                nvme.QueueDepth = totQd;
+
+                if (nvmeDisks.Count > 1)
+                {
+                    NvmeDiskInfo sec = nvmeDisks[1];
+                    nvme.Drive2Temp = sec.CompositeTemp;
+                    nvme.Drive2HealthPct = sec.HealthPct;
+                    nvme.Drive2Model = sec.Model;
+                    nvme.Drive2ReadRateMBs = sec.ReadRateMBs;
+                    nvme.Drive2WriteRateMBs = sec.WriteRateMBs;
+
+                    // For composite thermal tracking: report the highest temperature across all detected NVMe drives (3..5+ in NAS)
+                    for (int k = 1; k < nvmeDisks.Count; k++)
                     {
-                        nvme.CompositeTemp = activeDisks[k].CompositeTemp;
+                        if (nvmeDisks[k].CompositeTemp > nvme.CompositeTemp)
+                        {
+                            nvme.CompositeTemp = nvmeDisks[k].CompositeTemp;
+                        }
                     }
                 }
+            }
+
+            List<string> extraSummaries = new List<string>();
+            for (int k = 2; k < nvmeDisks.Count; k++)
+            {
+                NvmeDiskInfo d = nvmeDisks[k];
+                extraSummaries.Add(string.Format("NVMe {0}: {1} ({2})",
+                    k + 1,
+                    d.Model ?? "NVMe SSD",
+                    d.CompositeTemp > 0 ? string.Format("{0}°C", d.CompositeTemp) : "N/A"));
+            }
+
+            int hddMax = 0;
+            string hddHotModel = null;
+            for (int k = 0; k < hddDisks.Count; k++)
+            {
+                NvmeDiskInfo d = hddDisks[k];
+                if (d.CompositeTemp >= SafetyPolicy.MinValidSensorTempC && d.CompositeTemp <= SafetyPolicy.MaxValidSensorTempC && d.CompositeTemp > hddMax)
+                {
+                    hddMax = d.CompositeTemp;
+                    hddHotModel = d.Model;
+                }
+                extraSummaries.Add(string.Format("SATA {0}: {1} ({2})",
+                    k + 1,
+                    d.Model ?? "SATA Drive",
+                    d.CompositeTemp > 0 ? string.Format("{0}°C", d.CompositeTemp) : "N/A"));
+            }
+            nvme.HddMaxTemp = hddMax;
+            nvme.HddHottestModel = hddHotModel;
+            if (extraSummaries.Count > 0)
+            {
+                nvme.ExtraDriveSummaries = extraSummaries.ToArray();
             }
 
             lock (_cacheLock)
@@ -447,7 +549,7 @@ namespace MiniFanControl
             }
         }
 
-        private static void ProbeStaticDeviceInfo(SafeFileHandle h, ref string outModel, ref string outSerial)
+        private static void ProbeStaticDeviceInfo(SafeFileHandle h, ref string outModel, ref string outSerial, ref int outBusType)
         {
             int inSize = 12;
             int outSize = 2048;
@@ -466,6 +568,11 @@ namespace MiniFanControl
                     if (ret < outSize) Marshal.WriteByte(outBuf, (int)ret, 0);
                     else Marshal.WriteByte(outBuf, outSize - 1, 0);
 
+                    if (ret >= 32)
+                    {
+                        outBusType = Marshal.ReadInt32(outBuf, 28); // STORAGE_DEVICE_DESCRIPTOR.BusType
+                    }
+
                     int productOffset = Marshal.ReadInt32(outBuf, 16);
                     int snOffset = Marshal.ReadInt32(outBuf, 24);
 
@@ -482,6 +589,67 @@ namespace MiniFanControl
                 }
             }
             catch { }
+            finally
+            {
+                Marshal.FreeHGlobal(inBuf);
+                Marshal.FreeHGlobal(outBuf);
+            }
+        }
+
+        /// <summary>
+        /// Queries Windows 10/11 native StorageDeviceTemperatureProperty (PropertyId = 14) via
+        /// IOCTL_STORAGE_QUERY_PROPERTY. Works uniformly for SATA HDDs/SSDs (including AHCI / ASM1166 /
+        /// JMB585 controllers) and NVMe drives without requiring raw ATA passthrough.
+        /// </summary>
+        public static bool QueryStorageTemperatureProperty(SafeFileHandle h, out int maxTempC)
+        {
+            maxTempC = 0;
+            if (h == null || h.IsInvalid) return false;
+
+            int inSize = 12;
+            int outSize = 512;
+            IntPtr inBuf = Marshal.AllocHGlobal(inSize);
+            IntPtr outBuf = Marshal.AllocHGlobal(outSize);
+            try
+            {
+                for (int i = 0; i < inSize; i++) Marshal.WriteByte(inBuf, i, 0);
+                for (int i = 0; i < outSize; i++) Marshal.WriteByte(outBuf, i, 0);
+
+                Marshal.WriteInt32(inBuf, 0, StorageDeviceTemperatureProperty);
+                Marshal.WriteInt32(inBuf, 4, 0); // PropertyStandardQuery
+                Marshal.WriteInt32(inBuf, 8, 0);
+
+                uint ret;
+                if (DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, inBuf, (uint)inSize, outBuf, (uint)outSize, out ret, IntPtr.Zero) && ret >= 32)
+                {
+                    // STORAGE_TEMPERATURE_DATA_DESCRIPTOR:
+                    // 0: Version (4), 4: Size (4), 8: CriticalTemperature (2), 10: WarningTemperature (2),
+                    // 12: InfoCount (2), 14..23: Reserved0/Reserved1 (10), 24+: STORAGE_TEMPERATURE_INFO[i] (16 bytes each)
+                    ushort infoCount = (ushort)Marshal.ReadInt16(outBuf, 12);
+                    int bestTemp = 0;
+                    int maxEntries = Math.Min((int)infoCount, (int)((ret - 24) / 16));
+                    for (int i = 0; i < maxEntries; i++)
+                    {
+                        int offset = 24 + (i * 16);
+                        // STORAGE_TEMPERATURE_INFO: 0: Index (2), 2: Temperature (short, signed C)
+                        short tempC = Marshal.ReadInt16(outBuf, offset + 2);
+                        if (tempC >= SafetyPolicy.MinValidSensorTempC && tempC <= SafetyPolicy.MaxValidSensorTempC && tempC > bestTemp)
+                        {
+                            bestTemp = tempC;
+                        }
+                    }
+                    if (bestTemp > 0)
+                    {
+                        maxTempC = bestTemp;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
             finally
             {
                 Marshal.FreeHGlobal(inBuf);

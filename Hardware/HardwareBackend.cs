@@ -110,6 +110,13 @@ namespace MiniFanControl
             _isSimulatedMode = true;
             _isInitialized = true;
         }
+
+        internal void SetSimulatedSuperIoRegForTest(byte reg, byte val)
+        {
+            if (!_isSimulatedMode) return;
+            _simulatedSioRegs[reg] = val;
+            if (reg == 0x14) _simulatedReg14Configured = true;
+        }
         public const byte REG_MODE_STATUS = 0x31;
 
         public const byte REG_MODE_CMD    = 0x32;
@@ -165,27 +172,76 @@ namespace MiniFanControl
             try
             {
                 bool profileWritable = (hw.Profile != null && !hw.Profile.IsReadOnly);
-                // Safe Read-Only Mode: never emit Super I/O LPC config-mode sequences on unverified/read-only hardware
-                if (profileWritable && NativeInpOut.IsDriverOpen())
+                // Allow strictly non-destructive read-only Super I/O discovery (allowConfigWrites = false)
+                // on unlisted hardware so standard ITE IT86xx/IT87xx NAS & Mini PCs immediately report
+                // live multi-fan RPMs and offer Tier 2 Safe Pairing Unlock.
+                if (NativeInpOut.IsDriverOpen())
                 {
                     ushort cId, hBase;
-                    bool allowWrites = hw.Profile.UsesSuperIoControl;
+                    bool allowWrites = (profileWritable && hw.Profile.UsesSuperIoControl);
                     if (ProbeSuperIo(0x2E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
                     {
-                        hw.SuperIoChipId = cId;
-                        hw.SuperIoBaseAddr = hBase;
-                        hw.AccessMethod = EcAccessMethod.SuperIo2E;
+                        if (profileWritable || IsSupportedStandardSuperIoChip(cId))
+                        {
+                            hw.SuperIoChipId = cId;
+                            hw.SuperIoBaseAddr = hBase;
+                            hw.AccessMethod = EcAccessMethod.SuperIo2E;
+                        }
                     }
                     else if (ProbeSuperIo(0x4E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
                     {
-                        hw.SuperIoChipId = cId;
-                        hw.SuperIoBaseAddr = hBase;
-                        hw.AccessMethod = EcAccessMethod.SuperIo4E;
+                        if (profileWritable || IsSupportedStandardSuperIoChip(cId))
+                        {
+                            hw.SuperIoChipId = cId;
+                            hw.SuperIoBaseAddr = hBase;
+                            hw.AccessMethod = EcAccessMethod.SuperIo4E;
+                        }
                     }
                 }
             }
             catch { }
             return hw;
+        }
+
+        /// <summary>
+        /// Checks HardwareUnlockStore for an explicit local user authorization matching this machine's DMI:
+        /// - Tier 3 (UserAuthorizedExternal): upgrades a matching CommunityExternal / UserCreated profile
+        ///   if its exact SHA-256 content hash was authorized on this board.
+        /// - Tier 2 (VerifiedStandardSuperIo): upgrades unknown-safe to a VerifiedStandardSuperIo profile
+        ///   if a supported standard ITE Super I/O chip was previously live-paired on this board.
+        /// Returns true if Profile was upgraded to an active authorized profile.
+        /// </summary>
+        public bool TryApplyStoredHardwareUnlock(SystemHardwareInfo sysInfo)
+        {
+            if (sysInfo == null || Profile == null) return false;
+
+            if (Profile.TrustLevel == ProfileTrustLevel.CommunityExternal || Profile.TrustLevel == ProfileTrustLevel.UserCreated)
+            {
+                DeviceProfile authed = DeviceProfile.CreateUserAuthorizedProfile(Profile, sysInfo);
+                if (authed != null)
+                {
+                    Profile = authed;
+                    sysInfo.MatchedProfile = authed;
+                    return true;
+                }
+            }
+
+            if ((Profile.IsUnknownSafeFallback || Profile.IsAwaitingVerificationReadOnly) && SuperIoBaseAddr != 0 && IsSupportedStandardSuperIoChip(SuperIoChipId))
+            {
+                SuperIoUnlockRecord rec = HardwareUnlockStore.FindAuthorizedSuperIo(sysInfo, SuperIoChipId);
+                if (rec != null && rec.ActiveChannels != null && rec.ActiveChannels.Length > 0)
+                {
+                    DeviceProfile sioProf = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, rec.ActiveChannels, sysInfo);
+                    if (sioProf != null)
+                    {
+                        Profile = sioProf;
+                        sysInfo.MatchedProfile = sioProf;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public EcAccessMethod AccessMethod = EcAccessMethod.Unknown;
@@ -366,12 +422,15 @@ namespace MiniFanControl
 
                 }
 
-                // 1. Probe LPC Super I/O on Port 0x2E / 0x4E (only for verified writable profiles;
-                //    Safe Read-Only Mode skips Super I/O LPC config-mode write sequences entirely,
-                //    and EC-controlled profiles like IT5570E never emit LDN4 base-reprogramming writes)
+                // 1. Probe LPC Super I/O on Port 0x2E / 0x4E.
+                //    Verified writable Super I/O profiles may configure LDN4 if needed (allowSioConfigWrites = true).
+                //    Unverified / read-only profiles perform strictly read-only detection (allowSioConfigWrites = false)
+                //    and ONLY attach to silicon-standard IT86xx/IT87xx chips (Reg 0x58 == 0x90) so unlisted NAS & Mini PCs
+                //    immediately display live multi-fan RPMs without emitting any hardware config writes.
 
-                bool allowSioProbe = (Profile != null && !Profile.IsReadOnly);
-                bool allowSioConfigWrites = (allowSioProbe && Profile.UsesSuperIoControl);
+                bool allowSioProbe = true;
+                bool allowSioConfigWrites = (Profile != null && !Profile.IsReadOnly && Profile.UsesSuperIoControl);
+                bool profileIsWritable = (Profile != null && !Profile.IsReadOnly);
 
                 if (allowSioProbe)
 
@@ -379,7 +438,7 @@ namespace MiniFanControl
 
                     ushort cId, hBase;
 
-                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites))
+                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
 
                     {
 
@@ -399,7 +458,7 @@ namespace MiniFanControl
 
                     // 2. Probe LPC Super I/O on Port 0x4E
 
-                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites))
+                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
 
                     {
 
@@ -600,6 +659,10 @@ namespace MiniFanControl
         private byte _cachedF1h, _cachedF1l, _cachedF2h, _cachedF2l, _cachedModeVal = 0xFF, _cachedF1Ctrl, _cachedF2Ctrl;
         private byte _cachedEcVrmTemp, _cachedEcAmbientTemp, _cachedEcDdrTemp, _cachedEcDcAdc;
         private int _cachedEcCpuTemp, _cachedEcGpuTemp, _cachedSioFan1, _cachedSioFan2;
+        private int _cachedFan3Rpm, _cachedFan3Pct, _cachedFan3Manual;
+        private int _cachedFan4Rpm, _cachedFan4Pct, _cachedFan4Manual;
+        private FanChannelReading[] _cachedExtraFans;
+        private int _cachedDetectedFanCount;
         private readonly RefreshThrottle _acpiEcPollThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(500));
         private readonly RefreshThrottle _acpiEcAuxRegsThrottle = new RefreshThrottle(TimeSpan.FromMilliseconds(2500));
         internal bool EnableAcpiEcPollThrottleInSimulation { get; set; }
@@ -643,6 +706,10 @@ namespace MiniFanControl
             byte ecVrmTemp = 0, ecAmbientTemp = 0, ecDdrTemp = 0, ecDcAdc = 0;
             int ecCpuTemp = 0, ecGpuTemp = 0;
             int sioFan1 = 0, sioFan2 = 0;
+            int fan3Rpm = 0, fan3Pct = 0, fan3Manual = 0;
+            int fan4Rpm = 0, fan4Pct = 0, fan4Manual = 0;
+            FanChannelReading[] extraFans = null;
+            int detectedFanCount = p.FanCount;
             bool ecReadSucceeded = false;
             bool ecFreshPortIoSample = false;
 
@@ -676,6 +743,14 @@ namespace MiniFanControl
                     ecDcAdc = _cachedEcDcAdc;
                     sioFan1 = _cachedSioFan1;
                     sioFan2 = _cachedSioFan2;
+                    fan3Rpm = _cachedFan3Rpm;
+                    fan3Pct = _cachedFan3Pct;
+                    fan3Manual = _cachedFan3Manual;
+                    fan4Rpm = _cachedFan4Rpm;
+                    fan4Pct = _cachedFan4Pct;
+                    fan4Manual = _cachedFan4Manual;
+                    extraFans = _cachedExtraFans;
+                    detectedFanCount = _cachedDetectedFanCount > 0 ? _cachedDetectedFanCount : p.FanCount;
                     ecCpuTemp = _cachedEcCpuTemp;
                     ecGpuTemp = _cachedEcGpuTemp;
                 }
@@ -702,6 +777,14 @@ namespace MiniFanControl
                             ecDcAdc = _cachedEcDcAdc;
                             sioFan1 = _cachedSioFan1;
                             sioFan2 = _cachedSioFan2;
+                            fan3Rpm = _cachedFan3Rpm;
+                            fan3Pct = _cachedFan3Pct;
+                            fan3Manual = _cachedFan3Manual;
+                            fan4Rpm = _cachedFan4Rpm;
+                            fan4Pct = _cachedFan4Pct;
+                            fan4Manual = _cachedFan4Manual;
+                            extraFans = _cachedExtraFans;
+                            detectedFanCount = _cachedDetectedFanCount > 0 ? _cachedDetectedFanCount : p.FanCount;
                             // Reuse cached EC temps for display ONLY briefly; HasValidCpuTemp will stay false unless SMN/ADL refreshes fresh silicon temp.
                             if (_lastEcReadUtc != DateTime.MinValue && (sampleUtc - _lastEcReadUtc).TotalSeconds <= EC_CACHE_DISPLAY_MAX_AGE_SEC)
                             {
@@ -715,8 +798,132 @@ namespace MiniFanControl
                         ecReadSucceeded = true;
                         if (AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                         {
-                            sioFan1 = ReadSuperIoFanRpm(1);
-                            sioFan2 = ReadSuperIoFanRpm(2);
+                            bool hasExplicitSioMap = p.HasExplicitSuperIoChannelMap();
+                            List<FanChannelReading> sioExtras = new List<FanChannelReading>(4);
+                            int winPowerMode = _isSimulatedMode ? -1 : WindowsPowerMode.GetActiveModeCode();
+                            modeVal = (winPowerMode >= 0 && winPowerMode <= 2) ? (byte)winPowerMode : (byte)0;
+                            f1h = 0; f1l = 0; f2h = 0; f2l = 0;
+
+                            if (hasExplicitSioMap)
+                            {
+                                FanChannelDescriptor[] mapped = p.GetEffectiveFanChannels();
+                                detectedFanCount = mapped.Length;
+                                for (int i = 0; i < mapped.Length; i++)
+                                {
+                                    FanChannelDescriptor desc = mapped[i];
+                                    if (desc == null || desc.SuperIoChannel <= 0) continue;
+                                    int chRpm = desc.HasTachometer ? ReadSuperIoDirectChannelRpm(desc.SuperIoChannel) : 0;
+                                    int chPct;
+                                    bool chMan;
+                                    ReadSuperIoChannelDuty(desc.SuperIoChannel, out chPct, out chMan);
+                                    byte encodedCtrl = (byte)(chMan ? (0x80 | (chPct & 0x7F)) : 0x00);
+
+                                    if (desc.FanId == 1)
+                                    {
+                                        sioFan1 = chRpm;
+                                        f1Ctrl = encodedCtrl;
+                                    }
+                                    else if (desc.FanId == 2)
+                                    {
+                                        sioFan2 = chRpm;
+                                        f2Ctrl = encodedCtrl;
+                                    }
+                                    else
+                                    {
+                                        if (desc.FanId == 3)
+                                        {
+                                            fan3Rpm = chRpm;
+                                            fan3Pct = chPct;
+                                            fan3Manual = chMan ? 1 : 0;
+                                        }
+                                        else if (desc.FanId == 4)
+                                        {
+                                            fan4Rpm = chRpm;
+                                            fan4Pct = chPct;
+                                            fan4Manual = chMan ? 1 : 0;
+                                        }
+                                        sioExtras.Add(new FanChannelReading
+                                        {
+                                            FanId = desc.FanId,
+                                            Label = !string.IsNullOrEmpty(desc.Label) ? desc.Label : FanChannelDescriptor.GetDefaultLabel(desc.FanId, desc.Role),
+                                            Role = desc.Role,
+                                            Rpm = chRpm,
+                                            DutyPct = chPct,
+                                            IsManual = chMan,
+                                            HasTachometer = desc.HasTachometer,
+                                            IsWritable = desc.IsWritable && !p.IsInherentlyReadOnly,
+                                            SuperIoChannel = desc.SuperIoChannel
+                                        });
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                sioFan1 = ReadSuperIoFanRpm(1);
+                                sioFan2 = ReadSuperIoFanRpm(2);
+
+                                byte ext1 = ReadSuperIoHwReg(0x6B); // APU Fan extended duty (0x6B)
+                                byte ext2 = ReadSuperIoHwReg(0x73); // Sys Fan extended duty (0x73)
+
+                                byte reg16 = ReadSuperIoHwReg(0x16); // APU Fan manual mode register (0x16)
+                                byte reg17 = ReadSuperIoHwReg(0x17); // Sys Fan manual mode register (0x17)
+                                bool f1Auto = (reg16 & 0x80) != 0;
+                                bool f2Auto = (reg17 & 0x80) != 0;
+
+                                // Dynamically match IT8613E Reg 0x14 Bit 7 PWM polarity (Direct Active-High vs Inverted Active-Low)
+                                bool sioInverted = IsSuperIoPwmInverted();
+                                int f1Duty = DecodeSuperIoDutyPct(ext1, sioInverted);
+                                int f2Duty = DecodeSuperIoDutyPct(ext2, sioInverted);
+                                f1Ctrl = (byte)(f1Auto ? 0x00 : (0x80 | (f1Duty & 0x7F)));
+                                f2Ctrl = (byte)(f2Auto ? 0x00 : (0x80 | (f2Duty & 0x7F)));
+
+                                // Non-destructive discovery of additional active Super I/O channels (e.g. Ch2 or Ch4/Ch5
+                                // on 3-fan NAS boards like AOOSTAR WTR MAX where Fan1 latched Ch1 and Fan2 latched Ch3).
+                                int nextExtraId = 3;
+                                for (int physCh = 1; physCh <= 6; physCh++)
+                                {
+                                    if (physCh == _latchedSioFan1Channel || physCh == _latchedSioFan2Channel)
+                                        continue;
+                                    int extraRpm = ReadSuperIoDirectChannelRpm(physCh);
+                                    if (extraRpm > 0)
+                                    {
+                                        int exPct;
+                                        bool exMan;
+                                        ReadSuperIoChannelDuty(physCh, out exPct, out exMan);
+                                        if (nextExtraId == 3)
+                                        {
+                                            fan3Rpm = extraRpm;
+                                            fan3Pct = exPct;
+                                            fan3Manual = exMan ? 1 : 0;
+                                        }
+                                        else if (nextExtraId == 4)
+                                        {
+                                            fan4Rpm = extraRpm;
+                                            fan4Pct = exPct;
+                                            fan4Manual = exMan ? 1 : 0;
+                                        }
+                                        sioExtras.Add(new FanChannelReading
+                                        {
+                                            FanId = nextExtraId,
+                                            Label = (nextExtraId == 3) ? "REAR / BAY FAN" : string.Format("AUX FAN {0}", nextExtraId),
+                                            Role = (nextExtraId == 3) ? FanChannelRole.HddBay : FanChannelRole.Aux,
+                                            Rpm = extraRpm,
+                                            DutyPct = exPct,
+                                            IsManual = exMan,
+                                            HasTachometer = true,
+                                            IsWritable = false, // Read-only until paired/mapped via VerifiedStandardSuperIo
+                                            SuperIoChannel = physCh
+                                        });
+                                        nextExtraId++;
+                                    }
+                                }
+                                detectedFanCount = Math.Max(p.FanCount, 2 + sioExtras.Count);
+                            }
+
+                            if (sioExtras.Count > 0)
+                            {
+                                extraFans = sioExtras.ToArray();
+                            }
 
                             // IT87 hardware monitor temperature channels:
                             // Channel 1: 0x29
@@ -763,24 +970,6 @@ namespace MiniFanControl
                             else if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp6;
 
                             ecGpuTemp = (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ? temp2 : 0;
-
-                            f1h = 0; f1l = 0; f2h = 0; f2l = 0;
-                            int winPowerMode = _isSimulatedMode ? -1 : WindowsPowerMode.GetActiveModeCode();
-                            modeVal = (winPowerMode >= 0 && winPowerMode <= 2) ? (byte)winPowerMode : (byte)0;
-                            byte ext1 = ReadSuperIoHwReg(0x6B); // APU Fan extended duty (0x6B)
-                            byte ext2 = ReadSuperIoHwReg(0x73); // Sys Fan extended duty (0x73)
-
-                            byte reg16 = ReadSuperIoHwReg(0x16); // APU Fan manual mode register (0x16)
-                            byte reg17 = ReadSuperIoHwReg(0x17); // Sys Fan manual mode register (0x17)
-                            bool f1Auto = (reg16 & 0x80) != 0;
-                            bool f2Auto = (reg17 & 0x80) != 0;
-
-                            // Dynamically match IT8613E Reg 0x14 Bit 7 PWM polarity (Direct Active-High vs Inverted Active-Low)
-                            bool sioInverted = IsSuperIoPwmInverted();
-                            int f1Duty = DecodeSuperIoDutyPct(ext1, sioInverted);
-                            int f2Duty = DecodeSuperIoDutyPct(ext2, sioInverted);
-                            f1Ctrl = (byte)(f1Auto ? 0x00 : (0x80 | (f1Duty & 0x7F)));
-                            f2Ctrl = (byte)(f2Auto ? 0x00 : (0x80 | (f2Duty & 0x7F)));
                         }
                         else
                         {
@@ -806,6 +995,45 @@ namespace MiniFanControl
                             modeVal = ReadRegInternal(p.RegModeStatus);
                             f1Ctrl  = ReadRegInternal(p.RegFan1Ctrl);
                             f2Ctrl  = ReadRegInternal(p.RegFan2Ctrl);
+
+                            // Multi-fan EC channels (e.g. 3-4 channel NAS EC such as Minisforum N5 IT5571)
+                            if (p.FanChannels != null && p.FanChannels.Length > 2)
+                            {
+                                List<FanChannelReading> ecExtras = new List<FanChannelReading>(p.FanChannels.Length - 2);
+                                for (int i = 0; i < p.FanChannels.Length; i++)
+                                {
+                                    FanChannelDescriptor desc = p.FanChannels[i];
+                                    if (desc == null || desc.FanId <= 2) continue;
+                                    int chRpm = 0;
+                                    if (desc.HasTachometer && desc.EcTachHi != 0 && desc.EcTachLo != 0)
+                                    {
+                                        byte eh1 = ReadRegInternal(desc.EcTachHi);
+                                        byte el1 = ReadRegInternal(desc.EcTachLo);
+                                        byte eh2 = ReadRegInternal(desc.EcTachHi);
+                                        byte el = (eh1 == eh2) ? el1 : ReadRegInternal(desc.EcTachLo);
+                                        chRpm = DecodeTachometerRpm(eh2, el);
+                                    }
+                                    byte ctrlVal = (desc.EcCtrlReg != 0) ? ReadRegInternal(desc.EcCtrlReg) : (byte)0x00;
+                                    int chPct = (ctrlVal != 0xFF) ? (ctrlVal & 0x7F) : 0;
+                                    bool chMan = (ctrlVal != 0xFF && (ctrlVal & 0x80) != 0);
+                                    if (desc.FanId == 3) { fan3Rpm = chRpm; fan3Pct = chPct; fan3Manual = chMan ? 1 : 0; }
+                                    else if (desc.FanId == 4) { fan4Rpm = chRpm; fan4Pct = chPct; fan4Manual = chMan ? 1 : 0; }
+                                    ecExtras.Add(new FanChannelReading
+                                    {
+                                        FanId = desc.FanId,
+                                        Label = !string.IsNullOrEmpty(desc.Label) ? desc.Label : FanChannelDescriptor.GetDefaultLabel(desc.FanId, desc.Role),
+                                        Role = desc.Role,
+                                        Rpm = chRpm,
+                                        DutyPct = chPct,
+                                        IsManual = chMan,
+                                        HasTachometer = desc.HasTachometer,
+                                        IsWritable = desc.IsWritable && !p.IsInherentlyReadOnly,
+                                        SuperIoChannel = 0
+                                    });
+                                }
+                                if (ecExtras.Count > 0) extraFans = ecExtras.ToArray();
+                                detectedFanCount = p.FanChannels.Length;
+                            }
 
                             // On slow ACPI Port I/O, sample optional/auxiliary EC sensor registers at a relaxed
                             // 2.5s cadence (cutting each EC burst from 15 reads to 10 reads) while keeping MMIO full-rate.
@@ -845,6 +1073,14 @@ namespace MiniFanControl
                         _cachedEcGpuTemp = ecGpuTemp;
                         _cachedSioFan1 = sioFan1;
                         _cachedSioFan2 = sioFan2;
+                        _cachedFan3Rpm = fan3Rpm;
+                        _cachedFan3Pct = fan3Pct;
+                        _cachedFan3Manual = fan3Manual;
+                        _cachedFan4Rpm = fan4Rpm;
+                        _cachedFan4Pct = fan4Pct;
+                        _cachedFan4Manual = fan4Manual;
+                        _cachedExtraFans = extraFans;
+                        _cachedDetectedFanCount = detectedFanCount;
                     }
                 }
             }
@@ -1178,12 +1414,20 @@ namespace MiniFanControl
                 PowerSource = pwrSrc,
                 Fan1Rpm = fan1Rpm,
                 Fan2Rpm = fan2Rpm,
+                Fan3Rpm = fan3Rpm,
+                Fan4Rpm = fan4Rpm,
                 Mode = modeStr,
                 ModeCode = modeCode,
                 Fan1Pct = (f1Ctrl != 0xFF) ? (f1Ctrl & 0x7F) : 0,
                 Fan2Pct = (f2Ctrl != 0xFF) ? (f2Ctrl & 0x7F) : 0,
+                Fan3Pct = fan3Pct,
+                Fan4Pct = fan4Pct,
                 Fan1Manual = (f1Ctrl != 0xFF && (f1Ctrl & 0x80) != 0) ? 1 : 0,
                 Fan2Manual = (f2Ctrl != 0xFF && (f2Ctrl & 0x80) != 0) ? 1 : 0,
+                Fan3Manual = fan3Manual,
+                Fan4Manual = fan4Manual,
+                ExtraFans = extraFans,
+                DetectedFanChannelCount = detectedFanCount,
                 VrmTemp = (ecVrmTemp >= MIN_VALID_SENSOR_TEMP_C && ecVrmTemp <= MAX_VALID_SENSOR_TEMP_C) ? (int)ecVrmTemp : (cpuTemp > 0 ? (int)Math.Round(cpuTemp * 0.98) : 0),
                 IsVrmEstimated = !(ecVrmTemp >= MIN_VALID_SENSOR_TEMP_C && ecVrmTemp <= MAX_VALID_SENSOR_TEMP_C),
                 AmbientTemp = (ecAmbientTemp >= MIN_VALID_SENSOR_TEMP_C && ecAmbientTemp <= 95)
@@ -1223,6 +1467,10 @@ namespace MiniFanControl
                 Nvme2Model = nvme.IsAvailable ? nvme.Drive2Model : null,
                 Nvme2ReadMBs = nvme.IsAvailable ? nvme.Drive2ReadRateMBs : 0.0,
                 Nvme2WriteMBs = nvme.IsAvailable ? nvme.Drive2WriteRateMBs : 0.0,
+                HddTemp = nvme.IsAvailable ? nvme.HddMaxTemp : 0,
+                HddDriveCount = nvme.IsAvailable ? nvme.HddDriveCount : 0,
+                HddHottestModel = nvme.IsAvailable ? nvme.HddHottestModel : null,
+                ExtraDriveSummaries = nvme.IsAvailable ? nvme.ExtraDriveSummaries : null,
                 NvmeSampledUtc = nvme.IsAvailable ? nvme.SampledUtc : DateTime.MinValue,
                 DdrSampledUtc = (spd1Ok || spd2Ok)
                     ? Ddr5SpdSensor.GetLastFreshSampleUtc()
@@ -1325,15 +1573,25 @@ namespace MiniFanControl
 
         public bool SetFan(int fanId, int pct, HardwareWriteAuthority authority)
         {
-            if (fanId != 1 && fanId != 2) return false;
+            DeviceProfile activeProfile = Profile ?? DeviceProfile.KnownProfiles[0];
+            int maxFanId = Math.Max(2, activeProfile.FanCount);
+            if (fanId < 1 || fanId > maxFanId) return false;
             if (pct < 0 || pct > 100) return false;
             if (!CanPerformHardwareWrite(authority)) return false; // Fail-closed write authorization gate
             if (!IsMutexSafeForLiveWrite()) return false; // Fail-closed: refuse live EC/Super I/O writes on Local\ fallback
             if (fanId == 2 && Profile != null && !Profile.HasDualFans) return true; // Single-fan device: secondary fan write is a no-op success
             try { EnsureOpen(); } catch { return false; }
             DeviceProfile p = Profile ?? DeviceProfile.KnownProfiles[0];
+            FanChannelDescriptor channelDesc = p.GetFanChannel(fanId);
             byte val = EncodeFanCommand(pct);
-            byte reg = (fanId == 1) ? p.RegFan1Ctrl : p.RegFan2Ctrl;
+            byte reg = (fanId == 1) ? p.RegFan1Ctrl
+                : (fanId == 2 ? p.RegFan2Ctrl
+                : (fanId == 3 ? p.RegFan3Ctrl
+                : (fanId == 4 ? p.RegFan4Ctrl : (byte)0x00)));
+            if (channelDesc != null && channelDesc.EcCtrlReg != 0)
+            {
+                reg = channelDesc.EcCtrlReg;
+            }
             using (var lockScope = EcBusMutex.AcquireEc(35))
             {
                 if (!lockScope.Acquired)
@@ -1341,10 +1599,21 @@ namespace MiniFanControl
                     return false; // Fail-closed: do not write to fan control registers on contention
                 }
 
-                // If hardware is controlled via Super I/O (e.g. IT8613 on HX 370 / TS-12C)
+                // If hardware is controlled via Super I/O (e.g. IT8613E on HX 370 / TS-12C / WTR MAX)
                 if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                 {
                     CaptureInitialSuperIoBiosStateIfNeeded();
+
+                    // Independent per-channel Super I/O control (Tier 2 VerifiedStandardSuperIo or explicit channel map):
+                    // writes ONLY the target channel's registers (Ch1=0x15/0x63, Ch2=0x16/0x6B, Ch3=0x17/0x73)
+                    // without mirroring Ch1+Ch2 so 3+ fan NAS boards control every header independently.
+                    if (p.HasExplicitSuperIoChannelMap())
+                    {
+                        if (channelDesc == null || channelDesc.SuperIoChannel <= 0 || !channelDesc.IsWritable)
+                            return false;
+                        return WriteSuperIoChannelDuty(channelDesc.SuperIoChannel, pct, authority);
+                    }
+
                     bool sioOk = true;
                     ushort addrPort = (ushort)(SuperIoBaseAddr + 5);
                     ushort dataPort = (ushort)(SuperIoBaseAddr + 6);
@@ -1416,6 +1685,7 @@ namespace MiniFanControl
                 else
                 {
                     // EC-based fan control (MMIO 0xFE0B0400 or ACPI Port I/O 0x62/0x66)
+                    if (reg == 0x00) return false;
                     CaptureInitialEcBiosStateIfNeeded();
                     WriteRegInternal(reg, val);
                     InvalidateAcpiEcPollCache();

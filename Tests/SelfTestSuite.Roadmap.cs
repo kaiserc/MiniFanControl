@@ -3500,6 +3500,386 @@ namespace MiniFanControl
             Check(logAclOk,
                 "Session Logger Size/Daily Rotation, Retention Cap, Clear Logs & DPAPI Config ACL Hardening",
                 logAclDetail);
+
+            // 173. Tier 2 Standard Super I/O 3-Fan Discovery, Safe Pairing Test & Independent Channel Control (WTR MAX Pattern)
+            bool tier2SioOk = false;
+            string tier2SioDetail = "";
+            string tempUnlockFile = Path.Combine(Path.GetTempPath(), "mfc_test_unlocks_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(tempUnlockFile);
+                bool chipAllowlistOk = HardwareBackend.IsSupportedStandardSuperIoChip(0x8613)
+                    && HardwareBackend.IsSupportedStandardSuperIoChip(0x8625)
+                    && HardwareBackend.IsSupportedStandardSuperIoChip(0x8728)
+                    && !HardwareBackend.IsSupportedStandardSuperIoChip(0x5570)
+                    && !HardwareBackend.IsSupportedStandardSuperIoChip(0x5571)
+                    && !HardwareBackend.IsSupportedStandardSuperIoChip(0x0000);
+
+                SystemHardwareInfo wtrInfo = new SystemHardwareInfo
+                {
+                    Manufacturer = "AOOSTAR",
+                    ProductName = "WTR MAX",
+                    BaseBoard = "WTR-MAX-8845HS",
+                    CpuName = "AMD Ryzen 7 PRO 8845HS"
+                };
+
+                using (HardwareBackend sioHw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe")))
+                {
+                    sioHw.EnableSimulationMode();
+                    sioHw.SuperIoChipId = 0x8613;
+                    sioHw.SuperIoBaseAddr = 0x0A30;
+                    sioHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    sioHw.ResetSuperIoChannelLatch();
+
+                    // Direct active-high polarity (0x14 Bit 7 = 1), SmartGuardian active on Ch1..Ch3 (0x80)
+                    sioHw.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x15, 0x80);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x16, 0x80);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x17, 0x80);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x63, 0x60);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x6B, 0x50);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x73, 0x4F);
+
+                    // Seed 3 active spinning fans on Ch1 (0x0D/0x18 ~1200 RPM), Ch2 (0x0E/0x19 ~1000 RPM), Ch3 (0x0F/0x1A ~1600 RPM)
+                    // raw = 1.35e6 / (rpm * 2): 1200->562 (0x0232), 1000->675 (0x02A3), 1600->422 (0x01A6)
+                    sioHw.SetSimulatedSuperIoRegForTest(0x18, 0x02); sioHw.SetSimulatedSuperIoRegForTest(0x0D, 0x32);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x19, 0x02); sioHw.SetSimulatedSuperIoRegForTest(0x0E, 0xA3);
+                    sioHw.SetSimulatedSuperIoRegForTest(0x1A, 0x01); sioHw.SetSimulatedSuperIoRegForTest(0x0F, 0xA6);
+
+                    // 1) Read-only unknown-safe STILL surfaces all 3 fans (Ch2 is not orphaned!)
+                    FanStatus roSt = sioHw.GetStatus();
+                    bool roSawAll3 = roSt.Fan1Rpm > 0 && roSt.Fan2Rpm > 0 && roSt.Fan3Rpm > 0
+                        && roSt.ExtraFans != null && roSt.ExtraFans.Length == 1
+                        && roSt.DetectedFanChannelCount == 3
+                        && !roSt.ExtraFans[0].IsWritable;
+
+                    // 2) Run Safe Pairing Test -> verifies BIOS restore & creates frozen VerifiedStandardSuperIo profile
+                    DeviceProfile verifiedProf;
+                    string pairSummary;
+                    bool pairOk = sioHw.RunSafeSuperIoPairingTest(wtrInfo, out verifiedProf, out pairSummary);
+                    bool biosRestoredAfterPair = sioHw.ReadSuperIoHwReg(0x15) == 0x80
+                        && sioHw.ReadSuperIoHwReg(0x16) == 0x80
+                        && sioHw.ReadSuperIoHwReg(0x17) == 0x80;
+                    bool profValid = verifiedProf != null
+                        && verifiedProf.TrustLevel == ProfileTrustLevel.VerifiedStandardSuperIo
+                        && verifiedProf.AllowsActiveWriteControl
+                        && verifiedProf.AreCapabilitiesFrozen
+                        && verifiedProf.FanCount == 3
+                        && verifiedProf.HasExplicitSuperIoChannelMap();
+
+                    // 3) Apply verified profile and verify INDEPENDENT 3-channel PWM writes (no Ch1+Ch2 mirroring!)
+                    sioHw.Profile = verifiedProf;
+                    bool w1 = sioHw.SetFan(1, 40);
+                    bool w2 = sioHw.SetFan(2, 55);
+                    bool w3 = sioHw.SetFan(3, 75);
+                    int p1 = HardwareBackend.DecodeSuperIoDutyPct(sioHw.ReadSuperIoHwReg(0x63), false);
+                    int p2 = HardwareBackend.DecodeSuperIoDutyPct(sioHw.ReadSuperIoHwReg(0x6B), false);
+                    int p3 = HardwareBackend.DecodeSuperIoDutyPct(sioHw.ReadSuperIoHwReg(0x73), false);
+                    bool independentWritesOk = w1 && w2 && w3
+                        && Math.Abs(p1 - 40) <= 1 && Math.Abs(p2 - 55) <= 1 && Math.Abs(p3 - 75) <= 1;
+
+                    // 4) Stored unlock auto-applies on same DMI, but NOT on a different motherboard DMI
+                    sioHw.Profile = DeviceProfile.FindProfile("unknown-safe");
+                    bool sameDmiAutoUnlock = sioHw.TryApplyStoredHardwareUnlock(wtrInfo)
+                        && sioHw.Profile.TrustLevel == ProfileTrustLevel.VerifiedStandardSuperIo;
+
+                    SystemHardwareInfo otherBoard = new SystemHardwareInfo
+                    {
+                        Manufacturer = "OtherVendor", ProductName = "OtherBox", BaseBoard = "OTHER-BOARD"
+                    };
+                    sioHw.Profile = DeviceProfile.FindProfile("unknown-safe");
+                    bool otherDmiBlocked = !sioHw.TryApplyStoredHardwareUnlock(otherBoard)
+                        && sioHw.Profile.IsUnknownSafeFallback;
+
+                    tier2SioOk = chipAllowlistOk && roSawAll3 && pairOk && biosRestoredAfterPair && profValid
+                        && independentWritesOk && sameDmiAutoUnlock && otherDmiBlocked;
+                    tier2SioDetail = string.Format("Chips={0}, RO3={1}({2}/{3}/{4}RPM), Pair={5}, BiosRest={6}, Indep={7}({8}/{9}/{10}%), AutoSame={11}, BlkOther={12}",
+                        chipAllowlistOk, roSawAll3, roSt.Fan1Rpm, roSt.Fan2Rpm, roSt.Fan3Rpm, pairOk, biosRestoredAfterPair,
+                        independentWritesOk, p1, p2, p3, sameDmiAutoUnlock, otherDmiBlocked);
+                }
+            }
+            catch (Exception ex) { tier2SioDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempUnlockFile)) File.Delete(tempUnlockFile); } catch { }
+            }
+            Check(tier2SioOk,
+                "Tier 2 Standard Super I/O 3-Fan Discovery, Safe Pairing Test & Independent Channel Control",
+                tier2SioDetail);
+
+            // 174. Tier 3 SHA-256 + DMI-Bound User Unlock for External Community Profiles (Tamper-Evident)
+            bool tier3ExtOk = false;
+            string tier3ExtDetail = "";
+            string tempExtUnlockFile = Path.Combine(Path.GetTempPath(), "mfc_test_ext_unlocks_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(tempExtUnlockFile);
+                SystemHardwareInfo n5Info = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro Computer (HK) Tech Limited",
+                    ProductName = "N5 Pro",
+                    BaseBoard = "F8NAA",
+                    CpuName = "AMD Ryzen AI 9 HX PRO 370"
+                };
+
+                string n5Json = "{" +
+                    "\"id\":\"minisforum-n5-f8naa\"," +
+                    "\"displayName\":\"Minisforum N5 Pro (F8NAA IT5571)\"," +
+                    "\"ecBaseAddress\":\"0xFE0B0400\",\"ecSize\":\"0x100\"," +
+                    "\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"regFan2Ctrl\":\"0x34\"," +
+                    "\"regFan3Ctrl\":\"0x39\",\"regFan4Ctrl\":\"0x3A\"," +
+                    "\"fanCount\":4,\"fan3Label\":\"HDD BAY\",\"fan4Label\":\"PCIe FAN\",\"fan4HasTachometer\":false," +
+                    "\"isReadOnly\":false,\"isVerified\":true," +
+                    "\"boundProductName\":\"N5 Pro\",\"boundBaseBoard\":\"F8NAA\"" +
+                    "}";
+
+                DeviceProfile communityProf = DeviceProfile.FromJson(n5Json);
+                bool startsReadOnly = communityProf != null
+                    && communityProf.TrustLevel == ProfileTrustLevel.CommunityExternal
+                    && communityProf.IsReadOnly
+                    && !communityProf.AllowsActiveWriteControl
+                    && communityProf.FanCount == 4
+                    && !communityProf.GetFanChannel(4).HasTachometer;
+
+                // Before explicit user consent -> CreateUserAuthorizedProfile MUST return null
+                bool blockedWithoutConsent = DeviceProfile.CreateUserAuthorizedProfile(communityProf, n5Info) == null;
+
+                // Explicit local user consent -> creates NEW frozen UserAuthorizedExternal profile, original stays read-only
+                HardwareUnlockStore.AuthorizeExternalProfile(communityProf, n5Info);
+                DeviceProfile authedProf = DeviceProfile.CreateUserAuthorizedProfile(communityProf, n5Info);
+                bool authorizedOk = authedProf != null
+                    && authedProf.TrustLevel == ProfileTrustLevel.UserAuthorizedExternal
+                    && authedProf.AllowsActiveWriteControl
+                    && authedProf.AreCapabilitiesFrozen
+                    && !communityProf.AllowsActiveWriteControl; // original immutable
+
+                // Tampered JSON (1 byte register change) -> SHA-256 mismatch -> MUST revoke automatically
+                string tamperedJson = n5Json.Replace("\"regFan1Ctrl\":\"0x33\"", "\"regFan1Ctrl\":\"0x35\"");
+                DeviceProfile tamperedProf = DeviceProfile.FromJson(tamperedJson);
+                bool tamperedRejected = DeviceProfile.CreateUserAuthorizedProfile(tamperedProf, n5Info) == null;
+
+                // Different motherboard DMI (e.g. F8NAB N5 Air) -> DMI mismatch -> MUST reject automatically
+                SystemHardwareInfo n5AirInfo = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro Computer (HK) Tech Limited",
+                    ProductName = "N5 Air",
+                    BaseBoard = "F8NAB"
+                };
+                bool differentBoardRejected = DeviceProfile.CreateUserAuthorizedProfile(communityProf, n5AirInfo) == null;
+
+                tier3ExtOk = startsReadOnly && blockedWithoutConsent && authorizedOk && tamperedRejected && differentBoardRejected;
+                tier3ExtDetail = string.Format("StartRO={0}, NoConsentBlk={1}, Authed={2}, TamperBlk={3}, DiffBoardBlk={4}",
+                    startsReadOnly, blockedWithoutConsent, authorizedOk, tamperedRejected, differentBoardRejected);
+            }
+            catch (Exception ex) { tier3ExtDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempExtUnlockFile)) File.Delete(tempExtUnlockFile); } catch { }
+            }
+            Check(tier3ExtOk,
+                "Tier 3 SHA-256 + DMI-Bound User Unlock for External Community Profiles (Tamper-Evident)",
+                tier3ExtDetail);
+
+            // 175. Multi-Channel NAS Storage Thermal Coupling (SATA HDD + NVMe) & PWM-Only Stall-Guard Exemption
+            bool nasMultiChannelOk = false;
+            string nasMultiChannelDetail = "";
+            string tempNasUnlockFile = Path.Combine(Path.GetTempPath(), "mfc_test_nas_unlocks_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(tempNasUnlockFile);
+                DateTime nowUtc = DateTime.UtcNow;
+
+                // A. HddBay (StorageMax) tracks hottest across NVMe + SATA HDDs
+                FanChannelDescriptor hddChan = new FanChannelDescriptor
+                {
+                    FanId = 3, Label = "HDD BAY", Role = FanChannelRole.HddBay, ThermalSource = FanThermalSource.StorageMax, HasTachometer = true, IsWritable = true
+                };
+                FanStatus nasStatus = new FanStatus
+                {
+                    SampledUtc = nowUtc,
+                    NvmeSampledUtc = nowUtc,
+                    CpuTemp = 50,
+                    NvmeTemp = 41,
+                    Nvme2Temp = 39,
+                    HddTemp = 48,
+                    HddDriveCount = 6,
+                    AmbientTemp = 34,
+                    IsAmbientEstimated = false
+                };
+                string hddSrc;
+                int hddEvalTemp = FanControllerService.ResolveChannelThermalSource(hddChan, nasStatus, 50, true, nowUtc, out hddSrc);
+                bool hddThermalOk = (hddEvalTemp == 48 && hddSrc == "SATA HDD");
+
+                // B. PWM-only Fan 4 (HasTachometer == false, e.g. Minisforum N5 PCIe fan) MUST NOT falsely trip stall alarm at 0 RPM
+                SystemHardwareInfo n5Info = new SystemHardwareInfo { Manufacturer = "Minisforum", ProductName = "N5 Pro", BaseBoard = "F8NAA" };
+                DeviceProfile rawN5 = DeviceProfile.FromJson("{" +
+                    "\"id\":\"test-n5-4ch\",\"displayName\":\"Test N5 4Ch\"," +
+                    "\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"regFan2Ctrl\":\"0x34\"," +
+                    "\"regFan3Ctrl\":\"0x39\",\"regFan4Ctrl\":\"0x3A\"," +
+                    "\"fanCount\":4,\"fan3Label\":\"HDD BAY\",\"fan4Label\":\"PCIe FAN\",\"fan4HasTachometer\":false," +
+                    "\"boundProductName\":\"N5 Pro\",\"boundBaseBoard\":\"F8NAA\"}");
+                HardwareUnlockStore.AuthorizeExternalProfile(rawN5, n5Info);
+                DeviceProfile authedN5 = DeviceProfile.CreateUserAuthorizedProfile(rawN5, n5Info);
+
+                using (HardwareBackend n5Hw = new HardwareBackend(authedN5))
+                {
+                    n5Hw.EnableSimulationMode();
+                    CurvePoint[] pts = new CurvePoint[] { new CurvePoint(35, 30), new CurvePoint(60, 60), new CurvePoint(85, 100) };
+                    FanCurveProfile curve = new FanCurveProfile("NasTest", false, -1, pts, pts);
+                    FanCurveProfile[] builtIns = FanCurveProfile.CreateBuiltInProfiles();
+                    using (FanControllerService svc = new FanControllerService(n5Hw, new DemoBackend(), builtIns, false))
+                    {
+                        svc.HasDualFans = true;
+                        svc.SetProfileTarget(curve, false);
+                        svc.SetProfileTarget(curve, true);
+                        svc.ApplyManualFan(3, 60);
+                        svc.ApplyManualFan(4, 60);
+
+                        // Prime Fan 3 with active RPM so stall detector knows its tach is connected; Fan 4 stays 0 RPM (PWM-only)
+                        FanStatus primeSt = new FanStatus
+                        {
+                            SampledUtc = nowUtc, EcReadSucceeded = true, HasValidCpuTemp = true, CpuTemp = 50,
+                            Fan1Rpm = 1400, Fan2Rpm = 1200, Fan3Rpm = 1100, Fan4Rpm = 0,
+                            ExtraFans = new FanChannelReading[]
+                            {
+                                new FanChannelReading { FanId = 3, Label = "HDD BAY", Rpm = 1100, DutyPct = 60, HasTachometer = true, IsWritable = true },
+                                new FanChannelReading { FanId = 4, Label = "PCIe FAN", Rpm = 0, DutyPct = 60, HasTachometer = false, IsWritable = true }
+                            }
+                        };
+                        svc.CheckRuntimeFanStall(primeSt);
+
+                        // Feed FAN_STALL_CONSECUTIVE_LIMIT + 2 samples with Fan 3 stalled (0 RPM) and Fan 4 at 0 RPM (PWM-only)
+                        FanStatus stalledSt = primeSt;
+                        stalledSt.Fan3Rpm = 0;
+                        stalledSt.ExtraFans = new FanChannelReading[]
+                        {
+                            new FanChannelReading { FanId = 3, Label = "HDD BAY", Rpm = 0, DutyPct = 60, HasTachometer = true, IsWritable = true },
+                            new FanChannelReading { FanId = 4, Label = "PCIe FAN", Rpm = 0, DutyPct = 60, HasTachometer = false, IsWritable = true }
+                        };
+                        for (int s = 0; s < FanControllerService.FAN_STALL_CONSECUTIVE_LIMIT + 2; s++)
+                        {
+                            svc.CheckRuntimeFanStall(stalledSt);
+                        }
+
+                        bool fan3StallDetected = svc.IsExtraFanStallDetected(3);
+                        bool fan4ExemptFromStall = !svc.IsExtraFanStallDetected(4);
+
+                        nasMultiChannelOk = hddThermalOk && fan3StallDetected && fan4ExemptFromStall;
+                        nasMultiChannelDetail = string.Format("HddMax={0}C({1}), Fan3Stall={2}, Fan4PwmOnlyExempt={3}",
+                            hddEvalTemp, hddSrc, fan3StallDetected, fan4ExemptFromStall);
+                    }
+                }
+            }
+            catch (Exception ex) { nasMultiChannelDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempNasUnlockFile)) File.Delete(tempNasUnlockFile); } catch { }
+            }
+            Check(nasMultiChannelOk,
+                "Multi-Channel NAS Storage Thermal Coupling (SATA HDD + NVMe) & PWM-Only Stall-Guard Exemption",
+                nasMultiChannelDetail);
+
+            // 176. Multi-Fan NAS Calibration (PWM-Only Skip), Extra Fan Session History, Per-Channel Curves & OSD Overlay Metrics
+            bool multiFanUxOk = false;
+            string multiFanUxDetail = "";
+            try
+            {
+                DemoBackend nas4Demo = new DemoBackend { SimulatedFanCount = 4 };
+                FanCalibrationResult cal4 = FanCalibrationResult.RunCalibration(null, nas4Demo, true, 0, 1, null, null);
+                bool calCountOk = (cal4 != null && !cal4.WasCanceled && !cal4.WasThermalAborted
+                    && cal4.ExtraChannels != null && cal4.ExtraChannels.Length == 2
+                    && cal4.DetectedFanCount == 4);
+                bool calFan3Ok = calCountOk && !cal4.ExtraChannels[0].SkippedNoTach && cal4.ExtraChannels[0].MaxRpm >= 1500 && cal4.ExtraChannels[0].MinSpinPct >= 14;
+                bool calFan4PwmSkipOk = calCountOk && cal4.ExtraChannels[1].SkippedNoTach && !cal4.ExtraChannels[1].HasTachometer && cal4.ExtraChannels[1].MinSpinPct == 30;
+
+                TelemetrySessionStats nasStats = new TelemetrySessionStats();
+                FanStatus s4 = nas4Demo.GetStatus();
+                nasStats.Record(s4);
+                nasStats.Record(nas4Demo.GetStatus());
+                bool statsOk = (nasStats.ActiveExtraFanCount == 2
+                    && nasStats.GetExtraFanRpmHistory(3).Count == 2 && nasStats.GetExtraFanRpmHistory(3)[0] > 0
+                    && !nasStats.GetExtraFanHasTach(4)
+                    && nasStats.GetExtraFanDutyHistory(4).Count == 2 && nasStats.GetExtraFanDutyHistory(4)[0] > 0);
+
+                CurvePoint[] sysBase = new CurvePoint[] { new CurvePoint(35, 30), new CurvePoint(80, 60) };
+                CurvePoint[] f3Custom = new CurvePoint[] { new CurvePoint(35, 45), new CurvePoint(70, 95) };
+                FanCurveProfile p3 = new FanCurveProfile("NasMultiCurve", false, -1, sysBase, sysBase);
+                p3.SetPointsForFan(3, f3Custom);
+                bool curveOk = (p3.EvaluateFan(2, 50) != p3.EvaluateFan(3, 50) && p3.EvaluateFan(3, 70) == 95);
+
+                OsdOverlayConfig osdCfg = new OsdOverlayConfig { ShowExtraFans = false };
+                List<string> osdLines = new List<string>();
+                osdCfg.AppendSettings(osdLines);
+                OsdOverlayConfig osdRt = new OsdOverlayConfig();
+                for (int li = 0; li < osdLines.Count; li++)
+                {
+                    int eq = osdLines[li].IndexOf('=');
+                    if (eq > 0) osdRt.TryParseSetting(osdLines[li].Substring(0, eq), osdLines[li].Substring(eq + 1));
+                }
+                bool osdCfgOk = !osdRt.ShowExtraFans;
+
+                int visWithExtra = 0, visWithoutExtra = 0;
+                using (CapFrameXOverlayForm ov = new CapFrameXOverlayForm())
+                {
+                    ov.Stats = nasStats;
+                    ov.HasDualFans = true;
+                    ov.ShowExtraFans = true;
+                    ov.UpdateMetrics(s4, "Balanced", true);
+                    visWithExtra = ov.CountVisibleMetrics();
+                    ov.ShowExtraFans = false;
+                    visWithoutExtra = ov.CountVisibleMetrics();
+                }
+                bool osdCountOk = (visWithExtra == visWithoutExtra + 2);
+
+                multiFanUxOk = calCountOk && calFan3Ok && calFan4PwmSkipOk && statsOk && curveOk && osdCfgOk && osdCountOk;
+                multiFanUxDetail = string.Format("CalCount={0}(det={1}), Fan3Ok={2}, Fan4PwmSkip={3}, Stats={4}, Curve={5}, OsdCfg={6}, OsdRows={7}->{8}",
+                    calCountOk, cal4 != null ? cal4.DetectedFanCount : 0, calFan3Ok, calFan4PwmSkipOk, statsOk, curveOk, osdCfgOk, visWithoutExtra, visWithExtra);
+            }
+            catch (Exception ex) { multiFanUxDetail = ex.Message; }
+            Check(multiFanUxOk,
+                "Multi-Fan NAS Calibration (PWM-Only Skip), Extra Fan Trend History, Per-Channel Curves & OSD Overlay",
+                multiFanUxDetail);
+
+            // 177. Single-Channel Fan Calibration Target, Heavy-Rotor Settle & Storage Thermal Abort (NVMe >= 78C / SATA HDD >= 55C)
+            bool calSafetyOk = false;
+            string calSafetyDetail = "";
+            try
+            {
+                DemoBackend singleDemo = new DemoBackend { SimulatedFanCount = 4 };
+                FanCalibrationResult singleRes = FanCalibrationResult.RunCalibration(null, singleDemo, true, 0, 1, null, null, 3);
+                bool singleTargetOk = (singleRes != null && !singleRes.WasCanceled && !singleRes.WasThermalAborted
+                    && singleRes.TargetFanId == 3
+                    && singleRes.ExtraChannels != null && singleRes.ExtraChannels.Length == 1
+                    && singleRes.ExtraChannels[0].FanId == 3
+                    && singleRes.ExtraChannels[0].MaxRpm >= 1500);
+
+                int abT;
+                string abR;
+                bool coolSafe = !FanCalibrationResult.EvaluateThermalSafetyAbort(
+                    new FanStatus { CpuTemp = 52, GpuTemp = 48, NvmeTemp = 54, HddTemp = 41 }, out abT, out abR);
+                bool nvmeAbort = FanCalibrationResult.EvaluateThermalSafetyAbort(
+                    new FanStatus { CpuTemp = 52, GpuTemp = 48, NvmeTemp = 79, HddTemp = 41 }, out abT, out abR)
+                    && abT == 79 && abR.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool hddAbort = FanCalibrationResult.EvaluateThermalSafetyAbort(
+                    new FanStatus { CpuTemp = 52, GpuTemp = 48, NvmeTemp = 50, HddTemp = 56 }, out abT, out abR)
+                    && abT == 56 && abR.IndexOf("HDD", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                string advSummary;
+                bool hddWarmAdv = FanCalibrationResult.EvaluateTuningLoadAdvisory(
+                    new FanStatus { CpuTemp = 45, ApuPowerWatts = 14, NvmeTemp = 45, HddTemp = 49 }, out advSummary)
+                    && advSummary.IndexOf("HDD", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                calSafetyOk = singleTargetOk && coolSafe && nvmeAbort && hddAbort && hddWarmAdv;
+                calSafetyDetail = string.Format("SingleTarget={0}, CoolSafe={1}, NvmeAbort={2}, HddAbort={3}, HddAdv={4}",
+                    singleTargetOk, coolSafe, nvmeAbort, hddAbort, hddWarmAdv);
+            }
+            catch (Exception ex) { calSafetyDetail = ex.Message; }
+            Check(calSafetyOk,
+                "Single-Channel Calibration Target, Storage Thermal Abort (NVMe >= 78C / HDD >= 55C) & Warm HDD Advisory",
+                calSafetyDetail);
         }
     }
 }

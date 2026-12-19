@@ -145,7 +145,7 @@ namespace MiniFanControl
                         errors.Add(fileName + ": missing 'displayName'.");
                         continue;
                     }
-                    if (!p.HasValidRegisterMap())
+                    if (!p.UsesSuperIoControl && !p.HasValidRegisterMap())
                     {
                         errors.Add(fileName + ": invalid EC base address or missing required registers (regCpuTemp / regFan1Ctrl).");
                         continue;

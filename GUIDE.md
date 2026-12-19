@@ -531,7 +531,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 172-point automated hardware safety & curve verification suite
+# Execute the 177-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -564,12 +564,33 @@ MiniFanControl features built-in multi-architecture hardware detection across se
 6. **Generic AMD Ryzen Mini PC (`generic-it5570e`) — Safe Read-Only**:
    - Read-only telemetry fallback for unrecognized AMI Aptio V Ryzen Mini PCs; never unlocks unverified hardware writes.
 
+### 4-Tier Hardware Trust & Unlocking Unlisted Mini PCs / NAS Enclosures
+
+MiniFanControl balances **fail-closed hardware safety** with **instant adoption on unlisted Mini PCs and multi-bay NAS enclosures** via four explicit trust tiers:
+
+1. **Tier 1 — Built-In Verified (`BuiltInVerified`):** Bench-verified profiles shipped in the binary (e.g., GMKtec K12, TOPC TS-12C, KTHIN K8) unlock active control automatically on DMI match.
+2. **Tier 2 — Silicon-Verified Standard Super I/O (`VerifiedStandardSuperIo`):**
+   - Applies to **any unlisted Mini PC or NAS** equipped with a datasheet-standard **ITE IT86xx / IT87xx** hardware monitor chip (`IT8613E`, `IT8625E`, `IT8728F`, etc. — such as **AOOSTAR WTR MAX**, **WTR Pro**, or **CWWK N7**; programmable `0x55xx` ECs are strictly excluded).
+   - On launch with PawnIO installed, MiniFanControl performs strictly **read-only discovery** and immediately displays live RPMs across **all active tachometer channels (Ch1–Ch6)** without writing any configuration registers.
+   - Open **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control (Safe Pairing Test)...** to run a **3-second Safe Pairing Test**: MiniFanControl snapshots your untouched BIOS SmartGuardian registers, probes a single bounded PWM duty on one active channel, immediately restores your BIOS registers, and unlocks **independent multi-channel control** (no Ch1+Ch2 mirroring) saved locally for your motherboard DMI + Chip ID.
+3. **Tier 3 — User-Authorized Community & Scanned Profiles (`UserAuthorizedExternal`):**
+   - Drop community JSON profiles into `profiles\` (supporting 1–4 channels, custom labels like `HDD BAY`/`SSD FAN`/`PCIe FAN`, and `"fan4HasTachometer": false` for PWM-only headers such as the **Minisforum N5** PCIe fan) or generate `custom-profile.json` with the **EC Differential Scanner**.
+   - External profiles always start **Read-Only** (JSON files can never self-assert write permission). Select the profile under **Tools & Drivers ▾ → Hardware Profile & EC Target**, then click **🔓 Unlock Experimental Control (SHA-256 + DMI Bound)...**.
+   - Your approval is stored in `hardware-unlocks.cfg` bound to **`(ProfileId + Content SHA-256 + Local Motherboard DMI)`** — editing even one byte of the JSON or copying it to another PC automatically revokes write access back to Safe Read-Only.
+   - You can revoke any Tier 2 or Tier 3 unlock at any time via **Tools & Drivers ▾ → 🔒 Revoke Local Control Unlock**.
+4. **Tier 4 — Truly Unknown Proprietary EC (`unknown-safe`):** Remains in Safe Read-Only telemetry mode with zero blind EC writes; use **EC Differential Scanner** or **Submit Hardware Profile to GitHub (1-Click)** to request native support.
+
+### Multi-Fan NAS Support (3–6 Fans) & Storage Thermal Tracking
+- On 3+ fan NAS Mini PCs, an adaptive **Extra Fans strip** appears automatically in the Telemetry card (staying hidden on 1–2 fan mini PCs) showing live RPM/PWM% for Fan 3–6, detailed hover tooltips, and a click-to-adjust quick manual/curve menu when unlocked.
+- Storage polling scans `PhysicalDrive0..11` (up to 12 drives) using both NVMe SMART logs and native Windows `StorageDeviceTemperatureProperty` (`PropertyId = 14`), exposing **SATA HDD bay temperatures** alongside multi-NVMe hotspots to drive rear/bay exhaust fans (`StorageMax` / `HddMax` / `NvmeMax`).
+- PWM-only fan headers marked `HasTachometer = false` display duty `% (PWM)` cleanly and are exempted from runtime `0 RPM` stall escalation.
+
 ### Testing on a New Mini PC
 To run MiniFanControl on a new machine:
-1. Install EV-signed **[PawnIO](https://pawnio.eu)** (Windows 11 HVCI compatible) and launch **`MiniFanControl.exe`** (Run as Administrator for full EC probing; unrecognized models stay safely in Read-Only mode).
-2. MiniFanControl will automatically detect the APU, DMI strings, and probe low-level LPC / Super I/O / EC registers.
-3. **Tools & Drivers ▾ ▸ Hardware Profile & EC Target**: Inspect the matched profile and trust level (`BuiltInVerified` vs `CommunityExternal` / `Unknown`).
-4. **Tools & Drivers ▾ ▸ Submit Hardware Profile to GitHub (1-Click)** (or `minifan-helper.exe submit-report`): Generates a PII-redacted `ec-probe-report.txt` & JSON submission so your Mini PC can be verified and promoted.
+1. Install EV-signed HVCI-safe **[PawnIO](https://pawnio.eu)** (recommended) and launch **`MiniFanControl.exe`** as Administrator.
+2. MiniFanControl automatically detects your APU, DMI strings, and performs safe read-only Super I/O discovery for standard ITE IT86xx/IT87xx chips.
+3. **If a standard Super I/O chip is detected:** Click **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control** to run the 3-second Safe Pairing Test.
+4. **If your PC uses a proprietary EC:** Drop a matching community JSON into `profiles\` (and unlock via **Tools & Drivers ▾**), run **🔬 EC Differential Scanner**, or click **🚀 Submit Hardware Profile to GitHub (1-Click)...** (or `minifan-helper.exe submit-report`) to generate a PII-redacted `ec-probe-report.txt` & 5-channel Super I/O diagnostic JSON.
 
 ---
 

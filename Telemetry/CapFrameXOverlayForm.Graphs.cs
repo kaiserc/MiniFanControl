@@ -482,6 +482,41 @@ namespace MiniFanControl
                     if (v > 0) badges.Add(new EndpointBadge { TargetY = pt.Value.Y, Text = string.Format("{0:0.0}k", v / 1000.0), Color = sysCol, Dashed = true });
                 }
             }
+            if (ShowExtraFans && Stats != null && Stats.ActiveExtraFanCount > 0)
+            {
+                int exTrendCount = Math.Min(4, Stats.ActiveExtraFanCount);
+                for (int e = 0; e < exTrendCount; e++)
+                {
+                    int fid = 3 + e;
+                    Color exCol = ResolveExtraFanOsdColor(e);
+                    if (Stats.GetExtraFanHasTach(fid))
+                    {
+                        List<int> exHist = Stats.GetExtraFanRpmHistory(fid);
+                        if (exHist != null && exHist.Count > 0)
+                        {
+                            PointF? pt = DrawCombinedSubSeries(g, plot, exHist, start, take, rpmLo, rpmHi, exCol, false, true, sc);
+                            if (pt.HasValue)
+                            {
+                                int v = exHist[exHist.Count - 1];
+                                if (v > 0) badges.Add(new EndpointBadge { TargetY = pt.Value.Y, Text = string.Format("{0:0.0}k", v / 1000.0), Color = exCol, Dashed = true });
+                            }
+                        }
+                    }
+                    else
+                    {
+                        List<int> dHist = Stats.GetExtraFanDutyHistory(fid);
+                        if (dHist != null && dHist.Count > 0)
+                        {
+                            PointF? pt = DrawCombinedSubSeries(g, plot, dHist, start, take, 0f, 100f, exCol, false, true, sc);
+                            if (pt.HasValue)
+                            {
+                                int v = dHist[dHist.Count - 1];
+                                if (v > 0) badges.Add(new EndpointBadge { TargetY = pt.Value.Y, Text = v + "%", Color = exCol, Dashed = true });
+                            }
+                        }
+                    }
+                }
+            }
             if (showApuTrend)
             {
                 PointF? pt = DrawCombinedSubSeries(g, plot, Stats.Fan1RpmHistory, start, take, rpmLo, rpmHi, apuCol, false, true, sc);

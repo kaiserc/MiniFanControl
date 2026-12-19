@@ -60,6 +60,17 @@ namespace MiniFanControl
         private long _lastApuWriteStopwatchTicks = 0;
         private long _lastSysWriteStopwatchTicks = 0;
 
+        // Generalized per-channel state for extra fan channels (FanId 3..6 on NAS Mini PCs)
+        private readonly System.Collections.Generic.Dictionary<int, bool> _extraManualOverride = new System.Collections.Generic.Dictionary<int, bool>();
+        private readonly System.Collections.Generic.Dictionary<int, int> _extraManualPct = new System.Collections.Generic.Dictionary<int, int>();
+        private readonly System.Collections.Generic.Dictionary<int, int> _extraLastAppliedPct = new System.Collections.Generic.Dictionary<int, int>();
+        private readonly System.Collections.Generic.Dictionary<int, int> _extraLastEvalTemp = new System.Collections.Generic.Dictionary<int, int>();
+        private readonly System.Collections.Generic.Dictionary<int, long> _extraLastWriteTicks = new System.Collections.Generic.Dictionary<int, long>();
+        private readonly System.Collections.Generic.Dictionary<int, bool> _extraEverHadRpm = new System.Collections.Generic.Dictionary<int, bool>();
+        private readonly System.Collections.Generic.Dictionary<int, int> _extraStallSamples = new System.Collections.Generic.Dictionary<int, int>();
+        private readonly System.Collections.Generic.Dictionary<int, bool> _extraStallDetected = new System.Collections.Generic.Dictionary<int, bool>();
+        private readonly System.Collections.Generic.Dictionary<int, FanCurveProfile> _extraFanProfiles = new System.Collections.Generic.Dictionary<int, FanCurveProfile>();
+
         private FanStatus _lastStatus;
         private DateTime _rampUntil = DateTime.MinValue;
         private int _refreshIntervalMs = 1000;
@@ -156,6 +167,146 @@ namespace MiniFanControl
         public int ConsecutiveInvalidTempSamples { get { lock (_stateLock) return _consecutiveInvalidTempSamples; } }
         public bool ApuFanStallDetected { get { lock (_stateLock) return _apuFanStallDetected; } }
         public bool SysFanStallDetected { get { lock (_stateLock) return _sysFanStallDetected; } }
+
+        public bool IsExtraFanStallDetected(int fanId)
+        {
+            lock (_stateLock)
+            {
+                bool v;
+                return _extraStallDetected.TryGetValue(fanId, out v) && v;
+            }
+        }
+
+        public int GetLastAppliedFanPct(int fanId)
+        {
+            lock (_stateLock)
+            {
+                if (fanId == 1) return _lastAppliedApuPct;
+                if (fanId == 2) return _lastAppliedSysPct;
+                int v;
+                return _extraLastAppliedPct.TryGetValue(fanId, out v) ? v : -1;
+            }
+        }
+
+        public bool IsExtraFanManual(int fanId)
+        {
+            lock (_stateLock)
+            {
+                bool v;
+                return _extraManualOverride.TryGetValue(fanId, out v) && v;
+            }
+        }
+
+        public int GetExtraFanManualPct(int fanId)
+        {
+            lock (_stateLock)
+            {
+                int v;
+                return _extraManualPct.TryGetValue(fanId, out v) ? v : 0;
+            }
+        }
+
+        public FanCurveProfile GetExtraFanProfile(int fanId)
+        {
+            lock (_stateLock)
+            {
+                FanCurveProfile p;
+                if (_extraFanProfiles.TryGetValue(fanId, out p) && p != null)
+                    return p;
+                return _sysProfile;
+            }
+        }
+
+        public void SetExtraFanProfile(int fanId, FanCurveProfile profile)
+        {
+            if (fanId < 3 || fanId > 6 || profile == null) return;
+            lock (_stateLock)
+            {
+                _extraFanProfiles[fanId] = profile;
+                _extraManualOverride[fanId] = false;
+                _extraManualPct[fanId] = 0;
+                _extraLastAppliedPct[fanId] = -1;
+                _extraLastEvalTemp[fanId] = -100;
+                _biosAutoHandsOff = false;
+            }
+        }
+
+        /// <summary>
+        /// Resolves the live thermal source temperature for any generalized fan channel (1..6),
+        /// supporting NAS storage arrays (NVMe Max, SATA HDD Max, combined StorageMax) and
+        /// chassis ambient sensors alongside CPU/iGPU and RAM/NVMe.
+        /// </summary>
+        public static int ResolveChannelThermalSource(FanChannelDescriptor desc, FanStatus snapshot, int effectiveApuTemp, bool includeDdr, DateTime nowUtc, out string sourceLabel)
+        {
+            FanThermalSource src = (desc != null) ? desc.ThermalSource : FanThermalSource.Auto;
+            if (src == FanThermalSource.Auto && desc != null)
+            {
+                switch (desc.Role)
+                {
+                    case FanChannelRole.Apu: src = FanThermalSource.CpuGpu; break;
+                    case FanChannelRole.System: src = FanThermalSource.RamAndNvme; break;
+                    case FanChannelRole.Ssd: src = FanThermalSource.NvmeMax; break;
+                    case FanChannelRole.HddBay: src = FanThermalSource.StorageMax; break;
+                    case FanChannelRole.Pcie: src = FanThermalSource.ChassisAmbient; break;
+                    default: src = FanThermalSource.StorageMax; break;
+                }
+            }
+
+            if (src == FanThermalSource.CpuGpu)
+            {
+                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? "iGPU" : "CPU";
+                return effectiveApuTemp;
+            }
+            if (src == FanThermalSource.RamAndNvme)
+            {
+                return ResolveSysThermalSource(snapshot, effectiveApuTemp, includeDdr, nowUtc, out sourceLabel);
+            }
+
+            int maxNvme = 0;
+            int maxHdd = 0;
+            if (!snapshot.IsNvmeStale(nowUtc))
+            {
+                if (snapshot.NvmeTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.NvmeTemp <= SafetyPolicy.MaxValidSensorTempC)
+                    maxNvme = snapshot.NvmeTemp;
+                if (snapshot.Nvme2Temp >= SafetyPolicy.MinValidSensorTempC && snapshot.Nvme2Temp <= SafetyPolicy.MaxValidSensorTempC && snapshot.Nvme2Temp > maxNvme)
+                    maxNvme = snapshot.Nvme2Temp;
+                if (snapshot.HddTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.HddTemp <= SafetyPolicy.MaxValidSensorTempC)
+                    maxHdd = snapshot.HddTemp;
+            }
+
+            int apuAssistFloor = (effectiveApuTemp >= SafetyPolicy.SysApuChassisAssistThresholdC)
+                ? Math.Max(0, effectiveApuTemp - SafetyPolicy.SysApuChassisAssistOffsetC)
+                : 0;
+
+            if (src == FanThermalSource.NvmeMax && maxNvme > 0)
+            {
+                if (apuAssistFloor > maxNvme) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                sourceLabel = "NVMe";
+                return maxNvme;
+            }
+            if (src == FanThermalSource.HddMax && maxHdd > 0)
+            {
+                if (apuAssistFloor > maxHdd) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                sourceLabel = "SATA HDD";
+                return maxHdd;
+            }
+            if (src == FanThermalSource.StorageMax && (maxNvme > 0 || maxHdd > 0))
+            {
+                int bestStorage = Math.Max(maxNvme, maxHdd);
+                if (apuAssistFloor > bestStorage) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                sourceLabel = (maxHdd >= maxNvme && maxHdd > 0) ? "SATA HDD" : "NVMe";
+                return bestStorage;
+            }
+            if (src == FanThermalSource.ChassisAmbient && !snapshot.IsAmbientEstimated &&
+                snapshot.AmbientTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.AmbientTemp <= SafetyPolicy.MaxValidSensorTempC)
+            {
+                if (apuAssistFloor > snapshot.AmbientTemp) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                sourceLabel = "Chassis";
+                return snapshot.AmbientTemp;
+            }
+
+            return ResolveSysThermalSource(snapshot, effectiveApuTemp, includeDdr, nowUtc, out sourceLabel);
+        }
         public bool IsShutdownWriteInhibited { get { return _shutdownWriteInhibited; } }
         public bool IsWorkerAlive { get { return _hwThread != null && _hwThread.IsAlive; } }
         public FanStatus LastStatus { get { lock (_stateLock) return _lastStatus; } }
@@ -338,6 +489,7 @@ namespace MiniFanControl
                 _lastAppliedApuPct = -1;
                 _lastAppliedSysPct = -1;
                 _lastAppliedEcMode = -1;
+                _extraLastAppliedPct.Clear();
             }
         }
 
@@ -639,13 +791,21 @@ namespace MiniFanControl
                     _apuManualOverride = (_apuManualPct > 0);
                     _lastAppliedApuPct = -1;
                 }
-                else
+                else if (fanId == 2)
                 {
                     prevPct = _sysManualPct;
                     prevOverride = _sysManualOverride;
                     _sysManualPct = appliedPct;
                     _sysManualOverride = (_sysManualPct > 0);
                     _lastAppliedSysPct = -1;
+                }
+                else
+                {
+                    _extraManualPct.TryGetValue(fanId, out prevPct);
+                    _extraManualOverride.TryGetValue(fanId, out prevOverride);
+                    _extraManualPct[fanId] = appliedPct;
+                    _extraManualOverride[fanId] = (appliedPct > 0);
+                    _extraLastAppliedPct[fanId] = -1;
                 }
                 _lastAppliedEcMode = -1;
             }
@@ -656,7 +816,8 @@ namespace MiniFanControl
                 lock (_stateLock)
                 {
                     if (fanId == 1) _lastAppliedApuPct = appliedPct;
-                    else _lastAppliedSysPct = appliedPct;
+                    else if (fanId == 2) _lastAppliedSysPct = appliedPct;
+                    else _extraLastAppliedPct[fanId] = appliedPct;
                     if (appliedPct > 0) _hadActiveHardwareWrites = true;
                 }
                 if (fanId == 1 || (_hw == null || _hw.Profile == null || _hw.Profile.HasDualFans))
@@ -670,9 +831,11 @@ namespace MiniFanControl
                 lock (_stateLock)
                 {
                     if (fanId == 1) { _apuManualPct = prevPct; _apuManualOverride = prevOverride; }
-                    else { _sysManualPct = prevPct; _sysManualOverride = prevOverride; }
+                    else if (fanId == 2) { _sysManualPct = prevPct; _sysManualOverride = prevOverride; }
+                    else { _extraManualPct[fanId] = prevPct; _extraManualOverride[fanId] = prevOverride; }
                 }
-                RecordHardwareWriteError(string.Format("Manual {0} write ({1}%) verification failed", fanId == 1 ? "APU Fan" : "Sys Fan", appliedPct));
+                string fanName = (fanId == 1) ? "APU Fan" : (fanId == 2 ? "Sys Fan" : string.Format("Aux Fan {0}", fanId));
+                RecordHardwareWriteError(string.Format("Manual {0} write ({1}%) verification failed", fanName, appliedPct));
             }
             return ok;
         }
@@ -694,6 +857,11 @@ namespace MiniFanControl
                 _lastAppliedApuPct = -1;
                 _lastAppliedSysPct = -1;
                 _lastAppliedEcMode = -1;
+                _extraManualOverride.Clear();
+                _extraManualPct.Clear();
+                _extraLastAppliedPct.Clear();
+                _extraStallSamples.Clear();
+                _extraStallDetected.Clear();
                 _biosPowerModeOverride = -1;
                 _biosAutoHandsOff = true;
             }
@@ -1064,6 +1232,26 @@ namespace MiniFanControl
                         RecordHardwareWriteError("Emergency Sys Fan 100% write rejected / read-back verification failed");
                     }
                 }
+                if (!demo && _hw != null && _hw.Profile != null && _hw.Profile.FanCount > 2)
+                {
+                    FanChannelDescriptor[] channels = _hw.Profile.GetEffectiveFanChannels();
+                    for (int i = 0; i < channels.Length; i++)
+                    {
+                        FanChannelDescriptor ch = channels[i];
+                        if (ch == null || ch.FanId <= 2 || !ch.IsWritable) continue;
+                        int lastExPct = GetLastAppliedFanPct(ch.FanId);
+                        if (lastExPct != 100)
+                        {
+                            bool ok = _hw.SetFan(ch.FanId, 100, HardwareWriteAuthority.SafetyFailsafe);
+                            if (ok)
+                            {
+                                lock (_stateLock) { _extraLastAppliedPct[ch.FanId] = 100; _hadActiveHardwareWrites = true; }
+                                wroteHardware = true;
+                                if (!latched) ClearHardwareWriteError();
+                            }
+                        }
+                    }
+                }
                 return wroteHardware;
             }
 
@@ -1345,6 +1533,69 @@ namespace MiniFanControl
                         }
                     }
                 }
+                // Extra fan channels (FanId 3..6 on 3+ fan NAS Mini PCs such as AOOSTAR WTR MAX & Minisforum N5):
+                // Driven independently with each channel's assigned curve profile, resolved thermal source
+                // (StorageMax / NvmeMax / HddMax / ChassisAmbient), cooldown hysteresis, and optional slew-rate limiting.
+                FanChannelDescriptor[] extraChannels = null;
+                if (!demo && _hw != null && _hw.Profile != null && _hw.Profile.FanCount > 2)
+                {
+                    extraChannels = _hw.Profile.GetEffectiveFanChannels();
+                }
+                else if (demo && _demo != null && _demo.SimulatedFanCount > 2)
+                {
+                    extraChannels = _demo.GetSimulatedFanChannels();
+                }
+
+                if (extraChannels != null && sysProf != null)
+                {
+                    for (int i = 0; i < extraChannels.Length; i++)
+                    {
+                        FanChannelDescriptor ch = extraChannels[i];
+                        if (ch == null || ch.FanId <= 2 || !ch.IsWritable) continue;
+                        if (IsExtraFanManual(ch.FanId)) continue;
+
+                        FanCurveProfile chProf = GetExtraFanProfile(ch.FanId) ?? sysProf;
+                        string chSrcLbl;
+                        int chTemp = ResolveChannelThermalSource(ch, snapshot, effectiveApuTemp, sysIncludeDdr, nowUtc, out chSrcLbl);
+                        int lastChPct;
+                        int lastChTemp;
+                        long lastChTicks;
+                        bool chStalled;
+                        lock (_stateLock)
+                        {
+                            if (!_extraLastAppliedPct.TryGetValue(ch.FanId, out lastChPct)) lastChPct = -1;
+                            if (!_extraLastEvalTemp.TryGetValue(ch.FanId, out lastChTemp)) lastChTemp = -100;
+                            if (!_extraLastWriteTicks.TryGetValue(ch.FanId, out lastChTicks)) lastChTicks = 0;
+                            if (!_extraStallDetected.TryGetValue(ch.FanId, out chStalled)) chStalled = false;
+                        }
+
+                        bool withinChHyst = (lastChTemp > 0 && chTemp < lastChTemp && (lastChTemp - chTemp) < SafetyPolicy.CooldownHysteresisC);
+                        int targetCh = chStalled ? 100 : chProf.EvaluateFan(ch.FanId, chTemp);
+                        int regChPct = targetCh <= 0 ? (isSuperIo ? 0 : 1) : targetCh;
+                        if (slewEnabled && !chStalled && lastChPct >= 0)
+                        {
+                            int chElapsedMs = ComputeSlewElapsedMs(lastChTicks, pollMs);
+                            regChPct = ApplySlewRateLimit(lastChPct, regChPct, slewUp, slewDown, chElapsedMs, FanCurveProfile.GetMinSpinPct(ch.FanId), isSuperIo);
+                        }
+
+                        if (lastChPct < 0 || (chStalled && lastChPct != 100) || (!withinChHyst && Math.Abs(regChPct - lastChPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regChPct == 100 && lastChPct != 100))
+                        {
+                            bool ok = demo ? _demo.SetFan(ch.FanId, regChPct) : _hw.SetFan(ch.FanId, regChPct);
+                            if (ok)
+                            {
+                                lock (_stateLock)
+                                {
+                                    _extraLastAppliedPct[ch.FanId] = regChPct;
+                                    _extraLastEvalTemp[ch.FanId] = chTemp;
+                                    _extraLastWriteTicks[ch.FanId] = Stopwatch.GetTimestamp();
+                                    if (!demo && regChPct > 0) _hadActiveHardwareWrites = true;
+                                }
+                                wroteHardware = true;
+                                if (!demo) ClearHardwareWriteError();
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -1512,6 +1763,67 @@ namespace MiniFanControl
                 WatchdogSupervisor.LogWatchdogEvent("RUNTIME FAN STALL PERSISTS: Sys Fan remains at 0 RPM (held at 100% PWM).");
                 if (SafetyAlertRaised != null)
                     SafetyAlertRaised("Sys Fan stall persists (still 0 RPM — held at 100% PWM). Check blower obstruction.");
+            }
+
+            // Extra fan channels (FanId 3..6): explicitly exempt PWM-only channels (HasTachometer == false,
+            // such as Minisforum N5 PCIe fan) so 0 RPM never causes false stall alarms.
+            if (!demo && _hw != null && _hw.Profile != null && _hw.Profile.FanCount > 2 && st.ExtraFans != null)
+            {
+                for (int i = 0; i < st.ExtraFans.Length; i++)
+                {
+                    FanChannelReading ex = st.ExtraFans[i];
+                    if (ex.FanId <= 2 || !ex.HasTachometer || !ex.IsWritable) continue;
+
+                    int lastExPct = GetLastAppliedFanPct(ex.FanId);
+                    bool exStallTrigger = false;
+                    lock (_stateLock)
+                    {
+                        if (ex.Rpm > 0)
+                        {
+                            _extraEverHadRpm[ex.FanId] = true;
+                            _extraStallSamples[ex.FanId] = 0;
+                            _extraStallDetected[ex.FanId] = false;
+                        }
+                        else
+                        {
+                            bool everHad;
+                            _extraEverHadRpm.TryGetValue(ex.FanId, out everHad);
+                            if (!latched && !biosAutoHandsOff && lastExPct >= sysStallFloor && everHad)
+                            {
+                                int cnt;
+                                _extraStallSamples.TryGetValue(ex.FanId, out cnt);
+                                cnt++;
+                                _extraStallSamples[ex.FanId] = cnt;
+                                bool already;
+                                _extraStallDetected.TryGetValue(ex.FanId, out already);
+                                if (cnt >= FAN_STALL_CONSECUTIVE_LIMIT && !already)
+                                {
+                                    _extraStallDetected[ex.FanId] = true;
+                                    exStallTrigger = true;
+                                }
+                            }
+                            else
+                            {
+                                _extraStallSamples[ex.FanId] = 0;
+                            }
+                        }
+                    }
+
+                    if (exStallTrigger)
+                    {
+                        string lbl = !string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("Aux Fan {0}", ex.FanId);
+                        WatchdogSupervisor.LogWatchdogEvent(string.Format(
+                            "RUNTIME FAN STALL: {0} reported 0 RPM for {1} consecutive samples while commanded at {2}% PWM — holding at 100%.",
+                            lbl, FAN_STALL_CONSECUTIVE_LIMIT, lastExPct));
+                        if (ExecuteSafetyWrite(false, () => _hw.SetFan(ex.FanId, 100, HardwareWriteAuthority.SafetyFailsafe), () => false))
+                        {
+                            lock (_stateLock) { _extraLastAppliedPct[ex.FanId] = 100; _extraLastWriteTicks[ex.FanId] = Stopwatch.GetTimestamp(); }
+                        }
+                        if (SafetyAlertRaised != null)
+                            SafetyAlertRaised(string.Format("{0} stall detected (0 RPM at {1}% PWM) — holding at 100% until RPM recovers.", lbl, lastExPct));
+                        escalated = true;
+                    }
+                }
             }
 
             return escalated;

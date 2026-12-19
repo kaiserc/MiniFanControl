@@ -440,6 +440,7 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(metricsMenu, "APU Fan Speed", () => ShowApuFan, v => ShowApuFan = v);
             if (HasDualFans)
                 AddMetricToggleMenuItem(metricsMenu, "System Fan Speed", () => ShowSysFan, v => ShowSysFan = v);
+            AddMetricToggleMenuItem(metricsMenu, "Extra NAS Fans (3–6)", () => ShowExtraFans, v => { ShowExtraFans = v; UpdateDimensions(); Invalidate(); });
             AddMetricToggleMenuItem(metricsMenu, "Fan / Thermal Mode", () => ShowMode, v => ShowMode = v);
             AddMetricToggleMenuItem(metricsMenu, "Power Mode (Win / BIOS)", () => ShowPowerMode, v => ShowPowerMode = v);
             AddMetricToggleMenuItem(metricsMenu, "Peak / Low Trackers", () => ShowPeaks, v => ShowPeaks = v);

@@ -51,6 +51,7 @@ namespace MiniFanControl
         public bool ShowAmbient = true;
         public bool ShowApuRpm = true;
         public bool ShowSysRpm = true;
+        public readonly bool[] ShowExtraFanRpm = new bool[] { true, true, true, true };
         public bool AutoScale = true;
         public bool UseFahrenheit = false;
         public bool IsPaused = false;
@@ -63,7 +64,7 @@ namespace MiniFanControl
         private int _hoverSampleIdx = -1;
         private int _hoverMouseX = -1;
         private int _hoverPillIdx = -1;
-        private readonly Rectangle[] _pillRects = new Rectangle[15]; // 0..8: metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool
+        private readonly Rectangle[] _pillRects = new Rectangle[19]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6
         private TelemetrySessionStats _pausedSnapshot;
 
         private static TelemetrySessionStats CaptureSnapshot(TelemetrySessionStats src)
@@ -81,6 +82,15 @@ namespace MiniFanControl
             if (src.AmbientHistory != null) snap.AmbientHistory.AddRange(src.AmbientHistory);
             if (src.Fan1RpmHistory != null) snap.Fan1RpmHistory.AddRange(src.Fan1RpmHistory);
             if (src.Fan2RpmHistory != null) snap.Fan2RpmHistory.AddRange(src.Fan2RpmHistory);
+            for (int e = 0; e < TelemetrySessionStats.MAX_EXTRA_FANS; e++)
+            {
+                List<int> srcRpm = src.GetExtraFanRpmHistory(3 + e);
+                List<int> dstRpm = snap.GetExtraFanRpmHistory(3 + e);
+                if (srcRpm != null && dstRpm != null) dstRpm.AddRange(srcRpm);
+                List<int> srcDuty = src.GetExtraFanDutyHistory(3 + e);
+                List<int> dstDuty = snap.GetExtraFanDutyHistory(3 + e);
+                if (srcDuty != null && dstDuty != null) dstDuty.AddRange(srcDuty);
+            }
             return snap;
         }
 
@@ -130,15 +140,17 @@ namespace MiniFanControl
         }
 
         private int _legendRows = 1;
+        private int _lastLegendBottom = 0;
 
         private Rectangle GetPlotRect()
         {
             float sc = DpiScaler.GetControlScale(this);
-            int top = DpiScaler.Scale(_legendRows > 1 ? 48 : 30, sc);
+            int minTop = DpiScaler.Scale(_legendRows > 1 ? 48 : 30, sc);
+            int top = Math.Max(minTop, _lastLegendBottom);
             return new Rectangle(
-                DpiScaler.Scale(38, sc),
+                DpiScaler.Scale(42, sc),
                 top,
-                Math.Max(DpiScaler.Scale(60, sc), Width - DpiScaler.Scale(82, sc)),
+                Math.Max(DpiScaler.Scale(60, sc), Width - DpiScaler.Scale(92, sc)),
                 Math.Max(DpiScaler.Scale(40, sc), Height - top - DpiScaler.Scale(20, sc)));
         }
 
@@ -215,6 +227,7 @@ namespace MiniFanControl
                 {
                     ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = true;
                     ShowSysRpm = HasDualFans;
+                    for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = true;
                     Invalidate();
                     if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
                 });
@@ -222,14 +235,16 @@ namespace MiniFanControl
                 {
                     ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = true;
                     ShowPower = ShowApuRpm = ShowSysRpm = false;
+                    for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = false;
                     Invalidate();
                     if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
                 });
-                cm.Items.Add("Power && Fans Only (PWR / APU / SYS)", null, (s, args) =>
+                cm.Items.Add("Power && Fans Only (PWR / APU / SYS / Extra)", null, (s, args) =>
                 {
                     ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = false;
                     ShowPower = ShowApuRpm = true;
                     ShowSysRpm = HasDualFans;
+                    for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = true;
                     Invalidate();
                     if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
                 });
@@ -295,6 +310,7 @@ namespace MiniFanControl
             {
                 ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = true;
                 ShowSysRpm = HasDualFans;
+                for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = true;
                 if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
                 Invalidate();
                 return;
@@ -303,7 +319,8 @@ namespace MiniFanControl
             {
                 ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = true;
                 ShowPower = ShowApuRpm = ShowSysRpm = false;
-                if (HighlightMetric == 3 || HighlightMetric == 4 || HighlightMetric == 5)
+                for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = false;
+                if (HighlightMetric == 3 || HighlightMetric == 4 || HighlightMetric == 5 || (HighlightMetric >= 10 && HighlightMetric <= 13))
                 {
                     HighlightMetric = 1;
                     if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
@@ -317,7 +334,8 @@ namespace MiniFanControl
                 ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = false;
                 ShowPower = ShowApuRpm = true;
                 ShowSysRpm = HasDualFans;
-                if (HighlightMetric != 3 && HighlightMetric != 4 && HighlightMetric != 5)
+                for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = true;
+                if (HighlightMetric != 3 && HighlightMetric != 4 && HighlightMetric != 5 && !(HighlightMetric >= 10 && HighlightMetric <= 13))
                 {
                     HighlightMetric = 4;
                     if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
@@ -327,8 +345,37 @@ namespace MiniFanControl
                 return;
             }
 
-            // 2. Metric Pills (0..8) — Shift+Click solos a single series; Left-click spotlights -> hides -> shows
+            // Extra Fan Metric Pills (15..18 -> MetricKinds 10..13)
             bool shiftHeld = (Control.ModifierKeys & Keys.Shift) != 0;
+            for (int ex = 0; ex < 4; ex++)
+            {
+                int pIdx = 15 + ex;
+                if (_pillRects[pIdx].Width > 0 && _pillRects[pIdx].Contains(e.Location))
+                {
+                    int metricId = 10 + ex;
+                    if (shiftHeld)
+                    {
+                        ShowCpu = ShowGpu = ShowRam = ShowFabricClock = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = ShowSysRpm = false;
+                        for (int k = 0; k < 4; k++) ShowExtraFanRpm[k] = (k == ex);
+                        HighlightMetric = metricId;
+                        if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
+                        if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
+                        Invalidate();
+                        return;
+                    }
+                    bool curVis = ShowExtraFanRpm[ex];
+                    bool curHl = (HighlightMetric == metricId);
+                    if (!curVis) { ShowExtraFanRpm[ex] = true; HighlightMetric = metricId; }
+                    else if (!curHl) { ShowExtraFanRpm[ex] = true; HighlightMetric = metricId; }
+                    else { ShowExtraFanRpm[ex] = false; HighlightMetric = 0; }
+                    if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
+                    if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
+                    Invalidate();
+                    return;
+                }
+            }
+
+            // 2. Metric Pills (0..8) — Shift+Click solos a single series; Left-click spotlights -> hides -> shows
             for (int i = 0; i < 9; i++)
             {
                 if (_pillRects[i].Width > 0 && _pillRects[i].Contains(e.Location))
@@ -345,6 +392,7 @@ namespace MiniFanControl
                         ShowAmbient = (i == 6);
                         ShowApuRpm = (i == 7);
                         ShowSysRpm = (i == 8 && HasDualFans);
+                        for (int k = 0; k < 4; k++) ShowExtraFanRpm[k] = false;
                         HighlightMetric = metricId;
                         if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
                         if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
@@ -481,12 +529,17 @@ namespace MiniFanControl
             public bool Highlighted;
         }
 
-        private static void DrawCanvasBadges(Graphics g, Rectangle plot, List<CanvasEndpointBadge> badges, bool isDark)
+        private static void DrawCanvasBadges(Graphics g, Rectangle plot, List<CanvasEndpointBadge> badges, bool isDark, float sc)
         {
             if (badges == null || badges.Count == 0) return;
 
+            Size sampleSz = TextRenderer.MeasureText(g, "88°C", AxisFont, Size.Empty, TextFormatFlags.NoPadding);
+            int baseBh = Math.Max(DpiScaler.Scale(14, sc), sampleSz.Height + DpiScaler.Scale(3, sc));
+            int padX = DpiScaler.Scale(4, sc);
+            int radius = Math.Max(2, DpiScaler.Scale(3, sc));
+
             badges.Sort((a, b) => a.TargetY.CompareTo(b.TargetY));
-            float minSpacing = 13.5f;
+            float minSpacing = baseBh + Math.Max(1.5f, 2f * sc);
             for (int i = 0; i < badges.Count; i++)
                 badges[i].DisplayY = badges[i].TargetY;
 
@@ -496,7 +549,7 @@ namespace MiniFanControl
                     badges[i].DisplayY = badges[i - 1].DisplayY + minSpacing;
             }
 
-            float maxBottom = plot.Bottom - 6;
+            float maxBottom = plot.Bottom - (baseBh / 2f + 2f);
             if (badges[badges.Count - 1].DisplayY > maxBottom)
             {
                 badges[badges.Count - 1].DisplayY = maxBottom;
@@ -507,7 +560,7 @@ namespace MiniFanControl
                 }
             }
 
-            float minTop = plot.Top + 6;
+            float minTop = plot.Top + (baseBh / 2f + 2f);
             for (int i = 0; i < badges.Count; i++)
             {
                 if (badges[i].DisplayY < minTop)
@@ -520,10 +573,10 @@ namespace MiniFanControl
                 for (int i = 0; i < badges.Count; i++)
                 {
                     CanvasEndpointBadge b = badges[i];
-                    Size sz = TextRenderer.MeasureText(g, b.Text, AxisFont, new Size(80, 16), TextFormatFlags.NoPadding);
-                    int bw = sz.Width + 8;
-                    int bh = 13;
-                    int bx = plot.Right - bw - 2;
+                    Size sz = TextRenderer.MeasureText(g, b.Text, AxisFont, Size.Empty, TextFormatFlags.NoPadding);
+                    int bw = sz.Width + padX * 2;
+                    int bh = Math.Max(baseBh, sz.Height + DpiScaler.Scale(2, sc));
+                    int bx = plot.Right - bw - Math.Max(2, DpiScaler.Scale(2, sc));
                     int by = (int)Math.Round(b.DisplayY - bh / 2f);
                     Rectangle badgeRect = new Rectangle(bx, by, bw, bh);
 
@@ -532,20 +585,34 @@ namespace MiniFanControl
                         g.DrawLine(tickPen, plot.Right, b.TargetY, bx + bw, b.DisplayY);
                     }
 
-                    Win11VisualStyle.FillRoundedRect(g, bgBr, badgeRect, 3);
-                    Win11VisualStyle.DrawRoundedCardBorder(g, badgeRect, b.Highlighted ? b.Color : Color.FromArgb(150, b.Color), 3, b.Highlighted ? 1.5f : 1f);
-                    TextRenderer.DrawText(g, b.Text, AxisFont, new Point(bx + 4, by + 1), b.Color, TextFormatFlags.NoPadding);
+                    Win11VisualStyle.FillRoundedRect(g, bgBr, badgeRect, radius);
+                    Win11VisualStyle.DrawRoundedCardBorder(g, badgeRect, b.Highlighted ? b.Color : Color.FromArgb(150, b.Color), radius, b.Highlighted ? 1.5f : 1f);
+                    TextRenderer.DrawText(g, b.Text, AxisFont, badgeRect, b.Color,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
             }
         }
 
-        private void DrawLegendPillAt(Graphics g, int idx, int x, int y, int w, string text, Color seriesColor, bool active, bool highlighted)
+        private int MeasurePillHeight(Graphics g, float sc)
+        {
+            Size sz = TextRenderer.MeasureText(g, "Ag", PillFontBold, Size.Empty, TextFormatFlags.NoPadding);
+            return Math.Max(DpiScaler.Scale(18, sc), sz.Height + DpiScaler.Scale(5, sc));
+        }
+
+        private int MeasurePillWidth(Graphics g, string text, bool highlighted, float sc)
         {
             Font f = highlighted ? PillFontBold : PillFontReg;
-            int h = 18;
+            Size sz = TextRenderer.MeasureText(g, text ?? "", f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            return sz.Width + DpiScaler.Scale(12, sc);
+        }
+
+        private void DrawLegendPillAt(Graphics g, int idx, int x, int y, int w, int h, float sc, string text, Color seriesColor, bool active, bool highlighted)
+        {
+            Font f = highlighted ? PillFontBold : PillFontReg;
             Rectangle r = new Rectangle(x, y, w, h);
             _pillRects[idx] = r;
             bool hovered = (_hoverPillIdx == idx);
+            int radius = Math.Max(3, DpiScaler.Scale(4, sc));
 
             Color pillBg = !active
                 ? (IsDarkMode ? Color.FromArgb(0x1E, 0x1E, 0x2A) : Color.FromArgb(0xE2, 0xE8, 0xF0))
@@ -561,54 +628,31 @@ namespace MiniFanControl
 
             using (SolidBrush bgBr = new SolidBrush(pillBg))
             {
-                Win11VisualStyle.FillRoundedRect(g, bgBr, r, 4);
+                Win11VisualStyle.FillRoundedRect(g, bgBr, r, radius);
             }
-            Win11VisualStyle.DrawRoundedCardBorder(g, r, borderCol, 4, (highlighted || hovered) ? 1.4f : 1f);
-            Size sz = TextRenderer.MeasureText(g, text, f, new Size(w, 20), TextFormatFlags.NoPadding);
-            int tx = x + Math.Max(2, (w - sz.Width) / 2);
-            TextRenderer.DrawText(g, text, f, new Point(tx, y + 2), textCol, TextFormatFlags.NoPadding);
+            Win11VisualStyle.DrawRoundedCardBorder(g, r, borderCol, radius, (highlighted || hovered) ? 1.4f : 1f);
+            TextRenderer.DrawText(g, text, f, r, textCol,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
 
-        private void DrawFlowPill(Graphics g, int idx, ref int curX, ref int curY, int actionRightLimit, string text, Color seriesColor, bool active, bool highlighted)
+        private void DrawFlowPill(Graphics g, int idx, ref int curX, ref int curY, int row1Y, int row2Y, int pillH, float sc, int actionRightLimit, string text, Color seriesColor, bool active, bool highlighted)
         {
             if (!active && text != null && text.StartsWith("●"))
                 text = "○" + text.Substring(1);
-            Font f = highlighted ? PillFontBold : PillFontReg;
-            Size sz = TextRenderer.MeasureText(g, text, f, new Size(200, 20), TextFormatFlags.NoPadding);
-            int w = sz.Width + 12;
-            int h = 18;
+            int w = MeasurePillWidth(g, text, highlighted, sc);
+            int padEdge = DpiScaler.Scale(6, sc);
+            int pillGap = DpiScaler.Scale(5, sc);
 
             // If pill exceeds row boundary (action buttons on row 1, or right edge on row 2), wrap to row 2
-            int limit = (curY == 5) ? actionRightLimit : (Width - 10);
-            if (curX + w > limit && curX > 6)
+            int limit = (curY == row1Y) ? actionRightLimit : (Width - DpiScaler.Scale(10, sc));
+            if (curX + w > limit && curX > padEdge)
             {
-                curY = 26;
-                curX = 6;
+                curY = row2Y;
+                curX = padEdge;
             }
 
-            Rectangle r = new Rectangle(curX, curY, w, h);
-            _pillRects[idx] = r;
-            bool hovered = (_hoverPillIdx == idx);
-
-            Color pillBg = !active
-                ? (IsDarkMode ? Color.FromArgb(0x1E, 0x1E, 0x2A) : Color.FromArgb(0xE2, 0xE8, 0xF0))
-                : (highlighted
-                    ? Color.FromArgb(IsDarkMode ? 88 : 56, seriesColor)
-                    : Color.FromArgb(hovered ? (IsDarkMode ? 54 : 36) : (IsDarkMode ? 32 : 22), seriesColor));
-            Color borderCol = !active
-                ? (hovered ? seriesColor : (IsDarkMode ? Color.FromArgb(0x38, 0x3A, 0x4C) : Color.FromArgb(0xCB, 0xD5, 0xE1)))
-                : ((highlighted || hovered) ? seriesColor : Color.FromArgb(140, seriesColor));
-            Color textCol = !active
-                ? (IsDarkMode ? Color.FromArgb(0x6C, 0x70, 0x86) : Color.FromArgb(0x94, 0xA3, 0xB8))
-                : (IsDarkMode ? Color.White : Color.Black);
-
-            using (SolidBrush bgBr = new SolidBrush(pillBg))
-            {
-                Win11VisualStyle.FillRoundedRect(g, bgBr, r, 4);
-            }
-            Win11VisualStyle.DrawRoundedCardBorder(g, r, borderCol, 4, (highlighted || hovered) ? 1.4f : 1f);
-            TextRenderer.DrawText(g, text, f, new Point(curX + 6, curY + 2), textCol, TextFormatFlags.NoPadding);
-            curX += w + 5;
+            DrawLegendPillAt(g, idx, curX, curY, w, pillH, sc, text, seriesColor, active, highlighted);
+            curX += w + pillGap;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -707,60 +751,106 @@ namespace MiniFanControl
 
             for (int i = 0; i < _pillRects.Length; i++) _pillRects[i] = Rectangle.Empty;
 
-            // 1. Right Action & Quick-Filter Pills (All, Temps, Cool | Pause, Auto-Zoom, Reset)
+            // 1. Right Action & Quick-Filter Pills (All, Temps, Cool | Pause, Auto-Zoom, Reset) — dynamically measured for PerMonitorV2 High-DPI
+            float sc = DpiScaler.GetControlScale(this);
+            int pillH = MeasurePillHeight(g, sc);
+            int row1Y = DpiScaler.Scale(5, sc);
+            int row2Y = row1Y + pillH + DpiScaler.Scale(4, sc);
+            int pillGap = DpiScaler.Scale(4, sc);
+            int groupGap = DpiScaler.Scale(8, sc);
+
             bool isAllPreset = ShowCpu && ShowGpu && ShowRam && ShowNvme && ShowPower && ShowApuRpm && (!HasDualFans || ShowSysRpm);
             bool isTempsPreset = ShowCpu && ShowGpu && ShowRam && ShowNvme && !ShowPower && !ShowApuRpm && !ShowSysRpm;
             bool isCoolPreset = !ShowCpu && !ShowGpu && !ShowRam && !ShowNvme && ShowPower && ShowApuRpm;
 
-            int resetW = 44;
-            int autoZoomW = AutoScale ? 70 : 52;
-            int pauseW = IsPaused ? 60 : 54;
-            int coolW = 38;
-            int tempsW = 48;
-            int allW = 30;
-            int btnY = 5;
-            int resetX = Width - resetW - 6;
-            int autoZoomX = resetX - autoZoomW - 4;
-            int pauseX = autoZoomX - pauseW - 4;
-            int coolX = pauseX - coolW - 8;
-            int tempsX = coolX - tempsW - 4;
-            int allX = tempsX - allW - 4;
-            int actionLimit = allX - 8;
+            string resetTxt = "Reset";
+            string autoZoomTxt = AutoScale ? "Auto-Zoom" : "0–100";
+            string pauseTxt = IsPaused ? "▶ Live" : "⏸ Pause";
+            string coolTxt = "Cool";
+            string tempsTxt = "Temps";
+            string allTxt = "All";
 
-            DrawLegendPillAt(g, 10, resetX, btnY, resetW, "Reset", labelColor, true, false);
-            DrawLegendPillAt(g, 9, autoZoomX, btnY, autoZoomW, AutoScale ? "Auto-Zoom" : "0–100", labelColor, true, AutoScale);
-            DrawLegendPillAt(g, 11, pauseX, btnY, pauseW, IsPaused ? "▶ Live" : "⏸ Pause", IsPaused ? pwrColor : labelColor, true, IsPaused);
-            DrawLegendPillAt(g, 14, coolX, btnY, coolW, "Cool", apuRpmColor, true, isCoolPreset);
-            DrawLegendPillAt(g, 13, tempsX, btnY, tempsW, "Temps", gpuColor, true, isTempsPreset);
-            DrawLegendPillAt(g, 12, allX, btnY, allW, "All", cpuColor, true, isAllPreset);
+            int resetW = MeasurePillWidth(g, resetTxt, false, sc);
+            int autoZoomW = MeasurePillWidth(g, autoZoomTxt, AutoScale, sc);
+            int pauseW = MeasurePillWidth(g, pauseTxt, IsPaused, sc);
+            int coolW = MeasurePillWidth(g, coolTxt, isCoolPreset, sc);
+            int tempsW = MeasurePillWidth(g, tempsTxt, isTempsPreset, sc);
+            int allW = MeasurePillWidth(g, allTxt, isAllPreset, sc);
 
-            // 2. Metric Pills (0..8) - flow left-to-right, wrapping cleanly to row 2 before actionLimit
-            int curX = 6;
-            int curY = 5;
-            DrawFlowPill(g, 0, ref curX, ref curY, actionLimit, string.Format("● CPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastCpu, UseFahrenheit), tUnit), cpuColor, ShowCpu, HighlightMetric == 1);
-            DrawFlowPill(g, 1, ref curX, ref curY, actionLimit, string.Format("● iGPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastGpu, UseFahrenheit), tUnit), gpuColor, ShowGpu, HighlightMetric == 2);
-            DrawFlowPill(g, 2, ref curX, ref curY, actionLimit, ramPillText, ramColor, ShowRam, HighlightMetric == 7);
+            int resetX = Width - resetW - DpiScaler.Scale(6, sc);
+            int autoZoomX = resetX - autoZoomW - pillGap;
+            int pauseX = autoZoomX - pauseW - pillGap;
+            int coolX = pauseX - coolW - groupGap;
+            int tempsX = coolX - tempsW - pillGap;
+            int allX = tempsX - allW - pillGap;
+            int actionLimit = allX - groupGap;
+
+            DrawLegendPillAt(g, 10, resetX, row1Y, resetW, pillH, sc, resetTxt, labelColor, true, false);
+            DrawLegendPillAt(g, 9, autoZoomX, row1Y, autoZoomW, pillH, sc, autoZoomTxt, labelColor, true, AutoScale);
+            DrawLegendPillAt(g, 11, pauseX, row1Y, pauseW, pillH, sc, pauseTxt, IsPaused ? pwrColor : labelColor, true, IsPaused);
+            DrawLegendPillAt(g, 14, coolX, row1Y, coolW, pillH, sc, coolTxt, apuRpmColor, true, isCoolPreset);
+            DrawLegendPillAt(g, 13, tempsX, row1Y, tempsW, pillH, sc, tempsTxt, gpuColor, true, isTempsPreset);
+            DrawLegendPillAt(g, 12, allX, row1Y, allW, pillH, sc, allTxt, cpuColor, true, isAllPreset);
+
+            // 2. Metric Pills (0..8 + Extra Fans 15..18) - flow left-to-right, wrapping cleanly to row 2 before actionLimit
+            int curX = DpiScaler.Scale(6, sc);
+            int curY = row1Y;
+            DrawFlowPill(g, 0, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● CPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastCpu, UseFahrenheit), tUnit), cpuColor, ShowCpu, HighlightMetric == 1);
+            DrawFlowPill(g, 1, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● iGPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastGpu, UseFahrenheit), tUnit), gpuColor, ShowGpu, HighlightMetric == 2);
+            DrawFlowPill(g, 2, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, ramPillText, ramColor, ShowRam, HighlightMetric == 7);
             if (ShowFabricClock && lastFclk > 0)
             {
-                DrawFlowPill(g, 3, ref curX, ref curY, actionLimit, string.Format("● FCLK {0}M", lastFclk), fclkColor, ShowFabricClock, HighlightMetric == 8);
+                DrawFlowPill(g, 3, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● FCLK {0}M", lastFclk), fclkColor, ShowFabricClock, HighlightMetric == 8);
             }
-            DrawFlowPill(g, 4, ref curX, ref curY, actionLimit, string.Format("● NVMe {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastNvme, UseFahrenheit), tUnit), nvmeColor, ShowNvme, HighlightMetric == 6);
-            DrawFlowPill(g, 5, ref curX, ref curY, actionLimit, string.Format("● Pwr {0}W", lastPwr), pwrColor, ShowPower, HighlightMetric == 3);
+            DrawFlowPill(g, 4, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● NVMe {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastNvme, UseFahrenheit), tUnit), nvmeColor, ShowNvme, HighlightMetric == 6);
+            DrawFlowPill(g, 5, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● Pwr {0}W", lastPwr), pwrColor, ShowPower, HighlightMetric == 3);
             if (lastAmb > 0)
             {
-                DrawFlowPill(g, 6, ref curX, ref curY, actionLimit, string.Format("● Chas {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastAmb, UseFahrenheit), tUnit), ambColor, ShowAmbient, HighlightMetric == 9);
+                DrawFlowPill(g, 6, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● Chas {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastAmb, UseFahrenheit), tUnit), ambColor, ShowAmbient, HighlightMetric == 9);
             }
-            DrawFlowPill(g, 7, ref curX, ref curY, actionLimit, string.Format("● APU {0}", lastF1), apuRpmColor, ShowApuRpm, HighlightMetric == 4);
+            DrawFlowPill(g, 7, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● APU {0}", lastF1), apuRpmColor, ShowApuRpm, HighlightMetric == 4);
             if (HasDualFans)
             {
-                DrawFlowPill(g, 8, ref curX, ref curY, actionLimit, string.Format("● Sys {0}", lastF2), sysRpmColor, ShowSysRpm, HighlightMetric == 5);
+                DrawFlowPill(g, 8, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● Sys {0}", lastF2), sysRpmColor, ShowSysRpm, HighlightMetric == 5);
             }
 
-            int neededRows = (curY > 5) ? 2 : 1;
-            if (neededRows != _legendRows)
+            ThemePalette livePal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme);
+            int extraFanCount = (Status.ExtraFans != null && Status.ExtraFans.Length > 0)
+                ? Math.Min(4, Status.ExtraFans.Length)
+                : (data != null ? Math.Min(4, data.ActiveExtraFanCount) : 0);
+            Color[] extraFanColors = new Color[4];
+            for (int ex = 0; ex < extraFanCount; ex++)
             {
-                _legendRows = neededRows;
+                int fid = 3 + ex;
+                extraFanColors[ex] = TelemetryTileControl.ResolveSeriesColor(10 + ex, livePal);
+                string exName = (Status.ExtraFans != null && ex < Status.ExtraFans.Length && !string.IsNullOrEmpty(Status.ExtraFans[ex].Label))
+                    ? Status.ExtraFans[ex].Label
+                    : (data != null ? data.GetExtraFanLabel(fid) : ("F" + fid));
+                if (exName.Length > 8) exName = exName.Substring(0, 8).TrimEnd();
+                bool hasTach = (Status.ExtraFans != null && ex < Status.ExtraFans.Length)
+                    ? Status.ExtraFans[ex].HasTachometer
+                    : (data == null || data.GetExtraFanHasTach(fid));
+                string pillVal;
+                if (!hasTach)
+                {
+                    List<int> dHist = data != null ? data.GetExtraFanDutyHistory(fid) : null;
+                    int lastDuty = (dHist != null && dHist.Count > 0) ? dHist[dHist.Count - 1]
+                        : ((Status.ExtraFans != null && ex < Status.ExtraFans.Length) ? Status.ExtraFans[ex].DutyPct : 0);
+                    pillVal = string.Format("● {0} {1}%", exName, lastDuty);
+                }
+                else
+                {
+                    List<int> rHist = data != null ? data.GetExtraFanRpmHistory(fid) : null;
+                    int lastRpm = (rHist != null && rHist.Count > 0) ? rHist[rHist.Count - 1]
+                        : ((Status.ExtraFans != null && ex < Status.ExtraFans.Length) ? Status.ExtraFans[ex].Rpm : 0);
+                    pillVal = string.Format("● {0} {1}", exName, lastRpm);
+                }
+                DrawFlowPill(g, 15 + ex, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, pillVal, extraFanColors[ex], ShowExtraFanRpm[ex], HighlightMetric == (10 + ex));
             }
+
+            int neededRows = (curY > row1Y) ? 2 : 1;
+            _legendRows = neededRows;
+            _lastLegendBottom = curY + pillH + DpiScaler.Scale(6, sc);
             Rectangle plot = GetPlotRect();
 
             // Compute Left Axis (Temp °C / Power W) & Right Axis (Fan RPM) scales
@@ -948,6 +1038,18 @@ namespace MiniFanControl
                             if (v < rLo) rLo = v;
                             if (v > rHi) rHi = v;
                         }
+                        for (int ex = 0; ex < extraFanCount; ex++)
+                        {
+                            int fid = 3 + ex;
+                            if (!ShowExtraFanRpm[ex] || !Stats.GetExtraFanHasTach(fid)) continue;
+                            List<int> rHist = Stats.GetExtraFanRpmHistory(fid);
+                            if (rHist != null && i < rHist.Count && rHist[i] > 0)
+                            {
+                                int v = rHist[i];
+                                if (v < rLo) rLo = v;
+                                if (v > rHi) rHi = v;
+                            }
+                        }
                     }
                 }
 
@@ -1049,10 +1151,33 @@ namespace MiniFanControl
                 PointF[] ambPts = (ShowAmbient && data != null && data.AmbientHistory.Count > 0) ? BuildSeriesPoints(data.AmbientHistory, count, plot, leftMin, leftMax) : null;
                 PointF[] f1Pts  = ShowApuRpm ? BuildSeriesPoints(data.Fan1RpmHistory, count, plot, rpmMin, rpmMax) : null;
                 PointF[] f2Pts  = (HasDualFans && ShowSysRpm) ? BuildSeriesPoints(data.Fan2RpmHistory, count, plot, rpmMin, rpmMax) : null;
+                PointF[][] exPts = new PointF[4][];
+                bool[] exHasTachArr = new bool[4];
+                for (int ex = 0; ex < extraFanCount; ex++)
+                {
+                    int fid = 3 + ex;
+                    bool hasTach = (Status.ExtraFans != null && ex < Status.ExtraFans.Length)
+                        ? Status.ExtraFans[ex].HasTachometer
+                        : (data == null || data.GetExtraFanHasTach(fid));
+                    exHasTachArr[ex] = hasTach;
+                    if (!ShowExtraFanRpm[ex]) continue;
+                    List<int> hist = hasTach ? data.GetExtraFanRpmHistory(fid) : data.GetExtraFanDutyHistory(fid);
+                    if (hist != null && hist.Count > 0)
+                    {
+                        exPts[ex] = hasTach
+                            ? BuildSeriesPoints(hist, count, plot, rpmMin, rpmMax)
+                            : BuildSeriesPoints(hist, count, plot, 0f, 100f);
+                    }
+                }
 
                 int hl = HighlightMetric == 0 ? 1 : HighlightMetric;
 
                 // Draw non-highlighted series first, then the highlighted spotlight series on top
+                for (int ex = extraFanCount - 1; ex >= 0; ex--)
+                {
+                    if (exPts[ex] != null && hl != (10 + ex))
+                        DrawSeriesLine(g, exPts[ex], plot, extraFanColors[ex], false, true);
+                }
                 if (f2Pts != null && hl != 5) DrawSeriesLine(g, f2Pts, plot, sysRpmColor, false, true);
                 if (f1Pts != null && hl != 4) DrawSeriesLine(g, f1Pts, plot, apuRpmColor, false, true);
                 if (ambPts != null && hl != 9) DrawSeriesLine(g, ambPts, plot, ambColor, false, false);
@@ -1072,9 +1197,25 @@ namespace MiniFanControl
                 else if (hl == 9 && ambPts != null) DrawSeriesLine(g, ambPts, plot, ambColor, true, false);
                 else if (hl == 4 && f1Pts != null) DrawSeriesLine(g, f1Pts, plot, apuRpmColor, true, false);
                 else if (hl == 5 && f2Pts != null) DrawSeriesLine(g, f2Pts, plot, sysRpmColor, true, false);
+                else if (hl >= 10 && hl <= 13 && exPts[hl - 10] != null) DrawSeriesLine(g, exPts[hl - 10], plot, extraFanColors[hl - 10], true, false);
 
                 // Endpoint trace badges anchored to the right tip of each curve
                 List<CanvasEndpointBadge> badges = new List<CanvasEndpointBadge>();
+                for (int ex = 0; ex < extraFanCount; ex++)
+                {
+                    if (exPts[ex] == null) continue;
+                    int fid = 3 + ex;
+                    List<int> hist = exHasTachArr[ex] ? data.GetExtraFanRpmHistory(fid) : data.GetExtraFanDutyHistory(fid);
+                    if (hist != null && hist.Count > 0)
+                    {
+                        int v = hist[Math.Min(count - 1, hist.Count - 1)];
+                        if (v > 0)
+                        {
+                            string bTxt = exHasTachArr[ex] ? (v + " RPM") : (v + "% PWM");
+                            badges.Add(new CanvasEndpointBadge { TargetY = exPts[ex][exPts[ex].Length - 1].Y, Text = bTxt, Color = extraFanColors[ex], Highlighted = (hl == 10 + ex) });
+                        }
+                    }
+                }
                 if (f2Pts != null && data.Fan2RpmHistory.Count > 0)
                 {
                     int v = data.Fan2RpmHistory[Math.Min(count - 1, data.Fan2RpmHistory.Count - 1)];
@@ -1129,24 +1270,25 @@ namespace MiniFanControl
                     badges.Add(new CanvasEndpointBadge { TargetY = cpuPts[cpuPts.Length - 1].Y, Text = TelemetrySessionStats.ToDisplayTemp(v, UseFahrenheit) + tUnit, Color = cpuColor, Highlighted = (hl == 1) });
                 }
 
-                DrawCanvasBadges(g, plot, badges, IsDarkMode);
+                DrawCanvasBadges(g, plot, badges, IsDarkMode, sc);
 
                 // Subtle frozen-timeline pill indicator when Paused
                 if (IsPaused)
                 {
                     string pauseBadge = "⏸ TIMELINE PAUSED (Space/P to resume)";
-                    Size pSz = TextRenderer.MeasureText(g, pauseBadge, HudFont, new Size(280, 18), TextFormatFlags.NoPadding);
-                    int pw = pSz.Width + 12;
-                    int ph = 18;
+                    Size pSz = TextRenderer.MeasureText(g, pauseBadge, HudFont, Size.Empty, TextFormatFlags.NoPadding);
+                    int pw = pSz.Width + DpiScaler.Scale(14, sc);
+                    int ph = Math.Max(DpiScaler.Scale(18, sc), pSz.Height + DpiScaler.Scale(5, sc));
                     int px = plot.Left + Math.Max(4, (plot.Width - pw) / 2);
-                    int py = plot.Top + 6;
+                    int py = plot.Top + DpiScaler.Scale(6, sc);
                     Rectangle pRect = new Rectangle(px, py, pw, ph);
                     using (SolidBrush pBg = new SolidBrush(Color.FromArgb(225, IsDarkMode ? Color.FromArgb(0x2A, 0x1E, 0x0C) : Color.FromArgb(0xFF, 0xFB, 0xEB))))
                     {
                         Win11VisualStyle.FillRoundedRect(g, pBg, pRect, 4);
                     }
                     Win11VisualStyle.DrawRoundedCardBorder(g, pRect, pwrColor, 4, 1.2f);
-                    TextRenderer.DrawText(g, pauseBadge, HudFont, new Point(px + 6, py + 2), pwrColor, TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, pauseBadge, HudFont, pRect, pwrColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
 
                 // Hover Time-Scrub Crosshair & Readout Card
@@ -1185,14 +1327,32 @@ namespace MiniFanControl
                     string fclkPart = (ShowFabricClock && hFclk > 0) ? string.Format(" • FCLK {0}MHz", hFclk) : "";
                     string ambPart = hAmb > 0 ? string.Format(" • Chas {0}{1}", TelemetrySessionStats.ToDisplayTemp(hAmb, UseFahrenheit), tUnit) : "";
                     string sysPart = (HasDualFans && hF2 > 0) ? string.Format(" • Sys {0} RPM", hF2) : "";
+                    StringBuilder exHudSb = new StringBuilder();
+                    for (int ex = 0; ex < extraFanCount; ex++)
+                    {
+                        int fid = 3 + ex;
+                        string exName = data != null ? data.GetExtraFanLabel(fid) : ("F" + fid);
+                        if (exHasTachArr[ex])
+                        {
+                            List<int> rHist = data != null ? data.GetExtraFanRpmHistory(fid) : null;
+                            int hEx = (rHist != null && _hoverSampleIdx < rHist.Count) ? rHist[_hoverSampleIdx] : 0;
+                            if (hEx > 0) exHudSb.AppendFormat(" • {0} {1} RPM", exName, hEx);
+                        }
+                        else
+                        {
+                            List<int> dHist = data != null ? data.GetExtraFanDutyHistory(fid) : null;
+                            int hExD = (dHist != null && _hoverSampleIdx < dHist.Count) ? dHist[_hoverSampleIdx] : 0;
+                            if (hExD > 0) exHudSb.AppendFormat(" • {0} {1}%", exName, hExD);
+                        }
+                    }
 
-                    string hud = string.Format("{0}  |  CPU {1}{11} • iGPU {2}{11} • {3}{4} • NVMe {5}{11}{6} • Pwr {7}W{8} • APU {9} RPM{10}",
+                    string hud = string.Format("{0}  |  CPU {1}{11} • iGPU {2}{11} • {3}{4} • NVMe {5}{11}{6} • Pwr {7}W{8} • APU {9} RPM{10}{12}",
                         secAgo == 0 ? (IsPaused ? "Frozen" : "Now") : "-" + secAgo + "s",
                         TelemetrySessionStats.ToDisplayTemp(hCpu, UseFahrenheit),
                         TelemetrySessionStats.ToDisplayTemp(hGpu, UseFahrenheit),
                         hRamStr, fclkPart,
                         TelemetrySessionStats.ToDisplayTemp(hNvme, UseFahrenheit),
-                        hNvmePwrPart, hPwr, ambPart, hF1, sysPart, tUnit);
+                        hNvmePwrPart, hPwr, ambPart, hF1, sysPart, tUnit, exHudSb.ToString());
 
                     Size hudSz = TextRenderer.MeasureText(g, hud, HudFont, new Size(520, 24), TextFormatFlags.NoPadding);
                     int boxW = hudSz.Width + 12;

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "vendor-3fan-superio-nas-example",
+  "displayName": "Example 3-Fan Super I/O NAS (e.g. ITE IT8613E • 11-Bay)",
+  "chipsetNotes": "ITE IT8613E Super I/O • 3 Independent Channels (APU + Base RAM/NVMe + Rear HDD/NVMe Bay)",
+  "usesSuperIoControl": true,
+  "hasDualFans": true,
+  "fanCount": 3,
+  "sioFan1Channel": 1,
+  "sioFan2Channel": 2,
+  "sioFan3Channel": 3,
+  "fan3Label": "REAR HDD BAY",
+  "fan3HasTachometer": true,
+  "isReadOnly": true,
+  "isVerified": false,
+  "boundManufacturer": "ExampleVendor",
+  "boundProductName": "Example 3-Fan NAS",
+  "boundBaseBoard": "EX-NAS-BOARD"
+}
