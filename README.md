@@ -2,10 +2,10 @@
 
 [![GitHub Stars](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/stars.svg)](https://github.com/kaiserc/MiniFanControl/stargazers)
 [![GitHub Downloads](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/downloads.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Release: v1.7.4](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
+[![Release: v1.7.5](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 180/180 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 184/184 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -65,7 +65,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | **GMKtec NucBox K8 Plus** | AMD Ryzen 7 8845HS (Radeon 780M) | ITE IT8613E Super I/O (`0x2E`/`0x0A30`, Ch2/Ch3; Issue #12) | ✅ Dual | **Safe Read-Only** *(Eligible for Tier 2 User-Paired Super I/O Unlock; Awaiting Confirmation)* |
 | **GMKtec NucBox K11** | AMD Ryzen 9 8945HS (Radeon 780M) | ITE IT5570E EC @ `0xFE0B0400` | ✅ Dual | **Safe Read-Only** *(Awaiting Physical Unit Verification)* |
 | **GMKtec EVO-X1** | AMD Ryzen AI 9 HX 370 (Radeon 890M) | ITE IT8613E Super I/O + EC | ✅ Dual | **Safe Read-Only** *(Eligible for Tier 2 User-Paired Super I/O Unlock)* |
-| **Standard Super I/O Mini PC / NAS** *(e.g., AOOSTAR WTR MAX / WTR Pro, CWWK N7)* | AMD Ryzen / x86 with ITE `IT8613E` / `IT8625E` / `IT8728F` | Silicon-Standard ITE IT86xx / IT87xx Super I/O (`Ch1–Ch6` tach; `Ch1–Ch6` PWM on 6-ch chips, `Ch1–Ch3` on 3-ch chips) | ✅ 1–6 Ch | **Tier 2: Live Read-Only RPMs + 1-Click Safe 3s User-Paired Unlock** *(Board Not Bench-Verified; independent channels)* |
+| **Standard Super I/O Mini PC / NAS** *(e.g., AOOSTAR WTR MAX / WTR Pro, CWWK N7)* | AMD Ryzen / x86 with ITE `IT8613E` / `IT8622E` / `IT8625E` / `IT8620E` / `IT8728F` | Chip-Specific ITE IT86xx / IT87xx Super I/O (`IT8613E`/`8622E`: 5-PWM `0x1E/1F`; `IT8625E`/`8665E`: 6-PWM `0x1E/1F/92`; `IT8620E`–`8696E`: 6-PWM `0x7F/A7/AF`; `IT8728F`: 5-tach / 3-PWM) | ✅ 1–6 Ch | **Tier 2: Live Read-Only RPMs + Per-Channel Safe Pairing Unlock** *(Board Not Bench-Verified; unverified/tach-only channels stay RO)* |
 | **Community / Scanned Profiles (`profiles/*.json`)** *(e.g., Minisforum N5, Beelink)* | Any Ryzen Mini PC / NAS | EC or Super I/O (`fanCount` 1–4, PWM-only supported) | ✅ 1–4 Ch | **Tier 3: Read-Only Default + SHA-256 & DMI-Bound User Unlock** (`UserAuthorizedExternal`) |
 | **Generic Zen 4 / Zen 5 Mini PC** | AMD Ryzen 7000 / 8000 / AI 300 | ITE IT5570E / Aptio V EC | Auto | **Safe Read-Only** *(EC Diff Scanner / Tier 3 Opt-In)* |
 | **Unrecognized Proprietary EC** | Any unverified CPU / Motherboard | Unverified EC | — | **Tier 4: Safe Read-Only Telemetry Mode** (Zero blind EC writes) |
@@ -77,7 +77,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | Tier | Hardware Class | Default State | How Fan Control Unlocks | Evidence Level |
 | :---: | :--- | :--- | :--- | :--- |
 | **1** | Built-In Verified (`gmktec-k12`, `topc-ts12c`, `recoreqich-k8`) | Active Control | Automatic on DMI match | Physically bench-verified motherboard |
-| **2** | Standard ITE Super I/O (`IT8613E` / `IT8625E` / `IT8728F` — e.g., **AOOSTAR WTR MAX**, **WTR Pro**, **CWWK N7**, **NucBox K8 Plus**, **EVO-X1**) | Live Read-Only RPMs (`Ch1–Ch6`) | 1-click **3s Safe Pairing Test** (first-launch prompt or `Tools & Drivers`; bound to `DMI + ChipID + BaseAddr`; withheld if BIOS restore fails) | Standard silicon recognized, locally **User-Paired** *(board not bench-verified)* |
+| **2** | Standard ITE Super I/O (`IT8613E` / `IT8622E` 5-PWM; `IT8625E` / `IT8620E`–`IT8696E` 6-PWM; `IT8728F` 3-PWM — e.g., **AOOSTAR WTR MAX**, **WTR Pro**, **CWWK N7**, **NucBox K8 Plus**, **EVO-X1**) | Live Read-Only RPMs (per chip max) | 1-click **Per-Channel Safe Pairing Test** (probes & restores each PWM-capable header independently; bound to `DMI + ChipID + BaseAddr`; withheld if BIOS restore fails) | Standard silicon recognized, locally **User-Paired** *(board not bench-verified)* |
 | **3** | Community / Scanned Profiles (`profiles/*.json`, EC Diff Scanner — e.g., **Minisforum N5**) | Safe Read-Only | Inspect live **Hardware Permissions Summary**, then opt-in (`ProfileId + SHA-256 + DMI` bound; auto-revokes on 1-byte edit) | Community profile, locally **User-Authorized** *(not bench-verified)* |
 | **4** | Unknown Proprietary EC (`unknown-safe`) | Safe Read-Only | Stays fail-closed (zero blind EC writes); submit report or run EC Diff Scanner | Unverified hardware |
 
@@ -117,9 +117,9 @@ MiniFanControl is built **fail-closed** from the ground up:
 - **Strict Port, Profile Trust & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT), enforces frozen `ProfileTrustLevel` capabilities (external `profiles/*.json` can never self-assert write access), and restricts EC MMIO physical writes exclusively to an application-owned allowlist (`0xFE0B0400`, ≤256 B) on physically verified models.
 - **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats from the healthy hardware worker with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification + IPC latch coordination on crash/hang. At ≥90°C, an emergency tripwire forces 100% cooling on verified writable hardware even if a manual curve or runtime failsafe latch is active (unknown and read-only profiles never receive unauthorized hardware writes).
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
-- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **180 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
+- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **184 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
-  gh attestation verify MiniFanControl-Setup-v1.7.4.exe --repo kaiserc/MiniFanControl
+  gh attestation verify MiniFanControl-Setup-v1.7.5.exe --repo kaiserc/MiniFanControl
   ```
 
 ---
@@ -143,7 +143,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 .\minifan-helper.exe mqtt-status            # Inspect MQTT & Home Assistant config
 .\minifan-helper.exe mqtt-test              # Test broker connection & HA discovery
 
-# Diagnostics, hardware reports, 180-point self-test suite & resource soak gate
+# Diagnostics, hardware reports, 184-point self-test suite & resource soak gate
 .\minifan-helper.exe dump --json
 .\minifan-helper.exe submit-report
 .\minifan-helper.exe validate-curves
@@ -165,7 +165,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 | Document | Contents |
 | :--- | :--- |
 | [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, 4-tier hardware unlock, multi-fan NAS setup, Basic/Advanced mode, curve JSON sharing, OSD Studio (OLED/Edge Strip), session reports, MQTT/Home Assistant, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
-| [**180-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 180 safety, driver, mutex, calibration, multi-fan NAS, Tier 2/3 unlock, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
+| [**184-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 184 safety, driver, mutex, calibration, multi-fan NAS, Tier 2/3 unlock, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
 | [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 9-profile register matrix, 4-tier unlock protocol, oscilloscope protocols, and IT8613E PWM polarity specs |
 | [**Public Roadmap (`ROADMAP.md`)**](ROADMAP.md) | Completed milestones, upcoming release priorities, and planned hardware/distribution work |
 | [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) & [**Release Notes (`RELEASE_NOTES.md`)**](RELEASE_NOTES.md) | Release history and architectural hardening log |

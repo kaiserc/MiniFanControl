@@ -279,20 +279,21 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Creates a frozen Tier 2 active profile for a silicon-standardized ITE IT86xx/IT87xx Super I/O
-        /// chip after Chip ID + Vendor ID (0x90) verification and live pairing / local authorization.
-        /// Maps each discovered physical Super I/O channel independently (1..6) without Ch1+Ch2 mirroring.
+        /// Creates a frozen Tier 2 active profile for a datasheet-standard ITE IT86xx/IT87xx Super I/O
+        /// chip after Chip ID + Vendor ID (0x90) verification and per-channel live pairing / local authorization.
+        /// Enforces chip-specific MaxTachChannels / MaxPwmChannels and per-channel verified writability.
         /// </summary>
-        public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo)
+        public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo, int[] verifiedWritableChannels = null)
         {
-            if (!HardwareBackend.IsSupportedStandardSuperIoChip(chipId) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
+            SuperIoChipSpec chipSpec;
+            if (!HardwareBackend.TryGetSuperIoChipSpec(chipId, out chipSpec) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
                 return null;
 
             List<int> cleanChannels = new List<int>();
             for (int i = 0; i < activeChannels.Length; i++)
             {
                 int ch = activeChannels[i];
-                if (ch >= 1 && ch <= 6 && !cleanChannels.Contains(ch))
+                if (ch >= 1 && ch <= chipSpec.MaxTachChannels && !cleanChannels.Contains(ch))
                     cleanChannels.Add(ch);
             }
             if (cleanChannels.Count == 0) return null;
@@ -316,6 +317,9 @@ namespace MiniFanControl
                     : (fanId == 2 ? "SYS FAN"
                     : (fanId == 3 ? "REAR / BAY FAN" : string.Format("AUX FAN {0}", fanId)));
 
+                bool writableByChip = (sioCh >= 1 && sioCh <= chipSpec.MaxPwmChannels);
+                bool writable = writableByChip && (verifiedWritableChannels == null || Array.IndexOf(verifiedWritableChannels, sioCh) >= 0);
+
                 descriptors[i] = new FanChannelDescriptor
                 {
                     FanId = fanId,
@@ -323,7 +327,7 @@ namespace MiniFanControl
                     Role = role,
                     ThermalSource = src,
                     HasTachometer = true,
-                    IsWritable = (sioCh >= 1 && sioCh <= 6), // ITE IT86xx/IT87xx standard 8-bit PWM registers cover Ch1..Ch6 (0x15/63..0xAF/AB)
+                    IsWritable = writable,
                     SuperIoChannel = sioCh
                 };
             }
@@ -332,14 +336,14 @@ namespace MiniFanControl
             for (int i = 0; i < cleanChannels.Count; i++)
             {
                 if (i > 0) chMapSb.Append("/");
-                chMapSb.AppendFormat(CultureInfo.InvariantCulture, "Ch{0}", cleanChannels[i]);
+                chMapSb.AppendFormat(CultureInfo.InvariantCulture, "Ch{0}{1}", cleanChannels[i], descriptors[i].IsWritable ? "" : "(RO)");
             }
 
             DeviceProfile p = new DeviceProfile
             {
                 Id = string.Format(CultureInfo.InvariantCulture, "verified-sio-it{0:x4}", chipId),
-                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (User-Paired ITE IT{1:X4} Super I/O • {2}-Fan)", modelLabel, chipId, cleanChannels.Count),
-                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Standard ITE IT{0:X4} Super I/O @ 0x{1:X4} • User-Paired (Board Not Bench-Verified) • {2} Channel(s) ({3})", chipId, hwBase, cleanChannels.Count, chMapSb.ToString()),
+                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (User-Paired ITE {1} Super I/O • {2}-Fan)", modelLabel, chipSpec.ModelName, cleanChannels.Count),
+                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Standard ITE {0} Super I/O @ 0x{1:X4} • User-Paired (Board Not Bench-Verified) • {2} Channel(s) ({3})", chipSpec.ModelName, hwBase, cleanChannels.Count, chMapSb.ToString()),
                 HasDualFans = cleanChannels.Count >= 2,
                 UsesSuperIoControl = true,
                 FanChannels = descriptors,

@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (180/180 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (184/184 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 180 automated self-tests (standalone Windows build)
+# Run all 184 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 180-Test Catalog
+## Full 184-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -172,7 +172,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS & Tier 2/3 Unlock (`#138–#180`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS & Tier 2/3 Unlock (`#138–#184`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -214,5 +214,9 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 176. **Multi-Fan NAS Calibration (PWM-Only Skip), Extra Fan Trend History, Per-Channel Curves & OSD Overlay**: Verifies 4-fan NAS calibration skips PWM-only Fan 4 (`SkippedNoTach = true`, conservative 30% floor) while sweeping Fan 3, confirms `TelemetrySessionStats` tracks extra fan RPM/duty histories, validates independent Fan 3 curve evaluation, and verifies `OsdOverlayConfig.ShowExtraFans` persistence and OSD row count deltas.
 177. **Single-Channel Calibration Target, Storage Thermal Abort (NVMe ≥ 78°C / HDD ≥ 55°C) & Warm HDD Advisory**: Verifies single-fan calibration targeting (`targetFanId = 3`) sweeps only the target bay fan while keeping other fans cooling, confirms calibration aborts safely on hot NVMe (`≥ 78 °C`) or SATA HDD (`≥ 55 °C`) thresholds, and validates warm-HDD pre-flight tuning advisories.
 178. **GMKtec K8 Plus `IT8613E` Read-Only Metadata & First-Launch Tier 2 Super I/O Quick-Pair Prompt Gating**: Verifies `gmktec-k8plus` reflects `ITE IT8613E` Super I/O (`UsesSuperIoControl = true`, `HasDualFans = true`) while staying fail-closed read-only pending live confirmation, and validates `MainForm.CanOfferQuickSuperIoPairingPrompt()` allows `IT8613`/`IT8728` in read-only mode while rejecting writable profiles, `BaseAddr == 0`, and `IT5570E` ECs.
-179. **Extended ITE Super I/O Ch4–Ch6 PWM Control (`0x7F/7B`, `0xA7/A3`, `0xAF/AB`), BIOS Restore & Clean Pill Label**: Simulates an AOOSTAR WTR MAX 3-fan `IT8613E` layout (`Ch2/Ch3/Ch4`), verifying `TryGetSuperIoPwmRegisters(1..6)`, Ch4 duty read & Bit-7-clear 8-bit duty writes without disturbing Ch2/Ch3, fail-closed refusal on unimplemented `0xFF/0xFF` Ch5, Ch5 write when present, faithful Ch4 BIOS SmartGuardian restoration on fallback, and `LiveTelemetryCanvas.FormatShortFanPillLabel("REAR / BAY FAN", 3) == "Rear/Bay"`.
+179. **Extended ITE `IT8613E` Ch4–Ch5 PWM Control (`0x1E/7B`, `0x1F/A3`), BIOS Restore & Clean Pill Label**: Simulates an AOOSTAR WTR MAX 3-fan `IT8613E` layout (`Ch2/Ch3/Ch4`), verifying `IT8613E`'s chip-specific `IT87_REG_PWM_8665` control map (`Ch4 = 0x1E/0x7B`, `Ch5 = 0x1F/0xA3`, Ch6 disabled), Ch4 duty read & Bit-7-clear 8-bit duty writes without disturbing Ch2/Ch3, fail-closed refusal on unimplemented `0xFF/0xFF` Ch5, Ch5 write when present, faithful Ch4 BIOS SmartGuardian restoration on `0x1E`, and `LiveTelemetryCanvas.FormatShortFanPillLabel("REAR / BAY FAN", 3) == "Rear/Bay"`.
 180. **Pairing Restore-Failure Refusal, `BaseAddr` Binding, Duplicate Channel Guard, Tier 3 Preview & PWM-Only Floor Clarity**: Verifies `RunSafeSuperIoPairingTest()` withholds authorization and reports honestly when BIOS restore cannot be verified, confirms `FindAuthorizedSuperIo()` binds `DmiFingerprint + ChipId + BaseAddr`, verifies Tier 2 `"User-Paired"` / `"Board Not Bench-Verified"` labels, rejects external profiles with duplicate Super I/O channels or EC PWM registers, and verifies `BuildPermissionSummary()` and PWM-only `"30% assumed"` / unverified-stall tooltip text.
+181. **Chip-Specific ITE Super I/O Capability & Register Table (`IT8613E`/`IT8622E` 5-PWM, `IT8625E`/`IT8665E` 6-PWM `0x92`, `IT8620E` 6-PWM `0xAF`, `IT8728F` 5-Tach/3-PWM)**: Verifies `TryGetSuperIoChipSpec()`, `TryGetSuperIoPwmRegisters()`, and `TryGetSuperIoTachRegisters()` enforce exact upstream `it87.c` channel limits and register tables per chip ID, ensuring `IT8613E`/`IT8622E` cap at 5 PWM (`0x1E`/`0x1F`), `IT8625E`/`IT8665E` use Ch6 `0x92/0xAB` + tach `0x93/0x94`, `IT8620E`–`IT8696E` use `0x7F`/`0xA7`/`0xAF` + tach `0x4C/0x4D`, and `IT8728F` marks Ch4–Ch5 read-only telemetry (`Ch4(RO)`).
+182. **Full Ch6 PWM Write, Read-Back, Tachometer & BIOS Restoration (`IT8625E` `0x92/93/94` & `IT8620E` `0xAF/4C/4D`)**: Exercises simulated Ch6 tachometer reading, duty decoding, Bit-7-clear manual writes, and BIOS SmartGuardian restoration across both `IT8625E` (`0x92/0xAB`, tach `0x93/0x94`) and `IT8620E` (`0xAF/0xAB`, tach `0x4C/0x4D`).
+183. **Per-Channel Tier 2 Pairing Qualification, Watchdog Keep-Alive & Partial Writable Persistence**: Simulates an `IT8613E` 3-fan board (`Ch2/Ch3/Ch4`) where `Ch4` has unimplemented `0xFF/0xFF` PWM registers; verifies `RunSafeSuperIoPairingTest()` pulses the watchdog keep-alive callback, authorizes ONLY `Ch2` and `Ch3` while keeping `Ch4` read-only (`IsWritable == false`), persists `WritableChannels` cleanly in `hardware-unlocks.cfg`, and blocks `SetFan(3, 80)` fail-closed while allowing Fan 1 & Fan 2.
+184. **Extended-Channel BIOS Manual-Mode Exact Restoration During Pairing & Safe Exit Fallback**: Verifies `IT8613E` Ch4 (`0x1E/0x7B`) booted in BIOS Manual Mode (`0x7B = 0x8C`) restores its exact untouched BIOS duty after Tier 2 pairing, and confirms exit fallback applies safe 35% duty to `0x7B` without ever touching unrelated register `0x7F`.

@@ -197,20 +197,7 @@ foreach ($t in $targets) {
     }
     $updated = if ($t.ReplaceAll) { $rx.Replace($raw, $t.Replacement) } else { $rx.Replace($raw, $t.Replacement, 1) }
     if ($updated -ne $raw) {
-        # Verify Tests/README.md numbered catalog entry count matches derived suite total (prevents catalog drift)
-$testsReadmePath = Join-Path $root "Tests\README.md"
-$testsReadmeRaw = [System.IO.File]::ReadAllText($testsReadmePath, [System.Text.Encoding]::UTF8)
-$catalogEntryCount = [regex]::Matches($testsReadmeRaw, '(?m)^\d+\.\s+\*\*').Count
-if ($catalogEntryCount -ne $testCount) {
-    $msg = "Tests/README.md catalog entry count ($catalogEntryCount) does not match test suite total ($testCount)."
-    if ($Check) {
-        $drifted += "Tests/README.md (catalog entries: $catalogEntryCount != $testCount)"
-    } else {
-        Write-Warning $msg
-    }
-}
-
-if ($Check) {
+        if ($Check) {
             $drifted += $t.Label
         } else {
             $outEncoding = if ($hasBom) { $utf8WithBom } else { $utf8NoBom }

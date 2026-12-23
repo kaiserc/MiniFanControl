@@ -6,6 +6,20 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-12-23
+
+### 🔧 Chip-Specific ITE Super I/O Register Tables (`IT8613E` `0x1E/0x1F` Fix) & Per-Channel Pairing Qualification
+- **Chip-Specific ITE Super I/O Capability & Register Table (`Hardware/HardwareBackend.SuperIo.cs`, `Core/DeviceProfile.cs`, `HARDWARE_VALIDATION.md`, Tests #179, #181–#182)**: Replaced the single universal Ch4–Ch6 register mapping with a chip-specific `SuperIoChipSpec` table aligned verbatim with upstream Linux `frankcrawford/it87` (`it87.c`):
+  - **`IT8613E` & `IT8622E` (5 tach / 5 PWM — AOOSTAR WTR MAX, K8 Plus, TS-12C, EVO-X1):** Uses `IT87_REG_PWM_8665` control registers **`0x1E` (Ch4)** and **`0x1F` (Ch5)** (fixing `v1.7.4` writing `0x7F`/`0xA7` on `IT8613E` when BIOS leaves `0x1E` in SmartGuardian Auto!) with Ch6 disabled.
+  - **`IT8625E` & `IT8665E` (6 tach / 6 PWM):** Uses `0x1E/0x1F/0x92` PWM control + **`0x93/0x94`** Ch6 tachometer (`IT87_REG_FAN_8665`).
+  - **`IT8620E`, `IT8628E`, `IT8686E`, `IT8688E`, `IT8689E`, `IT8696E` (6 tach / 6 PWM):** Uses conventional `0x7F/0xA7/0xAF` PWM control + `0x4C/0x4D` Ch6 tachometer.
+  - **`IT8720F`, `IT8721F`, `IT8728F` (5 tach / 3 PWM) & `IT8655E`/`IT8733E`/`IT8771E`/`IT8772E` (3 tach / 3 PWM):** Enforces exact 3-PWM cap so Ch4–Ch5 on `IT8728F` remain monitoring-only telemetry (`Ch4(RO)`).
+  - Updated `CaptureInitialSuperIoBiosStateIfNeeded()`, `RestoreExtendedSuperIoChannels()`, `DumpSuperIoDiagnostic()`, and `BuildSuperIoChannelSummary()` to use the exact chip-specific registers.
+- **Per-Channel Tier 2 Safe Pairing Qualification, Exact Manual-Mode Restore & Watchdog Keep-Alive (`Hardware/HardwareBackend.SuperIo.cs`, `Core/HardwareUnlockStore.cs`, `Core/DeviceProfile.cs`, `Ui/MainForm.cs`, Tests #183–#184)**:
+  - Upgraded `RunSafeSuperIoPairingTest()` to independently probe and restore **every discovered PWM-capable channel** (restoring exact captured BIOS SmartGuardian or manual duty via `RestoreSingleSuperIoChannelFromBiosSnapshot()`), authorizing ONLY verified channels in `hardware-unlocks.cfg` (`WritableChannels`, backward-compatible with older records) while keeping rejected/tach-only headers read-only.
+  - Added 250 ms watchdog keep-alive heartbeat callbacks (`PulseWatchdogHeartbeat()`) throughout the pairing settle and restore windows, and fixed `probeRpm` capture to read on the first *successful* restore mutex acquisition (guarded with `probeRpm > 0`).
+- **CI Script Cleanup & Expanded 184-Test Suite (`scripts/sync-version.ps1`, `Tests/SelfTestSuite.Roadmap.cs`, `Tests/README.md`, `README.md`, `GUIDE.md`, `ROADMAP.md`)**: Deduplicated the `Tests/README.md` catalog count check in `sync-version.ps1` and expanded automated verification from 180 to **184/184 passing tests**.
+
 ## [1.7.4] - 2026-12-23
 
 ### 🛠️ Real-Hardware NAS & Pairing Fixes, Safety Hardening & Zero-Warning `.NET 10` Build

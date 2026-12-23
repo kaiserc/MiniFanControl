@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.7.4";
+        public const string APP_VERSION         = "1.7.5";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -1530,10 +1530,12 @@ namespace MiniFanControl
                     _controller.PauseForSuspend();
                     pausedForPairing = true;
                 }
-                ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary);
+                PulseWatchdogHeartbeat();
+                ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary, () => PulseWatchdogHeartbeat());
             }
             finally
             {
+                PulseWatchdogHeartbeat();
                 if (pausedForPairing && _controller != null)
                 {
                     _controller.ResumeFromSuspend(false);

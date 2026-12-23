@@ -1,3 +1,24 @@
+# Release Notes: MiniFanControl v1.7.5 (Chip-Specific ITE Super I/O Register Tables Fixing IT8613E Ch4/Ch5 0x1E/0x1F, Per-Channel Pairing Qualification, Exact BIOS Restore & 184/184 Suite)
+
+**MiniFanControl v1.7.5** delivers a critical silicon-level register-map correction and per-channel pairing upgrade following deep source-level verification against upstream Linux `frankcrawford/it87` (`it87.c`): it replaces the universal Ch4–Ch6 Super I/O register table with a **chip-specific ITE Super I/O capability & register specification** (fixing **`IT8613E` Ch4/Ch5 control registers `0x1E`/`0x1F`** for AOOSTAR WTR MAX & IT8613E NAS boards), upgrades Tier 2 pairing to **per-channel independent qualification** with watchdog keep-alive and exact BIOS manual-mode restoration, and expands the automated safety suite to **184/184 passing**.
+
+## 🔧 Critical Silicon Register Fix: Chip-Specific ITE Super I/O Table
+- **Fixes `IT8613E` Ch4 (`0x1E/0x7B`) & Ch5 (`0x1F/0xA3`) Control Registers (AOOSTAR WTR MAX `REAR / BAY FAN`)**: In `v1.7.4`, Ch4–Ch6 control registers used the conventional `{0x7F, 0xA7, 0xAF}` table for every ITE chip. Cross-checking upstream `it87.c` confirmed that **`IT8613E` and `IT8622E`** are **5-PWM** devices using the **`IT87_REG_PWM_8665`** control map (**`Ch4 = 0x1E`**, **`Ch5 = 0x1F`**, Ch6 disabled). Using `0x1E`/`0x1F` ensures `IT8613E` rear HDD bay fans that boot in BIOS SmartGuardian Auto (`Bit 7 = 1`) switch cleanly into Software Manual PWM mode and restore cleanly on exit (Tests #179, #181, #184).
+- **Exact Per-Chip Capabilities Across All 17 Supported ITE Chips**:
+  - **`IT8613E`, `IT8622E`:** 5 Tach / **5 PWM** — Control `{0x15, 0x16, 0x17, 0x1E, 0x1F}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3}`.
+  - **`IT8625E`, `IT8665E`:** 6 Tach / **6 PWM** — Control `{0x15, 0x16, 0x17, 0x1E, 0x1F, 0x92}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3, 0xAB}`, Ch6 Tach **`0x93/0x94`** (Test #182).
+  - **`IT8620E`, `IT8628E`, `IT8686E`, `IT8688E`, `IT8689E`, `IT8696E`:** 6 Tach / **6 PWM** — Control `{0x15, 0x16, 0x17, 0x7F, 0xA7, 0xAF}`, Ch6 Tach `0x4C/0x4D` (Test #182).
+  - **`IT8720F`, `IT8721F`, `IT8728F`:** 5 Tach / **3 PWM** — `Ch4–Ch5` are automatically marked read-only tachometer telemetry (`Ch4(RO)`) (Test #181).
+  - **`IT8655E`, `IT8733E`, `IT8771E`, `IT8772E`:** 3 Tach / **3 PWM**.
+  - Existing `v1.7.3`/`v1.7.4` WTR MAX `hardware-unlocks.cfg` pairings automatically inherit the corrected `IT8613E` `0x1E`/`0x1F` register map on launch without needing to re-pair.
+
+## 🛡️ Per-Channel Pairing Qualification, Watchdog Keep-Alive & Polish
+- **Per-Channel Safe Pairing Qualification (`RunSafeSuperIoPairingTest`)**: Instead of authorizing every discovered fan after probing a single channel, Tier 2 pairing now independently probes and restores **every discovered PWM-capable channel**, persists the verified `WritableChannels` subset in `hardware-unlocks.cfg` (backward-compatible with existing files), and keeps any rejected or tach-only channel strictly read-only. If ANY touched channel fails BIOS restore verification after 3 retries, all authorization is withheld (Test #183).
+- **Exact Extended-Channel Manual-Mode BIOS Restoration**: Channels booted in BIOS Manual Mode (`Bit 7 = 0`) restore their exact untouched pre-probe duty during pairing rather than staying at probe duty or overwriting unrelated registers (Test #184).
+- **Watchdog Keep-Alive During Pairing, Accurate `probeRpm` & Clean CI Script**: Pulses `PulseWatchdogHeartbeat()` every ~250 ms during multi-channel pairing settle/restore windows, captures `probeRpm` on the first successful restore mutex acquisition (guarded with `probeRpm > 0`), deduplicates the `Tests/README.md` catalog check in `scripts/sync-version.ps1`, and verifies **184/184 automated tests** with **0 warnings** on `.NET 4.8` & `.NET 10`.
+
+---
+
 # Release Notes: MiniFanControl v1.7.4 (Ch1–Ch6 ITE Super I/O PWM for AOOSTAR WTR MAX Rear Bay Fan, First-Launch Tier 2 Quick-Pair, Pairing Restore & Permission Hardening, K8 Plus IT8613E & 180/180 Suite)
 
 **MiniFanControl v1.7.4** directly addresses real-hardware community feedback from **AOOSTAR WTR MAX** (`IT8613E` 3-fan NAS) and **GMKtec NucBox K8 Plus** (Issue #12) alongside independent safety reviews of the v1.7.3 4-Tier unlock system: it adds **full Ch1–Ch6 ITE Super I/O PWM read/write/BIOS-restore** (`0x15/63`–`0xAF/AB`) so rear HDD bay fans wired to `Ch4`/`Ch5` control cleanly, surfaces the **3-second Safe Pairing Test right on first launch**, tightens Tier 2 BIOS-restore & `BaseAddr` safety invariants, adds a **Tier 3 register-permissions preview & duplicate-channel guard**, achieves a **zero-warning `.NET 10` CI build**, and expands the automated safety suite to **180/180 passing**.

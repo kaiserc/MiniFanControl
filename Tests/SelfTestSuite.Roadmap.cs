@@ -3911,17 +3911,17 @@ namespace MiniFanControl
                 "GMKtec K8 Plus IT8613E Read-Only Metadata & First-Launch Tier 2 Super I/O Quick-Pair Prompt Gating",
                 k8PromptDetail);
 
-            // 179. Extended ITE IT86xx/IT87xx Ch4-Ch6 Super I/O PWM (WTR MAX Rear/Bay Fan 0x7F/0x7B, 0xA7/0xA3, 0xAF/0xAB) & Pill Label
+            // 179. Extended ITE IT8613E Ch4-Ch5 Super I/O PWM (WTR MAX Rear/Bay Fan 0x1E/0x7B, 0x1F/0xA3) & Pill Label
             bool extSioOk = false;
             string extSioDetail = "";
             try
             {
                 byte c4, e4, c5, e5, c6, e6, cBad, eBad;
-                bool mapOk = HardwareBackend.TryGetSuperIoPwmRegisters(4, out c4, out e4) && c4 == 0x7F && e4 == 0x7B
-                    && HardwareBackend.TryGetSuperIoPwmRegisters(5, out c5, out e5) && c5 == 0xA7 && e5 == 0xA3
-                    && HardwareBackend.TryGetSuperIoPwmRegisters(6, out c6, out e6) && c6 == 0xAF && e6 == 0xAB
-                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0, out cBad, out eBad)
-                    && !HardwareBackend.TryGetSuperIoPwmRegisters(7, out cBad, out eBad);
+                bool mapOk = HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 4, out c4, out e4) && c4 == 0x1E && e4 == 0x7B
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 5, out c5, out e5) && c5 == 0x1F && e5 == 0xA3
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 6, out c6, out e6) // IT8613E is 5-PWM
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 0, out cBad, out eBad)
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 7, out cBad, out eBad);
 
                 SystemHardwareInfo wtrSys = new SystemHardwareInfo
                 {
@@ -3951,37 +3951,37 @@ namespace MiniFanControl
                     // Ch2/Ch3 manual mode baseline
                     wtrHw.SetSimulatedSuperIoRegForTest(0x16, 0x26); wtrHw.SetSimulatedSuperIoRegForTest(0x6B, 0x4D);
                     wtrHw.SetSimulatedSuperIoRegForTest(0x17, 0x35); wtrHw.SetSimulatedSuperIoRegForTest(0x73, 0x6B);
-                    // Ch4 BIOS SmartGuardian active (Bit 7 = 1, temp map bits = 0x03), duty = 0x80 (~50%), Tach = 1313 RPM (~514 = 0x0202)
-                    wtrHw.SetSimulatedSuperIoRegForTest(0x7F, 0x83); wtrHw.SetSimulatedSuperIoRegForTest(0x7B, 0x80);
+                    // IT8613E Ch4 BIOS SmartGuardian active on Reg 0x1E (Bit 7 = 1, temp map bits = 0x03), duty on 0x7B = 0x80 (~50%), Tach = 1313 RPM
+                    wtrHw.SetSimulatedSuperIoRegForTest(0x1E, 0x83); wtrHw.SetSimulatedSuperIoRegForTest(0x7B, 0x80);
                     wtrHw.SetSimulatedSuperIoRegForTest(0x81, 0x02); wtrHw.SetSimulatedSuperIoRegForTest(0x80, 0x02);
-                    // Ch5 unimplemented (0xFF/0xFF)
-                    wtrHw.SetSimulatedSuperIoRegForTest(0xA7, 0xFF); wtrHw.SetSimulatedSuperIoRegForTest(0xA3, 0xFF);
+                    // IT8613E Ch5 unimplemented (0x1F/0xA3 = 0xFF/0xFF)
+                    wtrHw.SetSimulatedSuperIoRegForTest(0x1F, 0xFF); wtrHw.SetSimulatedSuperIoRegForTest(0xA3, 0xFF);
 
                     int d4;
                     bool m4;
                     ch4ReadOk = wtrHw.ReadSuperIoChannelDuty(4, out d4, out m4) && d4 == 50 && !m4;
 
-                    // Write 80% to Fan 3 (Ch4): must clear Bit 7 (0x83 -> 0x03), write 80% (204 = 0xCC) to 0x7B, and preserve Ch2/Ch3
+                    // Write 80% to Fan 3 (Ch4): must clear Bit 7 of 0x1E (0x83 -> 0x03), write 80% to 0x7B, and preserve Ch2/Ch3
                     bool set3 = wtrHw.SetFan(3, 80);
                     ch4WriteOk = set3
-                        && wtrHw.ReadSuperIoHwReg(0x7F) == 0x03
+                        && wtrHw.ReadSuperIoHwReg(0x1E) == 0x03
                         && wtrHw.ReadSuperIoHwReg(0x7B) == HardwareBackend.EncodeSuperIoDuty(80, false)
                         && wtrHw.ReadSuperIoHwReg(0x6B) == 0x4D
                         && wtrHw.ReadSuperIoHwReg(0x73) == 0x6B;
 
-                    // Unimplemented Ch5 (0xFF/0xFF) must fail-closed
+                    // Unimplemented Ch5 (0x1F/0xA3 = 0xFF/0xFF) must fail-closed
                     ch5UnimplRefusedOk = !wtrHw.WriteSuperIoChannelDuty(5, 60, HardwareWriteAuthority.Normal);
 
-                    // Implemented Ch5 (0xA7/0xA3) must succeed cleanly
-                    wtrHw.SetSimulatedSuperIoRegForTest(0xA7, 0x80);
+                    // Implemented IT8613E Ch5 (0x1F/0xA3) must succeed cleanly
+                    wtrHw.SetSimulatedSuperIoRegForTest(0x1F, 0x80);
                     wtrHw.SetSimulatedSuperIoRegForTest(0xA3, 0x40);
                     ch5WriteOk = wtrHw.WriteSuperIoChannelDuty(5, 65, HardwareWriteAuthority.Normal)
-                        && wtrHw.ReadSuperIoHwReg(0xA7) == 0x00
+                        && wtrHw.ReadSuperIoHwReg(0x1F) == 0x00
                         && wtrHw.ReadSuperIoHwReg(0xA3) == HardwareBackend.EncodeSuperIoDuty(65, false);
 
-                    // Safe fallback must faithfully restore Ch4's captured BIOS SmartGuardian 0x83
+                    // Safe fallback must faithfully restore Ch4's captured BIOS SmartGuardian 0x83 on Reg 0x1E
                     wtrHw.ApplySafeSuperIoFallback(false, 45);
-                    ch4RestoreOk = (wtrHw.ReadSuperIoHwReg(0x7F) == 0x83);
+                    ch4RestoreOk = (wtrHw.ReadSuperIoHwReg(0x1E) == 0x83);
                 }
 
                 bool pillOk = (LiveTelemetryCanvas.FormatShortFanPillLabel("REAR / BAY FAN", 3) == "Rear/Bay"
@@ -3994,7 +3994,7 @@ namespace MiniFanControl
             }
             catch (Exception ex) { extSioDetail = ex.Message; }
             Check(extSioOk,
-                "Extended ITE Super I/O Ch4-Ch6 PWM Control (0x7F/7B, 0xA7/A3, 0xAF/AB), BIOS Restore & Clean Pill Label",
+                "Extended ITE IT8613E Ch4-Ch5 PWM Control (0x1E/7B, 0x1F/A3), BIOS Restore & Clean Pill Label",
                 extSioDetail);
 
             // 180. Pairing Restore-Failure Refusal, BaseAddr Binding, Duplicate Channel Guard, Tier 3 Permission Preview & PWM-Only Floor Clarity
@@ -4122,6 +4122,264 @@ namespace MiniFanControl
             Check(reviewSafetyOk,
                 "Pairing Restore-Failure Refusal, BaseAddr Binding, Duplicate Channel Guard, Tier 3 Preview & PWM-Only Floor Clarity",
                 reviewSafetyDetail);
+
+            // 181. Chip-Specific ITE Super I/O Register Table (IT8613E/IT8622E 5-PWM 0x1E/0x1F, IT8625E/IT8665E 6-PWM 0x92, IT8620E 0x7F/0xAF, IT8728F 5-Tach/3-PWM)
+            bool chipTableOk = false;
+            string chipTableDetail = "";
+            try
+            {
+                byte c, e, l, m;
+                // IT8613E & IT8622E: 5 tach, 5 PWM, IT8665 control map (0x1E, 0x1F), Ch6 disabled
+                bool it8613Ok = HardwareBackend.GetSuperIoMaxTachChannels(0x8613) == 5
+                    && HardwareBackend.GetSuperIoMaxPwmChannels(0x8613) == 5
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 4, out c, out e) && c == 0x1E && e == 0x7B
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 5, out c, out e) && c == 0x1F && e == 0xA3
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8613, 6, out c, out e)
+                    && !HardwareBackend.TryGetSuperIoTachRegisters(0x8613, 6, out l, out m);
+
+                bool it8622Ok = HardwareBackend.GetSuperIoMaxTachChannels(0x8622) == 5
+                    && HardwareBackend.GetSuperIoMaxPwmChannels(0x8622) == 5
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8622, 4, out c, out e) && c == 0x1E && e == 0x7B
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8622, 6, out c, out e);
+
+                // IT8625E & IT8665E: 6 tach (Ch6=0x93/0x94), 6 PWM (Ch6=0x92/0xAB)
+                bool it8625Ok = HardwareBackend.GetSuperIoMaxTachChannels(0x8625) == 6
+                    && HardwareBackend.GetSuperIoMaxPwmChannels(0x8625) == 6
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8625, 6, out c, out e) && c == 0x92 && e == 0xAB
+                    && HardwareBackend.TryGetSuperIoTachRegisters(0x8625, 6, out l, out m) && l == 0x93 && m == 0x94;
+
+                // IT8620E & IT8628E: 6 tach (Ch6=0x4C/0x4D), 6 PWM (Ch4=0x7F, Ch5=0xA7, Ch6=0xAF)
+                bool it8620Ok = HardwareBackend.GetSuperIoMaxTachChannels(0x8620) == 6
+                    && HardwareBackend.GetSuperIoMaxPwmChannels(0x8620) == 6
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8620, 4, out c, out e) && c == 0x7F && e == 0x7B
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8620, 5, out c, out e) && c == 0xA7 && e == 0xA3
+                    && HardwareBackend.TryGetSuperIoPwmRegisters(0x8620, 6, out c, out e) && c == 0xAF && e == 0xAB
+                    && HardwareBackend.TryGetSuperIoTachRegisters(0x8620, 6, out l, out m) && l == 0x4C && m == 0x4D;
+
+                // IT8728F: 5 tach, ONLY 3 PWM (Ch4/Ch5 must be read-only telemetry!)
+                SystemHardwareInfo it8728Sys = new SystemHardwareInfo { Manufacturer = "NAS", ProductName = "IT8728 Box", BaseBoard = "B8728" };
+                DeviceProfile p8728 = DeviceProfile.CreateVerifiedSuperIoProfile(0x8728, 0x0290, new int[] { 1, 2, 4 }, it8728Sys);
+                bool it8728Ok = HardwareBackend.GetSuperIoMaxTachChannels(0x8728) == 5
+                    && HardwareBackend.GetSuperIoMaxPwmChannels(0x8728) == 3
+                    && HardwareBackend.TryGetSuperIoTachRegisters(0x8728, 4, out l, out m) && l == 0x80 && m == 0x81
+                    && !HardwareBackend.TryGetSuperIoPwmRegisters(0x8728, 4, out c, out e)
+                    && p8728 != null && p8728.FanCount == 3
+                    && p8728.GetFanChannel(1).IsWritable && p8728.GetFanChannel(2).IsWritable
+                    && !p8728.GetFanChannel(3).IsWritable
+                    && p8728.ChipsetNotes.IndexOf("Ch4(RO)", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                chipTableOk = it8613Ok && it8622Ok && it8625Ok && it8620Ok && it8728Ok;
+                chipTableDetail = string.Format("IT8613={0}, IT8622={1}, IT8625={2}, IT8620={3}, IT8728={4}",
+                    it8613Ok, it8622Ok, it8625Ok, it8620Ok, it8728Ok);
+            }
+            catch (Exception ex) { chipTableDetail = ex.Message; }
+            Check(chipTableOk,
+                "Chip-Specific ITE Super I/O Capability & Register Table (IT8613E/8622E 5-PWM, IT8625E 6-PWM, IT8620E 6-PWM, IT8728F 3-PWM)",
+                chipTableDetail);
+
+            // 182. Full Ch6 PWM Write, Read-Back, Tachometer & BIOS Restoration on IT8625E (0x92/0xAB, 0x93/0x94) & IT8620E (0xAF/0xAB, 0x4C/0x4D)
+            bool ch6Ok = false;
+            string ch6Detail = "";
+            try
+            {
+                SystemHardwareInfo ch6Sys = new SystemHardwareInfo { Manufacturer = "NAS", ProductName = "6-Fan Box", BaseBoard = "B6FAN" };
+                DeviceProfile p8625 = DeviceProfile.CreateVerifiedSuperIoProfile(0x8625, 0x0A30, new int[] { 1, 2, 6 }, ch6Sys);
+                bool it8625Ch6Ok = false;
+                using (HardwareBackend hw25 = new HardwareBackend(p8625))
+                {
+                    hw25.EnableSimulationMode();
+                    hw25.SuperIoChipId = 0x8625;
+                    hw25.SuperIoBaseAddr = 0x0A30;
+                    hw25.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    hw25.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    hw25.SetSimulatedSuperIoRegForTest(0x94, 0x02); hw25.SetSimulatedSuperIoRegForTest(0x93, 0x02); // Ch6 tach 0x93/0x94 -> ~1313 RPM
+                    hw25.SetSimulatedSuperIoRegForTest(0x92, 0x85); hw25.SetSimulatedSuperIoRegForTest(0xAB, 0x66); // Ch6 SmartGuardian ~40%
+                    int rpm6 = hw25.ReadSuperIoDirectChannelRpm(6);
+                    int pct6; bool man6;
+                    bool read6 = hw25.ReadSuperIoChannelDuty(6, out pct6, out man6);
+                    bool write6 = hw25.SetFan(3, 75);
+                    bool wroteReg = hw25.ReadSuperIoHwReg(0x92) == 0x05 && hw25.ReadSuperIoHwReg(0xAB) == HardwareBackend.EncodeSuperIoDuty(75, false);
+                    hw25.ApplySafeSuperIoFallback(false, 45);
+                    bool restored6 = hw25.ReadSuperIoHwReg(0x92) == 0x85;
+                    it8625Ch6Ok = rpm6 > 1000 && read6 && pct6 == 40 && !man6 && write6 && wroteReg && restored6;
+                }
+
+                DeviceProfile p8620 = DeviceProfile.CreateVerifiedSuperIoProfile(0x8620, 0x0A30, new int[] { 1, 2, 6 }, ch6Sys);
+                bool it8620Ch6Ok = false;
+                using (HardwareBackend hw20 = new HardwareBackend(p8620))
+                {
+                    hw20.EnableSimulationMode();
+                    hw20.SuperIoChipId = 0x8620;
+                    hw20.SuperIoBaseAddr = 0x0A30;
+                    hw20.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    hw20.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    hw20.SetSimulatedSuperIoRegForTest(0x4D, 0x02); hw20.SetSimulatedSuperIoRegForTest(0x4C, 0x02); // Ch6 tach 0x4C/0x4D -> ~1313 RPM
+                    hw20.SetSimulatedSuperIoRegForTest(0xAF, 0x82); hw20.SetSimulatedSuperIoRegForTest(0xAB, 0x80); // Ch6 SmartGuardian ~50%
+                    int rpm6 = hw20.ReadSuperIoDirectChannelRpm(6);
+                    bool write6 = hw20.SetFan(3, 85);
+                    bool wroteReg = hw20.ReadSuperIoHwReg(0xAF) == 0x02 && hw20.ReadSuperIoHwReg(0xAB) == HardwareBackend.EncodeSuperIoDuty(85, false);
+                    hw20.ApplySafeSuperIoFallback(false, 45);
+                    bool restored6 = hw20.ReadSuperIoHwReg(0xAF) == 0x82;
+                    it8620Ch6Ok = rpm6 > 1000 && write6 && wroteReg && restored6;
+                }
+
+                ch6Ok = it8625Ch6Ok && it8620Ch6Ok;
+                ch6Detail = string.Format("IT8625E_Ch6={0}, IT8620E_Ch6={1}", it8625Ch6Ok, it8620Ch6Ok);
+            }
+            catch (Exception ex) { ch6Detail = ex.Message; }
+            Check(ch6Ok,
+                "Full Ch6 PWM Write, Read-Back, Tachometer & BIOS Restoration (IT8625E 0x92/93/94 & IT8620E 0xAF/4C/4D)",
+                ch6Detail);
+
+            // 183. Per-Channel Tier 2 Pairing Qualification, Watchdog Keep-Alive & Partial Writable Persistence
+            bool perChPairOk = false;
+            string perChPairDetail = "";
+            string tempPerChDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_PerChPair_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempPerChDir);
+                string storeFile = Path.Combine(tempPerChDir, "hardware-unlocks.cfg");
+                HardwareUnlockStore.SetStorePathForTest(storeFile);
+
+                SystemHardwareInfo partialSys = new SystemHardwareInfo
+                {
+                    Manufacturer = "AOOSTAR",
+                    ProductName = "WTR PARTIAL",
+                    BaseBoard = "WTR-PARTIAL-1",
+                    CpuName = "AMD Ryzen 7 PRO 8845HS"
+                };
+
+                int heartbeats = 0;
+                DeviceProfile pairedProf;
+                string pairSummary;
+                bool pairOk = false;
+                using (HardwareBackend hw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe")))
+                {
+                    hw.EnableSimulationMode();
+                    hw.SuperIoChipId = 0x8613;
+                    hw.SuperIoBaseAddr = 0x0A30;
+                    hw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    hw.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    // Active tachometers on Ch2, Ch3, Ch4
+                    hw.SetSimulatedSuperIoRegForTest(0x19, 0x02); hw.SetSimulatedSuperIoRegForTest(0x0E, 0x20);
+                    hw.SetSimulatedSuperIoRegForTest(0x1A, 0x02); hw.SetSimulatedSuperIoRegForTest(0x0F, 0x30);
+                    hw.SetSimulatedSuperIoRegForTest(0x81, 0x02); hw.SetSimulatedSuperIoRegForTest(0x80, 0x10);
+                    // Ch2 & Ch3 have working PWM registers; Ch4 has unimplemented 0xFF/0xFF PWM registers!
+                    hw.SetSimulatedSuperIoRegForTest(0x16, 0x80); hw.SetSimulatedSuperIoRegForTest(0x6B, 0x60);
+                    hw.SetSimulatedSuperIoRegForTest(0x17, 0x80); hw.SetSimulatedSuperIoRegForTest(0x73, 0x66);
+                    hw.SetSimulatedSuperIoRegForTest(0x1E, 0xFF); hw.SetSimulatedSuperIoRegForTest(0x7B, 0xFF);
+
+                    pairOk = hw.RunSafeSuperIoPairingTest(partialSys, out pairedProf, out pairSummary, delegate() { heartbeats++; });
+                }
+
+                // Reload store from disk to verify WritableChannels persistence
+                HardwareUnlockStore.SetStorePathForTest(storeFile);
+                SuperIoUnlockRecord reloaded = HardwareUnlockStore.FindAuthorizedSuperIo(partialSys, 0x8613, 0x0A30);
+                bool persistedWritableOk = reloaded != null
+                    && reloaded.ActiveChannels != null && reloaded.ActiveChannels.Length == 3
+                    && reloaded.WritableChannels != null && reloaded.WritableChannels.Length == 2
+                    && Array.IndexOf(reloaded.WritableChannels, 2) >= 0
+                    && Array.IndexOf(reloaded.WritableChannels, 3) >= 0
+                    && Array.IndexOf(reloaded.WritableChannels, 4) < 0;
+
+                bool profileGatingOk = pairedProf != null
+                    && pairedProf.GetFanChannel(1).IsWritable
+                    && pairedProf.GetFanChannel(2).IsWritable
+                    && !pairedProf.GetFanChannel(3).IsWritable
+                    && pairSummary.IndexOf("kept read-only", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // Confirm live SetFan blocks Fan 3 (unpaired Ch4) while allowing Fan 1 & Fan 2
+                bool liveBlockOk = false;
+                using (HardwareBackend hwCheck = new HardwareBackend(pairedProf))
+                {
+                    hwCheck.EnableSimulationMode();
+                    hwCheck.SuperIoChipId = 0x8613;
+                    hwCheck.SuperIoBaseAddr = 0x0A30;
+                    hwCheck.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    hwCheck.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    hwCheck.SetSimulatedSuperIoRegForTest(0x16, 0x00); hwCheck.SetSimulatedSuperIoRegForTest(0x6B, 0x50);
+                    hwCheck.SetSimulatedSuperIoRegForTest(0x17, 0x00); hwCheck.SetSimulatedSuperIoRegForTest(0x73, 0x50);
+                    hwCheck.SetSimulatedSuperIoRegForTest(0x1E, 0x00); hwCheck.SetSimulatedSuperIoRegForTest(0x7B, 0x50);
+                    liveBlockOk = hwCheck.SetFan(1, 60) && hwCheck.SetFan(2, 65) && !hwCheck.SetFan(3, 80);
+                }
+
+                perChPairOk = pairOk && heartbeats >= 4 && persistedWritableOk && profileGatingOk && liveBlockOk;
+                perChPairDetail = string.Format("PairOk={0}, Beats={1}, Persisted={2}, Gating={3}, LiveBlock={4}",
+                    pairOk, heartbeats, persistedWritableOk, profileGatingOk, liveBlockOk);
+            }
+            catch (Exception ex) { perChPairDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (Directory.Exists(tempPerChDir)) Directory.Delete(tempPerChDir, true); } catch { }
+            }
+            Check(perChPairOk,
+                "Per-Channel Tier 2 Pairing Qualification, Watchdog Keep-Alive & Partial Writable Persistence",
+                perChPairDetail);
+
+            // 184. Extended-Channel BIOS Manual-Mode Restoration During Pairing & Safe Exit Fallback
+            bool extManRestoreOk = false;
+            string extManRestoreDetail = "";
+            string tempManDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_ExtMan_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempManDir);
+                HardwareUnlockStore.SetStorePathForTest(Path.Combine(tempManDir, "hardware-unlocks.cfg"));
+
+                SystemHardwareInfo manSys = new SystemHardwareInfo
+                {
+                    Manufacturer = "AOOSTAR",
+                    ProductName = "WTR MANUAL BIOS",
+                    BaseBoard = "WTR-MAN-1",
+                    CpuName = "AMD Ryzen 7 PRO 8845HS"
+                };
+
+                bool exactPairingRestoreOk = false;
+                bool safeExitFallbackOk = false;
+                using (HardwareBackend hw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe")))
+                {
+                    hw.EnableSimulationMode();
+                    hw.SuperIoChipId = 0x8613;
+                    hw.SuperIoBaseAddr = 0x0A30;
+                    hw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                    hw.SetSimulatedSuperIoRegForTest(0x14, 0xC7);
+                    // Active Ch2 & Ch4, BOTH booted in BIOS Manual Mode (Bit 7 = 0): Ch2 = 0x55 (~33%), Ch4 = 0x8C (~55%)
+                    hw.SetSimulatedSuperIoRegForTest(0x19, 0x02); hw.SetSimulatedSuperIoRegForTest(0x0E, 0x20);
+                    hw.SetSimulatedSuperIoRegForTest(0x81, 0x02); hw.SetSimulatedSuperIoRegForTest(0x80, 0x10);
+                    hw.SetSimulatedSuperIoRegForTest(0x16, 0x2A); hw.SetSimulatedSuperIoRegForTest(0x6B, 0x55);
+                    hw.SetSimulatedSuperIoRegForTest(0x1E, 0x00); hw.SetSimulatedSuperIoRegForTest(0x7B, 0x8C);
+
+                    DeviceProfile paired;
+                    string sum;
+                    bool ok = hw.RunSafeSuperIoPairingTest(manSys, out paired, out sum);
+                    // Pairing must restore EXACT original BIOS manual duties (Ch2=0x55, Ch4=0x8C), NOT leave them at probe duty!
+                    exactPairingRestoreOk = ok && paired != null
+                        && hw.ReadSuperIoHwReg(0x6B) == 0x55
+                        && hw.ReadSuperIoHwReg(0x1E) == 0x00
+                        && hw.ReadSuperIoHwReg(0x7B) == 0x8C;
+
+                    // After switching to active control and writing 90% to Fan 2 (Ch4), exit fallback applies safe 35% duty to 0x7B without touching 0x7F
+                    hw.Profile = paired;
+                    hw.SetSimulatedSuperIoRegForTest(0x7F, 0xAA); // Sentinel on unused standard register 0x7F
+                    bool wroteCh4 = hw.SetFan(2, 90);
+                    hw.ApplySafeSuperIoFallback(false, 45);
+                    safeExitFallbackOk = wroteCh4
+                        && hw.ReadSuperIoHwReg(0x7B) == HardwareBackend.EncodeSuperIoDuty(35, false)
+                        && hw.ReadSuperIoHwReg(0x7F) == 0xAA;
+                }
+
+                extManRestoreOk = exactPairingRestoreOk && safeExitFallbackOk;
+                extManRestoreDetail = string.Format("ExactPairRestore={0}, SafeExitFallback={1}", exactPairingRestoreOk, safeExitFallbackOk);
+            }
+            catch (Exception ex) { extManRestoreDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (Directory.Exists(tempManDir)) Directory.Delete(tempManDir, true); } catch { }
+            }
+            Check(extManRestoreOk,
+                "Extended-Channel BIOS Manual-Mode Exact Restoration During Pairing & Safe Exit Fallback (Zero 0x7F Clobber on IT8613E)",
+                extManRestoreDetail);
         }
     }
 }

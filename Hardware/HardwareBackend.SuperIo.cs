@@ -9,40 +9,117 @@ using System.Threading;
 
 namespace MiniFanControl
 {
+    public struct SuperIoChipSpec
+    {
+        public ushort ChipId;
+        public string ModelName;
+        public int MaxTachChannels;
+        public int MaxPwmChannels;
+        public bool Use8665PwmMap;    // true: {0x15,0x16,0x17,0x1E,0x1F,0x92}; false: {0x15,0x16,0x17,0x7F,0xA7,0xAF}
+        public bool Use8665Fan6Tach;  // true: Ch6 tach 0x93/0x94 (IT8625E/IT8665E); false: 0x4C/0x4D
+    }
+
     public partial class HardwareBackend
     {
         /// <summary>
+        /// Resolves the chip-specific ITE IT86xx/IT87xx Super I/O capability and register-map specification
+        /// aligned with upstream Linux hwmon it87.c (frankcrawford/it87 it87_devices[] &amp; REG_PWM/REG_FAN tables).
+        /// Explicitly excludes programmable 8051 Embedded Controllers (0x55xx such as IT5570E / IT5571).
+        /// </summary>
+        public static bool TryGetSuperIoChipSpec(ushort chipId, out SuperIoChipSpec spec)
+        {
+            spec = default(SuperIoChipSpec);
+            switch (chipId)
+            {
+                // 5-tach / 5-PWM chips using IT87_REG_PWM_8665 ({0x15,0x16,0x17,0x1E,0x1F})
+                case 0x8613:
+                    spec = new SuperIoChipSpec { ChipId = 0x8613, ModelName = "IT8613E", MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8622:
+                    spec = new SuperIoChipSpec { ChipId = 0x8622, ModelName = "IT8622E", MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
+                    return true;
+
+                // 6-tach / 6-PWM chips using IT87_REG_PWM_8665 ({0x15,0x16,0x17,0x1E,0x1F,0x92}) & IT87_REG_FAN_8665 (Ch6=0x93/0x94)
+                case 0x8625:
+                    spec = new SuperIoChipSpec { ChipId = 0x8625, ModelName = "IT8625E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    return true;
+                case 0x8665:
+                    spec = new SuperIoChipSpec { ChipId = 0x8665, ModelName = "IT8665E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    return true;
+
+                // 3-tach / 3-PWM chip in the IT8665 family
+                case 0x8655:
+                    spec = new SuperIoChipSpec { ChipId = 0x8655, ModelName = "IT8655E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    return true;
+
+                // 6-tach / 6-PWM chips using conventional IT87_REG_PWM ({0x15,0x16,0x17,0x7F,0xA7,0xAF}) & Ch6 tach 0x4C/0x4D
+                case 0x8620:
+                    spec = new SuperIoChipSpec { ChipId = 0x8620, ModelName = "IT8620E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8628:
+                    spec = new SuperIoChipSpec { ChipId = 0x8628, ModelName = "IT8628E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8686:
+                    spec = new SuperIoChipSpec { ChipId = 0x8686, ModelName = "IT8686E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8688:
+                    spec = new SuperIoChipSpec { ChipId = 0x8688, ModelName = "IT8688E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8689:
+                    spec = new SuperIoChipSpec { ChipId = 0x8689, ModelName = "IT8689E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8696:
+                    spec = new SuperIoChipSpec { ChipId = 0x8696, ModelName = "IT8696E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+
+                // 5-tach / 3-PWM legacy IT87xx chips (Ch4 & Ch5 are tachometer-only)
+                case 0x8720:
+                    spec = new SuperIoChipSpec { ChipId = 0x8720, ModelName = "IT8720F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8721:
+                    spec = new SuperIoChipSpec { ChipId = 0x8721, ModelName = "IT8721F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8728:
+                    spec = new SuperIoChipSpec { ChipId = 0x8728, ModelName = "IT8728F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+
+                // 3-tach / 3-PWM legacy IT87xx chips
+                case 0x8733:
+                    spec = new SuperIoChipSpec { ChipId = 0x8733, ModelName = "IT8733E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8771:
+                    spec = new SuperIoChipSpec { ChipId = 0x8771, ModelName = "IT8771E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+                case 0x8772:
+                    spec = new SuperIoChipSpec { ChipId = 0x8772, ModelName = "IT8772E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        public static int GetSuperIoMaxPwmChannels(ushort chipId)
+        {
+            SuperIoChipSpec spec;
+            return TryGetSuperIoChipSpec(chipId, out spec) ? spec.MaxPwmChannels : 3;
+        }
+
+        public static int GetSuperIoMaxTachChannels(ushort chipId)
+        {
+            SuperIoChipSpec spec;
+            return TryGetSuperIoChipSpec(chipId, out spec) ? spec.MaxTachChannels : 5;
+        }
+
+        /// <summary>
         /// Returns true when the detected LPC Super I/O Chip ID belongs to a datasheet-standardized
-        /// ITE IT86xx / IT87xx hardware monitor family sharing the standard LDN 4 register map
-        /// (Vendor ID 0x58 == 0x90, 16-bit tachometers 0x0D..0x0F/0x18..0x1A/0x80..0x83,
-        /// Polarity 0x14 Bit 7, SmartGuardian/PWM 0x15..0x17 & 0x63/0x6B/0x73).
+        /// ITE IT86xx / IT87xx hardware monitor family with a verified chip-specific capability entry.
         /// Explicitly excludes programmable 8051 Embedded Controllers (0x55xx such as IT5570E / IT5571).
         /// </summary>
         public static bool IsSupportedStandardSuperIoChip(ushort chipId)
         {
-            switch (chipId)
-            {
-                case 0x8613: // IT8613E (AOOSTAR WTR MAX / WTR Pro, GMKtec EVO-X1, TOPC TS-12C, Ryzen Mini PCs)
-                case 0x8620: // IT8620E
-                case 0x8622: // IT8622E
-                case 0x8625: // IT8625E
-                case 0x8628: // IT8628E
-                case 0x8655: // IT8655E
-                case 0x8665: // IT8665E
-                case 0x8686: // IT8686E
-                case 0x8688: // IT8688E
-                case 0x8689: // IT8689E
-                case 0x8696: // IT8696E
-                case 0x8720: // IT8720F
-                case 0x8721: // IT8721F
-                case 0x8728: // IT8728F
-                case 0x8733: // IT8733E
-                case 0x8771: // IT8771E
-                case 0x8772: // IT8772E
-                    return true;
-                default:
-                    return false;
-            }
+            SuperIoChipSpec spec;
+            return TryGetSuperIoChipSpec(chipId, out spec);
         }
 
         public static bool ProbeSuperIo(ushort cfgPort, out ushort chipId, out ushort hwBase, bool allowConfigWrites = false)
@@ -336,20 +413,35 @@ namespace MiniFanControl
                         byte t2B = ReadSuperIoHwReg(0x2B);
                         byte t2C = ReadSuperIoHwReg(0x2C);
 
+                        SuperIoChipSpec dumpSpec;
+                        bool hasDumpSpec = TryGetSuperIoChipSpec(SuperIoChipId, out dumpSpec);
+                        if (hasDumpSpec)
+                        {
+                            sb.AppendFormat("ChipSpec: {0}, MaxTach={1}, MaxPwm={2}, PwmCtrlMap={3}, Fan6Tach={4}\r\n",
+                                dumpSpec.ModelName, dumpSpec.MaxTachChannels, dumpSpec.MaxPwmChannels,
+                                dumpSpec.Use8665PwmMap ? "IT8665(0x1E/0x1F/0x92)" : "Standard(0x7F/0xA7/0xAF)",
+                                dumpSpec.Use8665Fan6Tach ? "0x93/0x94" : "0x4C/0x4D");
+                        }
                         sb.AppendFormat("Reg 0x0C (TachMode)=0x{0:X2}, 0x0B (Divisor)=0x{1:X2}, 0x13 (MainCtrl)=0x{2:X2}, 0x14 (FanCtl)=0x{3:X2} (Polarity={4})\r\n",
                             reg0C, reg0B, reg13, reg14, ((reg14 & 0x80) == 0 && reg14 != 0xFF) ? "Active-Low/Inverted" : "Active-High/Direct");
-                        sb.AppendFormat("Fan 1: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x0D=0x{2:X2}, 0x18=0x{3:X2} -> RPM={4}\r\n", reg15, reg63, ReadSuperIoHwReg(0x0D), ReadSuperIoHwReg(0x18), ReadSuperIoFanRpm(1));
-                        sb.AppendFormat("Fan 2: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x0E=0x{2:X2}, 0x19=0x{3:X2} -> RPM={4}\r\n", reg16, reg6B, ReadSuperIoHwReg(0x0E), ReadSuperIoHwReg(0x19), ReadSuperIoFanRpm(2));
-                        sb.AppendFormat("Fan 3: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x0F=0x{2:X2}, 0x1A=0x{3:X2} -> RPM={4}\r\n", reg17, reg73, ReadSuperIoHwReg(0x0F), ReadSuperIoHwReg(0x1A), ReadSuperIoFanRpm(3));
-                        byte reg7F = ReadSuperIoHwReg(0x7F);
-                        byte reg7B = ReadSuperIoHwReg(0x7B);
-                        byte regA7 = ReadSuperIoHwReg(0xA7);
-                        byte regA3 = ReadSuperIoHwReg(0xA3);
-                        byte regAF = ReadSuperIoHwReg(0xAF);
-                        byte regAB = ReadSuperIoHwReg(0xAB);
-                        sb.AppendFormat("Fan 4: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x80=0x{2:X2}, 0x81=0x{3:X2} -> RPM={4}\r\n", reg7F, reg7B, ReadSuperIoHwReg(0x80), ReadSuperIoHwReg(0x81), ReadSuperIoFanRpm(4));
-                        sb.AppendFormat("Fan 5: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x82=0x{2:X2}, 0x83=0x{3:X2} -> RPM={4}\r\n", regA7, regA3, ReadSuperIoHwReg(0x82), ReadSuperIoHwReg(0x83), ReadSuperIoFanRpm(5));
-                        sb.AppendFormat("Fan 6: PWM=0x{0:X2}, ExtPWM=0x{1:X2}, Tach 0x4C=0x{2:X2}, 0x4D=0x{3:X2} -> RPM={4}\r\n", regAF, regAB, ReadSuperIoHwReg(0x4C), ReadSuperIoHwReg(0x4D), ReadSuperIoFanRpm(6));
+                        int maxDumpCh = hasDumpSpec ? dumpSpec.MaxTachChannels : 6;
+                        for (int ch = 1; ch <= maxDumpCh; ch++)
+                        {
+                            byte tLsb, tMsb;
+                            TryGetSuperIoTachRegisters(SuperIoChipId, ch, out tLsb, out tMsb);
+                            byte pCtl, pExt;
+                            if (TryGetSuperIoPwmRegisters(SuperIoChipId, ch, out pCtl, out pExt))
+                            {
+                                sb.AppendFormat("Fan {0}: PWM(0x{1:X2})=0x{2:X2}, ExtPWM(0x{3:X2})=0x{4:X2}, Tach(0x{5:X2}/0x{6:X2})=0x{7:X2}/0x{8:X2} -> RPM={9}\r\n",
+                                    ch, pCtl, ReadSuperIoHwReg(pCtl), pExt, ReadSuperIoHwReg(pExt),
+                                    tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                            }
+                            else
+                            {
+                                sb.AppendFormat("Fan {0}: [Tach-Only] Tach(0x{1:X2}/0x{2:X2})=0x{3:X2}/0x{4:X2} -> RPM={5}\r\n",
+                                    ch, tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                            }
+                        }
                         sb.AppendFormat("Temps: 0x29={0}C (Temp1), 0x2A={1}C (Temp2), 0x2B={2}C (Temp3/CPU), 0x2C={3}C (Temp4/Amb)\r\n", t29, t2A, t2B, t2C);
                     }
                 }
@@ -693,6 +785,13 @@ namespace MiniFanControl
         private void CaptureInitialSuperIoBiosStateIfNeeded()
         {
             if (_biosSnapshot.HasCapturedSuperIo || SuperIoBaseAddr == 0) return;
+            byte c4, e4, c5, e5, c6, e6;
+            byte rCh4Ctl = TryGetSuperIoPwmRegisters(SuperIoChipId, 4, out c4, out e4) ? ReadSuperIoHwReg(c4) : (byte)0xFF;
+            byte rCh4Ext = TryGetSuperIoPwmRegisters(SuperIoChipId, 4, out c4, out e4) ? ReadSuperIoHwReg(e4) : (byte)0xFF;
+            byte rCh5Ctl = TryGetSuperIoPwmRegisters(SuperIoChipId, 5, out c5, out e5) ? ReadSuperIoHwReg(c5) : (byte)0xFF;
+            byte rCh5Ext = TryGetSuperIoPwmRegisters(SuperIoChipId, 5, out c5, out e5) ? ReadSuperIoHwReg(e5) : (byte)0xFF;
+            byte rCh6Ctl = TryGetSuperIoPwmRegisters(SuperIoChipId, 6, out c6, out e6) ? ReadSuperIoHwReg(c6) : (byte)0xFF;
+            byte rCh6Ext = TryGetSuperIoPwmRegisters(SuperIoChipId, 6, out c6, out e6) ? ReadSuperIoHwReg(e6) : (byte)0xFF;
             _biosSnapshot.TryCaptureSuperIo(
                 ReadSuperIoHwReg(0x15),
                 ReadSuperIoHwReg(0x16),
@@ -700,12 +799,12 @@ namespace MiniFanControl
                 ReadSuperIoHwReg(0x63),
                 ReadSuperIoHwReg(0x6B),
                 ReadSuperIoHwReg(0x73),
-                ReadSuperIoHwReg(0x7F),
-                ReadSuperIoHwReg(0x7B),
-                ReadSuperIoHwReg(0xA7),
-                ReadSuperIoHwReg(0xA3),
-                ReadSuperIoHwReg(0xAF),
-                ReadSuperIoHwReg(0xAB));
+                rCh4Ctl,
+                rCh4Ext,
+                rCh5Ctl,
+                rCh5Ext,
+                rCh6Ctl,
+                rCh6Ext);
         }
 
         private void CaptureInitialEcBiosStateIfNeeded()
@@ -819,7 +918,7 @@ namespace MiniFanControl
                 {
                     if (!WriteSuperIoHwReg(0x73, _biosSnapshot.SioReg73, authority)) allOk = false;
                 }
-                if (!RestoreExtendedSuperIoChannels(ComputeSafeSuperIoFallbackPct(0, thermalLoadContext), authority)) allOk = false;
+                if (!RestoreExtendedSuperIoChannels(ComputeSafeSuperIoFallbackPct(0, thermalLoadContext), authority, false)) allOk = false;
                 return allOk;
             }
 
@@ -865,17 +964,58 @@ namespace MiniFanControl
             {
                 if (!WriteSuperIoHwReg(0x73, safeDuty, authority)) allOk = false;
             }
-            if (!RestoreExtendedSuperIoChannels(safePct, authority)) allOk = false;
+            if (!RestoreExtendedSuperIoChannels(safePct, authority, false)) allOk = false;
 
             return allOk;
         }
 
         /// <summary>
-        /// Restores or applies safe thermal fallback duty to touched/mapped extended Super I/O
-        /// channels Ch4..Ch6 (0x7F/0x7B, 0xA7/0xA3, 0xAF/0xAB) without ever disturbing unused
-        /// extended registers on 2-fan boards.
+        /// Restores a single physical Super I/O channel (1..6) back to its exact captured untouched BIOS state
+        /// (SmartGuardian Auto Bit 7 = 1 OR original BIOS manual duty). Used during per-channel Tier 2 pairing
+        /// so every probed channel returns cleanly to its pre-test BIOS registers without disturbing other channels.
         /// </summary>
-        private bool RestoreExtendedSuperIoChannels(int safePct, HardwareWriteAuthority authority)
+        private bool RestoreSingleSuperIoChannelFromBiosSnapshot(int physicalChannel, HardwareWriteAuthority authority)
+        {
+            if (SuperIoBaseAddr == 0) return true;
+            if (!CanPerformHardwareWrite(authority)) return false;
+            byte ctlReg, extReg;
+            if (!TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
+
+            ushort addrPort = (ushort)(SuperIoBaseAddr + 5);
+            ushort dataPort = (ushort)(SuperIoBaseAddr + 6);
+
+            byte capCtl, capExt;
+            bool hasCap = _biosSnapshot.TryGetCapturedChannel(physicalChannel, out capCtl, out capExt);
+            if (hasCap && capCtl != 0xFF && (capCtl & 0x80) != 0)
+            {
+                // Restore original BIOS SmartGuardian Auto mode
+                WritePortByte(addrPort, ctlReg);
+                WritePortByte(dataPort, capCtl);
+                if (_isSimulatedMode && !SimulateSuperIoWriteFailure) _simulatedSioRegs[ctlReg] = capCtl;
+                byte rb = ReadSuperIoHwReg(ctlReg);
+                return (rb == capCtl) || ((rb & 0x80) != 0 && rb != 0xFF);
+            }
+
+            // BIOS booted this channel in Manual mode: restore exact captured duty (or safe 35% fallback if unavailable)
+            byte restoreDuty = (hasCap && capExt != 0xFF)
+                ? capExt
+                : EncodeSuperIoDuty(ComputeSafeSuperIoFallbackPct(0, false), IsSuperIoPwmInverted());
+            byte restoreCtl = (hasCap && capCtl != 0xFF)
+                ? (byte)(capCtl & 0x7F)
+                : (physicalChannel <= 3 ? (byte)((restoreDuty * 127) / 255) : (byte)0x00);
+
+            WritePortByte(addrPort, ctlReg);
+            WritePortByte(dataPort, restoreCtl);
+            if (_isSimulatedMode && !SimulateSuperIoWriteFailure) _simulatedSioRegs[ctlReg] = restoreCtl;
+            return WriteSuperIoHwReg(extReg, restoreDuty, authority);
+        }
+
+        /// <summary>
+        /// Restores or applies safe thermal fallback duty to touched/mapped extended Super I/O
+        /// channels Ch4..Ch6 using the chip-specific register table (IT8665 0x1E/0x1F/0x92 vs
+        /// standard 0x7F/0xA7/0xAF) without ever disturbing unused extended registers on 2-fan boards.
+        /// </summary>
+        private bool RestoreExtendedSuperIoChannels(int safePct, HardwareWriteAuthority authority, bool restoreExactCapturedManual)
         {
             if (SuperIoBaseAddr == 0) return true;
             bool allOk = true;
@@ -901,7 +1041,7 @@ namespace MiniFanControl
                 if (!_sioChannelWritten[ch] && !mapped) continue;
 
                 byte ctlReg, extReg;
-                if (!TryGetSuperIoPwmRegisters(ch, out ctlReg, out extReg)) continue;
+                if (!TryGetSuperIoPwmRegisters(SuperIoChipId, ch, out ctlReg, out extReg)) continue;
 
                 byte capCtl, capExt;
                 bool hasCap = _biosSnapshot.TryGetCapturedChannel(ch, out capCtl, out capExt);
@@ -910,44 +1050,70 @@ namespace MiniFanControl
                     // Restore original BIOS SmartGuardian Auto mode for this extended channel
                     WritePortByte(addrPort, ctlReg);
                     WritePortByte(dataPort, capCtl);
-                    if (_isSimulatedMode) _simulatedSioRegs[ctlReg] = capCtl;
+                    if (_isSimulatedMode && !SimulateSuperIoWriteFailure) _simulatedSioRegs[ctlReg] = capCtl;
                     continue;
                 }
 
-                // Manual-mode BIOS baseline: restore safe temperature-aware fallback duty
+                // Manual-mode BIOS baseline: restore exact captured duty if requested (pairing) or safe thermal fallback
                 byte curCtl = hasCap && capCtl != 0xFF ? capCtl : ReadSuperIoHwReg(ctlReg);
                 if (curCtl == 0xFF && ReadSuperIoHwReg(extReg) == 0xFF) continue;
                 byte manualCtl = (curCtl != 0xFF) ? (byte)(curCtl & 0x7F) : (byte)0x00;
+                byte targetDuty = (restoreExactCapturedManual && hasCap && capExt != 0xFF) ? capExt : safeDuty;
                 WritePortByte(addrPort, ctlReg);
                 WritePortByte(dataPort, manualCtl);
-                if (_isSimulatedMode) _simulatedSioRegs[ctlReg] = manualCtl;
-                if (!WriteSuperIoHwReg(extReg, safeDuty, authority)) allOk = false;
+                if (_isSimulatedMode && !SimulateSuperIoWriteFailure) _simulatedSioRegs[ctlReg] = manualCtl;
+                if (!WriteSuperIoHwReg(extReg, targetDuty, authority)) allOk = false;
             }
             return allOk;
         }
 
         /// <summary>
+        /// Resolves chip-specific 16-bit tachometer (LSB, MSB) registers for physical channels 1..6.
+        /// IT8625E/IT8665E use 0x93/0x94 for Ch6 (IT87_REG_FAN_8665); other 6-fan chips use 0x4C/0x4D.
+        /// Enforces per-chip MaxTachChannels when chipId is known.
+        /// </summary>
+        public static bool TryGetSuperIoTachRegisters(ushort chipId, int physicalChannel, out byte lsbReg, out byte msbReg)
+        {
+            lsbReg = 0x00;
+            msbReg = 0x00;
+            if (physicalChannel < 1 || physicalChannel > 6) return false;
+
+            bool use8665Fan6 = false;
+            if (chipId != 0)
+            {
+                SuperIoChipSpec spec;
+                if (TryGetSuperIoChipSpec(chipId, out spec))
+                {
+                    if (physicalChannel > spec.MaxTachChannels) return false;
+                    use8665Fan6 = spec.Use8665Fan6Tach;
+                }
+            }
+
+            switch (physicalChannel)
+            {
+                case 1: lsbReg = 0x0D; msbReg = 0x18; return true;
+                case 2: lsbReg = 0x0E; msbReg = 0x19; return true;
+                case 3: lsbReg = 0x0F; msbReg = 0x1A; return true;
+                case 4: lsbReg = 0x80; msbReg = 0x81; return true;
+                case 5: lsbReg = 0x82; msbReg = 0x83; return true;
+                case 6:
+                    lsbReg = use8665Fan6 ? (byte)0x93 : (byte)0x4C;
+                    msbReg = use8665Fan6 ? (byte)0x94 : (byte)0x4D;
+                    return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>
         /// Reads raw 16-bit tachometer RPM directly from physical IT86xx/IT87xx Super I/O channel (1..6)
-        /// without any legacy 2-fan Ch1/Ch2/Ch3 fallback aliasing. Used for multi-fan discovery (3+ fan NAS)
-        /// and explicit Super I/O channel-mapped profiles.
+        /// using the chip-specific tachometer register table without legacy 2-fan Ch1/Ch2/Ch3 fallback aliasing.
         /// </summary>
         public int ReadSuperIoDirectChannelRpm(int physicalChannel)
         {
-            if (SuperIoBaseAddr == 0 || physicalChannel < 1 || physicalChannel > 6) return 0;
+            byte lsbReg, msbReg;
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoTachRegisters(SuperIoChipId, physicalChannel, out lsbReg, out msbReg)) return 0;
             try
             {
-                byte lsbReg, msbReg;
-                switch (physicalChannel)
-                {
-                    case 1: lsbReg = 0x0D; msbReg = 0x18; break;
-                    case 2: lsbReg = 0x0E; msbReg = 0x19; break;
-                    case 3: lsbReg = 0x0F; msbReg = 0x1A; break;
-                    case 4: lsbReg = 0x80; msbReg = 0x81; break;
-                    case 5: lsbReg = 0x82; msbReg = 0x83; break;
-                    case 6: lsbReg = 0x4C; msbReg = 0x4D; break;
-                    default: return 0;
-                }
-
                 byte hi1 = ReadSuperIoHwReg(msbReg);
                 byte lo1 = ReadSuperIoHwReg(lsbReg);
                 byte hi2 = ReadSuperIoHwReg(msbReg);
@@ -967,14 +1133,15 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Scans all 6 physical IT86xx/IT87xx Super I/O tachometer channels non-destructively
-        /// and returns every channel currently reporting valid RPM > 0 (e.g. [1, 2, 3] on 3-fan NAS boards).
+        /// Scans all chip-supported physical IT86xx/IT87xx Super I/O tachometer channels non-destructively
+        /// and returns every channel currently reporting valid RPM > 0 (e.g. [2, 3, 4] on 3-fan NAS boards).
         /// </summary>
         public int[] DiscoverActiveSuperIoChannels()
         {
             List<int> active = new List<int>(6);
             if (SuperIoBaseAddr == 0) return active.ToArray();
-            for (int ch = 1; ch <= 6; ch++)
+            int maxCh = (SuperIoChipId != 0) ? GetSuperIoMaxTachChannels(SuperIoChipId) : 6;
+            for (int ch = 1; ch <= maxCh; ch++)
             {
                 if (ReadSuperIoDirectChannelRpm(ch) > 0)
                 {
@@ -985,34 +1152,66 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Resolves standard ITE IT86xx/IT87xx Super I/O PWM Control (IT87_REG_PWM) and
-        /// 8-bit Extended Duty (IT87_REG_PWM_DUTY) registers for physical channels 1..6.
-        /// Matches Linux it87.c and LibreHardwareMonitor IT87XX register tables.
+        /// Resolves standard (non-IT8665) ITE Super I/O PWM Control &amp; Duty registers for channels 1..6.
+        /// Prefer the chip-specific overload <see cref="TryGetSuperIoPwmRegisters(ushort, int, out byte, out byte)"/>.
         /// </summary>
         public static bool TryGetSuperIoPwmRegisters(int physicalChannel, out byte ctlReg, out byte extReg)
         {
+            return TryGetSuperIoPwmRegisters(0, physicalChannel, out ctlReg, out extReg);
+        }
+
+        /// <summary>
+        /// Resolves chip-specific ITE IT86xx/IT87xx Super I/O PWM Control (IT87_REG_PWM vs IT87_REG_PWM_8665)
+        /// and 8-bit Extended Duty (IT87_REG_PWM_DUTY) registers, enforcing each chip's exact MaxPwmChannels:
+        /// - IT8613E / IT8622E (5 PWM): Ch1..Ch5 control = {0x15, 0x16, 0x17, 0x1E, 0x1F}; Ch6 disabled.
+        /// - IT8625E / IT8665E (6 PWM): Ch1..Ch6 control = {0x15, 0x16, 0x17, 0x1E, 0x1F, 0x92}.
+        /// - IT8620E / IT8628E / IT8686E / IT8688E / IT8689E / IT8696E (6 PWM): {0x15, 0x16, 0x17, 0x7F, 0xA7, 0xAF}.
+        /// - IT8720F / IT8721F / IT8728F / IT8655E / IT8733E / IT8771E / IT8772E (3 PWM): Ch1..Ch3 only.
+        /// </summary>
+        public static bool TryGetSuperIoPwmRegisters(ushort chipId, int physicalChannel, out byte ctlReg, out byte extReg)
+        {
+            ctlReg = 0x00;
+            extReg = 0x00;
+            if (physicalChannel < 1 || physicalChannel > 6) return false;
+
+            bool use8665Map = false;
+            if (chipId != 0)
+            {
+                SuperIoChipSpec spec;
+                if (TryGetSuperIoChipSpec(chipId, out spec))
+                {
+                    if (physicalChannel > spec.MaxPwmChannels) return false;
+                    use8665Map = spec.Use8665PwmMap;
+                }
+                else
+                {
+                    // Unknown/unlisted chip ID: restrict to legacy 3-channel PWM registers fail-closed
+                    if (physicalChannel > 3) return false;
+                }
+            }
+
             switch (physicalChannel)
             {
                 case 1: ctlReg = 0x15; extReg = 0x63; return true;
                 case 2: ctlReg = 0x16; extReg = 0x6B; return true;
                 case 3: ctlReg = 0x17; extReg = 0x73; return true;
-                case 4: ctlReg = 0x7F; extReg = 0x7B; return true;
-                case 5: ctlReg = 0xA7; extReg = 0xA3; return true;
-                case 6: ctlReg = 0xAF; extReg = 0xAB; return true;
-                default: ctlReg = 0x00; extReg = 0x00; return false;
+                case 4: ctlReg = use8665Map ? (byte)0x1E : (byte)0x7F; extReg = 0x7B; return true;
+                case 5: ctlReg = use8665Map ? (byte)0x1F : (byte)0xA7; extReg = 0xA3; return true;
+                case 6: ctlReg = use8665Map ? (byte)0x92 : (byte)0xAF; extReg = 0xAB; return true;
+                default: return false;
             }
         }
 
         /// <summary>
         /// Reads PWM duty percentage and manual/SmartGuardian state for a specific physical IT86xx/IT87xx
-        /// channel (Ch1=0x15/0x63, Ch2=0x16/0x6B, Ch3=0x17/0x73, Ch4=0x7F/0x7B, Ch5=0xA7/0xA3, Ch6=0xAF/0xAB).
+        /// channel using the chip-specific control &amp; duty register map.
         /// </summary>
         public bool ReadSuperIoChannelDuty(int physicalChannel, out int dutyPct, out bool isManual)
         {
             dutyPct = 0;
             isManual = false;
             byte ctlReg, extReg;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(physicalChannel, out ctlReg, out extReg)) return false;
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
 
             byte ctlVal = ReadSuperIoHwReg(ctlReg);
             byte extVal = ReadSuperIoHwReg(extReg);
@@ -1025,20 +1224,20 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Writes manual PWM duty to a single physical IT86xx/IT87xx channel (1..6) independently
-        /// without mirroring or clobbering adjacent channels (required for 3+ fan NAS boards like AOOSTAR WTR MAX
-        /// where rear HDD bay fans are commonly wired to Ch4 0x7F/0x7B or Ch5 0xA7/0xA3).
+        /// Writes manual PWM duty to a single physical IT86xx/IT87xx channel independently using the
+        /// chip-specific register map (e.g. IT8613E Ch4=0x1E/0x7B, Ch5=0x1F/0xA3; IT8620E Ch4=0x7F/0x7B)
+        /// without mirroring or clobbering adjacent channels.
         /// </summary>
         public bool WriteSuperIoChannelDuty(int physicalChannel, int pct, HardwareWriteAuthority authority)
         {
             byte ctlReg, extReg;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(physicalChannel, out ctlReg, out extReg)) return false;
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
             if (!CanPerformHardwareWrite(authority)) return false;
 
             ushort addrPort = (ushort)(SuperIoBaseAddr + 5);
             ushort dataPort = (ushort)(SuperIoBaseAddr + 6);
 
-            // Fail-closed guard for extended channels (Ch4..Ch6): refuse writes if registers read back 0xFF/0xFF (unimplemented on older 3-ch IT87)
+            // Fail-closed guard for extended channels (Ch4..Ch6): refuse writes if registers read back 0xFF/0xFF (unimplemented on board/chip)
             byte prevCtl = ReadSuperIoHwReg(ctlReg);
             byte prevExt = ReadSuperIoHwReg(extReg);
             if (physicalChannel >= 4 && prevCtl == 0xFF && prevExt == 0xFF) return false;
@@ -1061,8 +1260,9 @@ namespace MiniFanControl
 
             byte duty = EncodeSuperIoDuty(pct, IsSuperIoPwmInverted());
             // For Ch1..Ch3 keep synced 7-bit duty in Bits 6:0 (proven on IT8613E TS-12C / WTR MAX APU & SYS).
-            // For Ch4..Ch6 (FEAT_NEWER_AUTOPWM: 0x7F/0xA7/0xAF), clear Bit 7 to enter Software Manual mode
-            // while preserving Bits 6:0 temperature-source mux bits, then write 8-bit duty to 0x7B/0xA3/0xAB.
+            // For Ch4..Ch6 (FEAT_NEWER_AUTOPWM: IT8613E/8622E/8625E/8665E 0x1E/0x1F/0x92 or IT8620E/8628E/8686E+ 0x7F/0xA7/0xAF),
+            // clear Bit 7 to enter Software Manual mode while preserving Bits 6:0 temperature-source mux bits,
+            // then write 8-bit duty to 0x7B/0xA3/0xAB.
             byte targetCtl = (physicalChannel <= 3)
                 ? (byte)((duty * 127) / 255)
                 : (byte)(prevCtl != 0xFF ? (prevCtl & 0x7F) : 0x00);
@@ -1094,15 +1294,16 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Builds a concise single-line summary of all Super I/O tachometer channels and PWM registers (Ch1..Ch6)
+        /// Builds a concise single-line summary of all chip-supported Super I/O tachometer &amp; PWM channels
         /// for inclusion in community GitHub hardware reports (helps verify 3-6 fan NAS channel mappings).
         /// </summary>
         public string BuildSuperIoChannelSummary()
         {
             if (SuperIoBaseAddr == 0) return "none";
             StringBuilder sb = new StringBuilder();
+            int maxCh = (SuperIoChipId != 0) ? GetSuperIoMaxTachChannels(SuperIoChipId) : 6;
             sb.AppendFormat(CultureInfo.InvariantCulture, "IT{0:X4}@0x{1:X4} [", SuperIoChipId, SuperIoBaseAddr);
-            for (int ch = 1; ch <= 6; ch++)
+            for (int ch = 1; ch <= maxCh; ch++)
             {
                 if (ch > 1) sb.Append(", ");
                 int rpm = ReadSuperIoDirectChannelRpm(ch);
@@ -1124,23 +1325,24 @@ namespace MiniFanControl
         internal bool SimulatePairingRestoreFailure = false;
 
         /// <summary>
-        /// Tier 2 Safe Super I/O Live Pairing Test:
+        /// Tier 2 Per-Channel Safe Super I/O Live Pairing Test:
         /// Verifies datasheet-standard ITE IT86xx/IT87xx Super I/O control on an unlisted board by:
-        /// 1) Discovering all active tachometer channels (Ch1..Ch6) non-destructively.
-        /// 2) Capturing the untouched BIOS SmartGuardian / PWM registers.
-        /// 3) Issuing a single bounded PWM probe write on one writable active channel (Ch1..Ch6),
-        ///    confirming register read-back (and observing any RPM response), then immediately restoring
-        ///    the captured BIOS state with bounded retry verification.
-        /// 4) ONLY when both probe read-back AND BIOS restore succeed, persists the board-DMI + ChipID +
-        ///    BaseAddr authorization in HardwareUnlockStore and returns a frozen VerifiedStandardSuperIo
-        ///    DeviceProfile with independent channel mappings (clearly marked User-Paired, not bench-verified).
+        /// 1) Discovering all active tachometer channels within the chip's MaxTachChannels non-destructively.
+        /// 2) Capturing the untouched BIOS SmartGuardian / PWM registers across all chip-supported channels.
+        /// 3) Independently probing every discovered PWM-capable channel (within MaxPwmChannels) with a
+        ///    single bounded duty write (50–85%), verifying register read-back, and restoring that channel's
+        ///    exact captured BIOS state with bounded retry verification.
+        /// 4) Authorizing ONLY the specific channels that passed both probe read-back AND verified BIOS
+        ///    restore (keeping failed or tach-only channels strictly read-only). Withholds ALL authorization
+        ///    if any touched channel's BIOS restore cannot be verified.
         /// </summary>
-        public bool RunSafeSuperIoPairingTest(SystemHardwareInfo sysInfo, out DeviceProfile verifiedProfile, out string summary)
+        public bool RunSafeSuperIoPairingTest(SystemHardwareInfo sysInfo, out DeviceProfile verifiedProfile, out string summary, Action heartbeatCallback = null)
         {
             verifiedProfile = null;
             summary = "";
 
-            if (SuperIoBaseAddr == 0 || !IsSupportedStandardSuperIoChip(SuperIoChipId))
+            SuperIoChipSpec chipSpec;
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoChipSpec(SuperIoChipId, out chipSpec))
             {
                 summary = string.Format("No supported standard ITE Super I/O chip detected (ChipId=0x{0:X4}, Base=0x{1:X4}).", SuperIoChipId, SuperIoBaseAddr);
                 return false;
@@ -1150,6 +1352,8 @@ namespace MiniFanControl
                 summary = "Cannot run safe pairing test while cross-session Global\\Access_EC synchronization is unavailable.";
                 return false;
             }
+
+            if (heartbeatCallback != null) { try { heartbeatCallback(); } catch { } }
 
             int[] activeChannels;
             using (var lockScope = EcBusMutex.AcquireEc(60))
@@ -1164,132 +1368,184 @@ namespace MiniFanControl
 
             if (activeChannels.Length == 0)
             {
-                summary = string.Format("ITE IT{0:X4} detected at 0x{1:X4}, but no active fan tachometer channels (>0 RPM) were observed.", SuperIoChipId, SuperIoBaseAddr);
+                summary = string.Format("ITE {0} (0x{1:X4}) detected at 0x{2:X4}, but no active fan tachometer channels (>0 RPM) were observed.",
+                    chipSpec.ModelName, SuperIoChipId, SuperIoBaseAddr);
                 return false;
             }
 
-            int testCh = 0;
+            List<int> pwmCandidates = new List<int>(activeChannels.Length);
+            List<int> tachOnlyChannels = new List<int>();
             for (int i = 0; i < activeChannels.Length; i++)
             {
-                if (activeChannels[i] >= 1 && activeChannels[i] <= 3)
-                {
-                    testCh = activeChannels[i];
-                    break;
-                }
+                int ch = activeChannels[i];
+                if (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
+                    pwmCandidates.Add(ch);
+                else
+                    tachOnlyChannels.Add(ch);
             }
-            if (testCh == 0)
+            if (pwmCandidates.Count == 0)
             {
-                for (int i = 0; i < activeChannels.Length; i++)
-                {
-                    if (activeChannels[i] >= 4 && activeChannels[i] <= 6)
-                    {
-                        testCh = activeChannels[i];
-                        break;
-                    }
-                }
-            }
-            if (testCh == 0)
-            {
-                summary = string.Format("Detected {0} tachometer channel(s) on ITE IT{1:X4}, but none are on writable PWM channels 1..6.", activeChannels.Length, SuperIoChipId);
+                summary = string.Format("Detected {0} tachometer channel(s) on ITE {1}, but none are within its {2} PWM-capable channel(s).",
+                    activeChannels.Length, chipSpec.ModelName, chipSpec.MaxPwmChannels);
                 return false;
             }
 
-            DeviceProfile candidateProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo);
-            if (candidateProfile == null)
+            // Build temporary full-candidate profile strictly for scoped per-channel write probing
+            DeviceProfile probeProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, pwmCandidates.ToArray());
+            if (probeProfile == null)
             {
-                summary = "Failed to construct verified Super I/O profile descriptor.";
+                summary = "Failed to construct Super I/O pairing probe profile descriptor.";
                 return false;
             }
 
             DeviceProfile originalProfile = Profile;
-            int baselineRpm = 0;
-            int probeRpm = 0;
-            int baselinePct = 0;
-            bool baselineManual = false;
-            bool writeOk = false;
-            bool restoredOk = false;
+            List<int> verifiedWritable = new List<int>(pwmCandidates.Count);
+            List<int> rejectedChannels = new List<int>();
+            List<string> channelNotes = new List<string>(pwmCandidates.Count);
+            int failedRestoreChannel = 0;
 
             try
             {
-                using (var lockScope = EcBusMutex.AcquireEc(100))
+                // Capture untouched BIOS state once before touching any channel
+                using (var snapScope = EcBusMutex.AcquireEc(100))
                 {
-                    if (!lockScope.Acquired)
+                    if (!snapScope.Acquired)
                     {
-                        summary = "Could not acquire Global\\Access_EC mutex for pairing write test.";
+                        summary = "Could not acquire Global\\Access_EC mutex to snapshot BIOS fan registers.";
                         return false;
                     }
-
                     CaptureInitialSuperIoBiosStateIfNeeded();
-                    baselineRpm = ReadSuperIoDirectChannelRpm(testCh);
-                    ReadSuperIoChannelDuty(testCh, out baselinePct, out baselineManual);
-
-                    // Pick a safe probe duty (+15% above baseline, clamped to 50..85%, never 0% or 100%)
-                    int probePct = (baselinePct >= 75) ? 55 : Math.Max(50, Math.Min(85, baselinePct + 15));
-
-                    // Temporarily authorize the candidate profile strictly for this scoped write test
-                    Profile = candidateProfile;
-                    writeOk = WriteSuperIoChannelDuty(testCh, probePct, HardwareWriteAuthority.Normal);
                 }
 
-                if (writeOk && !_isSimulatedMode)
+                // Probe and restore EVERY discovered PWM-capable channel independently
+                for (int ci = 0; ci < pwmCandidates.Count; ci++)
                 {
-                    Thread.Sleep(1500);
-                }
+                    int testCh = pwmCandidates[ci];
+                    if (heartbeatCallback != null) { try { heartbeatCallback(); } catch { } }
 
-                // Restore BIOS state with bounded retry backoff so transient bus contention never leaves
-                // the fan at probe duty or misreports a failed restore as verified.
-                const int maxRestoreAttempts = 3;
-                for (int attempt = 0; attempt < maxRestoreAttempts && !restoredOk; attempt++)
-                {
-                    if (attempt > 0 && !_isSimulatedMode)
+                    int baselineRpm = 0;
+                    int probeRpm = 0;
+                    bool probeRpmCaptured = false;
+                    int baselinePct = 0;
+                    bool baselineManual = false;
+                    bool writeOk = false;
+                    bool restoredOk = false;
+
+                    using (var lockScope = EcBusMutex.AcquireEc(100))
                     {
-                        Thread.Sleep(attempt * 50);
-                    }
-                    using (var lockScope = EcBusMutex.AcquireEc(150))
-                    {
-                        if (lockScope.Acquired)
+                        if (!lockScope.Acquired)
                         {
-                            if (attempt == 0)
+                            rejectedChannels.Add(testCh);
+                            channelNotes.Add(string.Format("Ch{0} skipped (bus busy)", testCh));
+                            continue;
+                        }
+
+                        baselineRpm = ReadSuperIoDirectChannelRpm(testCh);
+                        ReadSuperIoChannelDuty(testCh, out baselinePct, out baselineManual);
+
+                        // Pick a safe bounded probe duty (+15% above baseline, clamped 50..85%, never 0% or 100%)
+                        int probePct = (baselinePct >= 75) ? 55 : Math.Max(50, Math.Min(85, baselinePct + 15));
+
+                        Profile = probeProfile;
+                        writeOk = WriteSuperIoChannelDuty(testCh, probePct, HardwareWriteAuthority.Normal);
+                    }
+
+                    if (writeOk && !_isSimulatedMode)
+                    {
+                        // Slice settle wait into 250 ms chunks with watchdog keep-alive pulses
+                        int waitMs = (pwmCandidates.Count == 1) ? 1250 : 1000;
+                        for (int elapsed = 0; elapsed < waitMs; elapsed += 250)
+                        {
+                            if (heartbeatCallback != null) { try { heartbeatCallback(); } catch { } }
+                            Thread.Sleep(250);
+                        }
+                    }
+
+                    if (writeOk)
+                    {
+                        const int maxRestoreAttempts = 3;
+                        for (int attempt = 0; attempt < maxRestoreAttempts && !restoredOk; attempt++)
+                        {
+                            if (attempt > 0 && !_isSimulatedMode)
                             {
-                                probeRpm = ReadSuperIoDirectChannelRpm(testCh);
+                                Thread.Sleep(attempt * 50);
                             }
-                            if (!SimulatePairingRestoreFailure)
+                            if (heartbeatCallback != null) { try { heartbeatCallback(); } catch { } }
+                            using (var lockScope = EcBusMutex.AcquireEc(150))
                             {
-                                restoredOk = ApplySafeSuperIoFallback(false, null, HardwareWriteAuthority.SafetyFailsafe);
+                                if (lockScope.Acquired)
+                                {
+                                    if (!probeRpmCaptured)
+                                    {
+                                        probeRpm = ReadSuperIoDirectChannelRpm(testCh);
+                                        probeRpmCaptured = true;
+                                    }
+                                    if (!SimulatePairingRestoreFailure)
+                                    {
+                                        restoredOk = RestoreSingleSuperIoChannelFromBiosSnapshot(testCh, HardwareWriteAuthority.SafetyFailsafe);
+                                    }
+                                }
                             }
                         }
+
+                        if (!restoredOk)
+                        {
+                            failedRestoreChannel = testCh;
+                            break;
+                        }
+
+                        verifiedWritable.Add(testCh);
+                        int deltaRpm = (probeRpmCaptured && probeRpm > 0 && baselineRpm > 0) ? Math.Abs(probeRpm - baselineRpm) : 0;
+                        channelNotes.Add(deltaRpm >= 50
+                            ? string.Format("Ch{0} OK ({1}->{2} RPM)", testCh, baselineRpm, probeRpm)
+                            : string.Format("Ch{0} OK (reg verified)", testCh));
+                    }
+                    else
+                    {
+                        rejectedChannels.Add(testCh);
+                        channelNotes.Add(string.Format("Ch{0} read-only (rejected)", testCh));
                     }
                 }
             }
             finally
             {
                 Profile = originalProfile;
+                if (heartbeatCallback != null) { try { heartbeatCallback(); } catch { } }
             }
 
-            if (!writeOk)
+            if (failedRestoreChannel != 0)
             {
-                summary = string.Format("Pairing test aborted: ITE IT{0:X4} Channel {1} rejected PWM register read-back. Restored original BIOS state ({2}).",
-                    SuperIoChipId, testCh, restoredOk ? "OK" : "Retry Needed");
+                summary = string.Format("Pairing test did not unlock control: ITE {0} Ch{1} probe succeeded, but BIOS state restoration could not be verified after 3 attempts (bus contention or write failure). Remaining in Safe Read-Only Mode.",
+                    chipSpec.ModelName, failedRestoreChannel);
                 return false;
             }
 
-            if (!restoredOk)
+            if (verifiedWritable.Count == 0)
             {
-                summary = string.Format("Pairing test did not unlock control: ITE IT{0:X4} Ch{1} probe succeeded, but BIOS state restoration could not be verified after 3 attempts (bus contention or write failure). Remaining in Safe Read-Only Mode.",
-                    SuperIoChipId, testCh);
+                summary = string.Format("Pairing test aborted: no writable PWM channels on ITE {0} accepted register read-back ({1}). Remaining in Safe Read-Only Mode.",
+                    chipSpec.ModelName, string.Join(", ", channelNotes.ToArray()));
                 return false;
             }
 
-            HardwareUnlockStore.AuthorizeSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr, activeChannels);
-            verifiedProfile = candidateProfile;
+            int[] verifiedWritableArr = verifiedWritable.ToArray();
+            DeviceProfile finalProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, verifiedWritableArr);
+            if (finalProfile == null)
+            {
+                summary = "Failed to construct final per-channel Super I/O profile.";
+                return false;
+            }
 
-            int deltaRpm = Math.Abs(probeRpm - baselineRpm);
-            string rpmNote = deltaRpm >= 50
-                ? string.Format("RPM responded ({0} -> {1} RPM)", baselineRpm, probeRpm)
-                : string.Format("register read-back verified (baseline {0} RPM; fixed-floor or slow-ramp fan)", baselineRpm);
+            HardwareUnlockStore.AuthorizeSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr, activeChannels, verifiedWritableArr);
+            verifiedProfile = finalProfile;
 
-            summary = string.Format("Paired standard ITE IT{0:X4} Super I/O @ 0x{1:X4} (User-Paired — board not bench-verified) with {2} active channel(s) — Ch{3} {4}; BIOS state restored cleanly.",
-                SuperIoChipId, SuperIoBaseAddr, activeChannels.Length, testCh, rpmNote);
+            string roNote = "";
+            if (rejectedChannels.Count > 0 || tachOnlyChannels.Count > 0)
+            {
+                roNote = string.Format(" ({0} channel(s) kept read-only)", rejectedChannels.Count + tachOnlyChannels.Count);
+            }
+
+            summary = string.Format("Paired standard ITE {0} Super I/O @ 0x{1:X4} (User-Paired — board not bench-verified): {2}{3}; BIOS state restored cleanly.",
+                chipSpec.ModelName, SuperIoBaseAddr, string.Join(", ", channelNotes.ToArray()), roNote);
             return true;
         }
 
