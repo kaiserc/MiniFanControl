@@ -1,0 +1,51 @@
+name: Antivirus / SmartScreen Warning
+description: Report when Windows Defender, Smart App Control, or third-party antivirus flags a MiniFanControl release file.
+title: "[Antivirus] "
+labels: ["antivirus", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Machine-learning AV engines occasionally false-flag new unsigned open-source releases (Authenticode signing via SignPath Foundation is on our roadmap).
+        1. Only download MiniFanControl from [GitHub Releases](https://github.com/kaiserc/MiniFanControl/releases).
+        2. Verify your download's SHA-256 against `SHA256SUMS.txt` or `gh attestation verify`.
+        3. Please also submit the file to your antivirus vendor as a false positive — only the AV vendor can clear their signature.
+        4. Note: **PawnIO 2.1.0+** is EV-signed, Windows 11 HVCI compatible, and resolves earlier FaceIT anti-cheat alerts.
+
+  - type: input
+    id: version
+    attributes:
+      label: MiniFanControl version & package
+      placeholder: v1.8.0 installer (or portable ZIP)
+    validations:
+      required: true
+
+  - type: input
+    id: av_product
+    attributes:
+      label: Antivirus / Windows security feature
+      placeholder: Microsoft Defender, Smart App Control, Malwarebytes...
+    validations:
+      required: true
+
+  - type: input
+    id: detection_name
+    attributes:
+      label: Detection name
+      placeholder: Trojan:Win32/... or PUA:Win32/...
+    validations:
+      required: true
+
+  - type: input
+    id: sha256
+    attributes:
+      label: SHA-256 of the downloaded file
+      description: "Run `Get-FileHash <file>` in PowerShell and confirm it matches `SHA256SUMS.txt` on the release page."
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional details
+      description: Flagged file path, VirusTotal link, or whether the file was quarantined vs. warned.

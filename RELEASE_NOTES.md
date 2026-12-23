@@ -1,3 +1,28 @@
+# Release Notes: MiniFanControl v1.8.0 (Acoustic Avoid Bands & Soft Max %, DDR4 Ryzen 3000–5000 Support, CapFrameX 1.9.3 Upscaler/FG Telemetry, Windows Reliability & 190/190 Suite)
+
+**MiniFanControl v1.8.0** brings major acoustic tuning refinements, full **DDR4 Ryzen 3000 / 4000 / 5000 mobile APU** telemetry support, **CapFrameX 1.9.3** passive upscaler & frame-generation multiplier telemetry, and hardened Windows desktop/NAS reliability — verified by **190/190 automated self-tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.
+
+## 🎛️ Acoustic Tuning & Curve Editor Precision
+- **Acoustic Resonance Avoid Bands (`Tools & Drivers ▾ → 🎛 Acoustic Limits`)**: Skip noisy fan-bearing or chassis harmonic bands (e.g., `42-48, 65-70`) with directional ramp-up/ramp-down hysteresis so blowers never linger at an annoying whine frequency (Test #187).
+- **Per-Fan Soft Max `%` Ceilings**: Cap normal curve peak noise (`30–100%`) independently for APU, Sys, and extra NAS fans, visualized directly on the Fan Curve canvas. **Safety guarantee:** the `≥ 90 °C` emergency 100% thermal tripwire and stall kick-start recovery always bypass both Soft Max `%` and Avoid Bands (Test #187).
+- **Axis-Lock Curve Dragging**: Hold **`Ctrl`** while dragging a curve node to lock Temperature (pure vertical `%` adjustment), **`Alt`** to lock Fan `%` (pure horizontal `°C` adjustment), or **`Shift`** to snap cleanly to `5°C / 5%` grid increments (Test #187).
+
+## 🧬 DDR4 & AMD Ryzen 3000 / 4000 / 5000 Mobile APU Support
+- **DDR4 JEDEC JC42.4 TSOD Temperature Sensing**: Automatically falls back to read-only DDR4 `0x18..0x1F` (`reg 0x05`, 13-bit signed `0.0625 °C/LSB`) thermal sensors via PawnIO `SmbusPIIX4` when DDR5 SPD5118 hubs are not present, plus fail-closed **JEDEC EE1004 SPD Page 0 recovery** (`0x36` SPA0/RPA tolerating trailing-byte NACKs on AMD PIIX4) (Test #186).
+- **Ryzen 3000/4000/5000 Cold-Room SMN & Platform Diagnostics**: Lowers `DecodeAmdSmnTemp` `CUR_TEMP_RANGE_SEL` (Bit 19) floor to `≥ 5 °C` for Picasso / Renoir / Lucienne / Cezanne-Barcelo APUs, detects APU generation (`Ryzen 3000` through `Ryzen AI 300`) in hardware reports, and trims verbose Vega CPU header strings (Tests #185–#186).
+
+## 🎮 CapFrameX 1.9.3 Passive Telemetry & Smart Game Detection
+- **Live FG Multiplier (`2x`/`3x`/`4x`) & Upscaler Versions**: Passively reads CapFrameX 1.9.3's `CFF1` (`FrameCountsV1`), `CFV1` (`FidelityFxV1` → `FSR 3.1.5` / `4.0.2`), and `CUU1` (`UpscalerUseV1` → `DLSS 3.8 + RR` / `XeSS 2.0`) shared-memory blocks with seqlock & freshness checks — 100% hook-free and zero DLL injection (Test #188).
+- **Smart Game Library Path Detection & 12s Sticky Anti-Flapping**: Recognizes Steam, Epic, GOG, Xbox, Ubisoft, EA/Origin, Amazon, and Riot game install paths (excluding store launchers like `\Epic Games\Launcher\`) and prevents OSD/workload flapping across brief Alt-Tabs and loading screens (Test #189).
+
+## 🛡️ Windows & NAS Reliability Polish
+- **OS Shutdown Service-Handoff Guard & `TaskbarCreated` Recovery**: Prevents `MiniFanControlService` restart races during Windows shutdown/reboot (ensuring clean BIOS Auto restoration) and automatically restores CPU/iGPU tray icons if `explorer.exe` restarts (Test #185).
+- **Exclude USB Storage Drives & Stable `Serial|Model` Drive Identity**: Skips external USB enclosures during SMART polling by default (configurable in `Tools & Drivers ▾`), tracks drives by enumeration-independent `Serial|Model` identity, and resets hot-removed drive slots cleanly (Test #185).
+- **Previous-Session Unexpected Exit Diagnostics**: Detects unclean exits via a lightweight session marker and inspects Windows Event Log (`wevtapi.dll`) for `.NET`/Application crashes, GPU driver TDR resets (`EventID 4101`), or power loss (`EventID 41`), logging concise diagnostics to `watchdog.log` and probe reports (Test #190).
+- **Antivirus False-Positive Form & PawnIO 2.1.0+ Tip**: Adds a structured `.github/ISSUE_TEMPLATE/antivirus.yml` report form and notes **PawnIO 2.1.0+** anti-cheat (FACEIT) compatibility inside the Kernel Driver dialog.
+
+---
+
 # Release Notes: MiniFanControl v1.7.5 (Chip-Specific ITE Super I/O Register Tables Fixing IT8613E Ch4/Ch5 0x1E/0x1F, Per-Channel Pairing Qualification, Exact BIOS Restore & 184/184 Suite)
 
 **MiniFanControl v1.7.5** delivers a critical silicon-level register-map correction and per-channel pairing upgrade following deep source-level verification against upstream Linux `frankcrawford/it87` (`it87.c`): it replaces the universal Ch4–Ch6 Super I/O register table with a **chip-specific ITE Super I/O capability & register specification** (fixing **`IT8613E` Ch4/Ch5 control registers `0x1E`/`0x1F`** for AOOSTAR WTR MAX & IT8613E NAS boards), upgrades Tier 2 pairing to **per-channel independent qualification** with watchdog keep-alive and exact BIOS manual-mode restoration, and expands the automated safety suite to **184/184 passing**.

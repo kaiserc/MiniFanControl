@@ -55,11 +55,15 @@ namespace MiniFanControl
         public bool IsAfterburnerTheme = false;
         public bool IsXmasTheme = false;
         public bool UseFahrenheit = false;
+        public int ActiveSoftMaxPct = 100;
+        public AcousticAvoidBand[] ActiveAvoidBands = null;
 
         public event EventHandler CurveModified;
         public event EventHandler BuiltInCurveDragStarted;
 
         private int _dragIndex = -1;
+        private int _dragOriginTemp = 0;
+        private int _dragOriginPct = 0;
         private int _hoverIndex = -1;
         private int _selectedIndex = -1;
         private CurvePoint[] _undoSnapshot = null;
@@ -291,9 +295,36 @@ namespace MiniFanControl
                     }
                     CaptureUndoSnapshot();
                     _dragIndex = i;
+                    _dragOriginTemp = pts[i].Temp;
+                    _dragOriginPct = pts[i].Pct;
                     Invalidate();
                     break;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Applies keyboard drag modifiers when adjusting curve control points:
+        /// - Shift: snap to clean 5°C / 5% grid increments
+        /// - Ctrl: lock Temperature axis (pure vertical fan % adjustment)
+        /// - Alt: lock Fan % axis (pure horizontal temperature adjustment)
+        /// </summary>
+        internal static void ApplyDragModifiers(int rawTemp, int rawPct, int originTemp, int originPct, Keys modifiers, out int outTemp, out int outPct)
+        {
+            outTemp = rawTemp;
+            outPct = rawPct;
+            if ((modifiers & Keys.Shift) != 0)
+            {
+                outTemp = (int)Math.Round(outTemp / 5.0) * 5;
+                outPct = (int)Math.Round(outPct / 5.0) * 5;
+            }
+            if ((modifiers & Keys.Control) != 0)
+            {
+                outTemp = originTemp;
+            }
+            else if ((modifiers & Keys.Alt) != 0)
+            {
+                outPct = originPct;
             }
         }
 
@@ -311,15 +342,12 @@ namespace MiniFanControl
                 float normX = (e.X - plot.Left) / (float)plot.Width;
                 float normY = (plot.Bottom - e.Y) / (float)plot.Height;
 
-                int newTemp = (int)Math.Round(MIN_TEMP + normX * (MAX_TEMP - MIN_TEMP));
-                int newPct = (int)Math.Round(normY * 100f);
+                int rawTemp = (int)Math.Round(MIN_TEMP + normX * (MAX_TEMP - MIN_TEMP));
+                int rawPct = (int)Math.Round(normY * 100f);
 
-                // Hold Shift to snap to clean 5°C / 5% increments
-                if ((Control.ModifierKeys & Keys.Shift) != 0)
-                {
-                    newTemp = (int)Math.Round(newTemp / 5.0) * 5;
-                    newPct = (int)Math.Round(newPct / 5.0) * 5;
-                }
+                int newTemp;
+                int newPct;
+                ApplyDragModifiers(rawTemp, rawPct, _dragOriginTemp, _dragOriginPct, Control.ModifierKeys, out newTemp, out newPct);
 
                 int minT = (_dragIndex == 0) ? MIN_TEMP : pts[_dragIndex - 1].Temp + 2;
                 int maxT = (_dragIndex == pts.Length - 1) ? MAX_TEMP : pts[_dragIndex + 1].Temp - 2;
@@ -494,6 +522,47 @@ namespace MiniFanControl
                         g.DrawString(floorLabel, AxisFont, fTxt, plot.Left + 4, yFloor - 13);
                     }
                 }
+
+                // Safety Zone 3: Acoustic Resonance Avoid Bands (if configured)
+                if (ActiveAvoidBands != null && ActiveAvoidBands.Length > 0)
+                {
+                    for (int bi = 0; bi < ActiveAvoidBands.Length; bi++)
+                    {
+                        AcousticAvoidBand band = ActiveAvoidBands[bi];
+                        if (band.MinPct < 10 || band.MaxPct > 95 || band.MinPct >= band.MaxPct) continue;
+                        float yTopBand = plot.Bottom - (band.MaxPct / 100f) * plot.Height;
+                        float yBotBand = plot.Bottom - (band.MinPct / 100f) * plot.Height;
+                        using (SolidBrush avoidBr = new SolidBrush(Color.FromArgb(IsDarkMode ? 28 : 22, 0xA8, 0x55, 0xF7)))
+                        {
+                            g.FillRectangle(avoidBr, plot.Left, yTopBand, plot.Width, Math.Max(2f, yBotBand - yTopBand));
+                        }
+                        using (Pen avoidPen = new Pen(Color.FromArgb(IsDarkMode ? 120 : 110, 0xA8, 0x55, 0xF7), 1f))
+                        {
+                            avoidPen.DashStyle = DashStyle.Dot;
+                            g.DrawLine(avoidPen, plot.Left, yTopBand, plot.Right, yTopBand);
+                            g.DrawLine(avoidPen, plot.Left, yBotBand, plot.Right, yBotBand);
+                        }
+                        using (SolidBrush aTxt = new SolidBrush(Color.FromArgb(IsDarkMode ? 190 : 175, 0xA8, 0x55, 0xF7)))
+                        {
+                            g.DrawString(string.Format("Avoid {0}–{1}%", band.MinPct, band.MaxPct), AxisFont, aTxt, plot.Left + 4, yTopBand + 1);
+                        }
+                    }
+                }
+
+                // Safety Zone 4: Per-Fan Soft Max Ceiling (bypassed at >=90°C emergency tripwire)
+                if (ActiveSoftMaxPct >= 30 && ActiveSoftMaxPct < 100)
+                {
+                    float yCap = plot.Bottom - (ActiveSoftMaxPct / 100f) * plot.Height;
+                    using (Pen capPen = new Pen(Color.FromArgb(IsDarkMode ? 150 : 135, 0x38, 0xBD, 0xF8), 1.2f))
+                    {
+                        capPen.DashStyle = DashStyle.DashDot;
+                        g.DrawLine(capPen, plot.Left, yCap, plot.Right, yCap);
+                    }
+                    using (SolidBrush cTxt = new SolidBrush(Color.FromArgb(IsDarkMode ? 195 : 175, 0x02, 0x84, 0xC7)))
+                    {
+                        g.DrawString(string.Format("Soft Max {0}% (90°C exempt)", ActiveSoftMaxPct), AxisFont, cTxt, plot.Left + 4, Math.Max(plot.Top + 2, yCap - 13));
+                    }
+                }
             }
 
             // Secondary (background) fan curve as dashed reference line
@@ -621,12 +690,20 @@ namespace MiniFanControl
                             : (_editFanId == 2 ? "Sys" : "APU");
                         int estRpm = (maxRpm > 0 && activePts[i].Pct > 0) ? (int)Math.Round((activePts[i].Pct / 100.0) * maxRpm) : 0;
                         string rpmPart = estRpm > 0 ? string.Format(" (~{0} RPM)", estRpm) : "";
-                        string tip = string.Format("{0}: {1}{2} → {3}%{4}",
+                        string axisTag = "";
+                        if (i == _dragIndex)
+                        {
+                            if ((Control.ModifierKeys & Keys.Control) != 0) axisTag = " [°C Locked]";
+                            else if ((Control.ModifierKeys & Keys.Alt) != 0) axisTag = " [% Locked]";
+                            else if ((Control.ModifierKeys & Keys.Shift) != 0) axisTag = " [5x Snap]";
+                        }
+                        string tip = string.Format("{0}: {1}{2} → {3}%{4}{5}",
                             fanTag,
                             TelemetrySessionStats.ToDisplayTemp(activePts[i].Temp, UseFahrenheit),
                             TelemetrySessionStats.TempUnit(UseFahrenheit),
                             activePts[i].Pct,
-                            rpmPart);
+                            rpmPart,
+                            axisTag);
                         SizeF sz = g.MeasureString(tip, PointTipFont);
                         int tw = (int)Math.Ceiling(sz.Width) + 10;
                         int th = (int)Math.Ceiling(sz.Height) + 4;

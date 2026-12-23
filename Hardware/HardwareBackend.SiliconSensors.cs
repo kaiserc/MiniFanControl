@@ -227,17 +227,17 @@ namespace MiniFanControl
             if (raw == 0 || raw == 0xFFFFFFFF) return 0;
             uint tRaw = (raw >> 21) & 0x7FF;
             double t = tRaw * 0.125;
-            // CUR_TEMP_RANGE_SEL is bit 19 (0x00080000). Only subtract 49 C if bit 19 is explicitly set
-            // AND the resulting temperature remains physically valid (>= 20 C). Modern Zen 4/5 APUs
-            // (e.g. Ryzen AI 9 HX 370) report standard 0..255 C range without offset; bits 17:16
-            // (0x00030000) are TJ_SEL (sensor diode selector) and must NEVER trigger -49 C subtraction.
-            if ((raw & 0x00080000) != 0 && (t - 49.0 >= 20.0))
+            // CUR_TEMP_RANGE_SEL is bit 19 (0x00080000), used on AMD Ryzen 3000/4000/5000 mobile APUs
+            // (Picasso / Renoir / Lucienne / Cezanne) when negative-capable extended range is active.
+            // Subtract 49°C only if bit 19 is explicitly set AND the result stays physically valid (>= 5°C).
+            // Bits 17:16 (0x00030000) are TJ_SEL and must NEVER trigger -49°C subtraction.
+            if ((raw & 0x00080000) != 0 && (t - 49.0 >= 5.0))
             {
                 t -= 49.0;
             }
 
             int val = (int)Math.Round(t);
-            if (val >= 15 && val <= 115)
+            if (val >= 5 && val <= 115)
             {
                 return val;
             }

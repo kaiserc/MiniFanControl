@@ -5,6 +5,23 @@ using System.Threading;
 namespace MiniFanControl
 {
     /// <summary>
+    /// Inclusive fan-duty percentage band (e.g. 42..48%) where a fan exhibits cabinet/bearing
+    /// acoustic resonance. The controller steps cleanly around the band with directional hysteresis.
+    /// Always bypassed by the &gt;= 90 °C emergency thermal tripwire and stall kick-start recovery.
+    /// </summary>
+    public struct AcousticAvoidBand
+    {
+        public int MinPct;
+        public int MaxPct;
+
+        public AcousticAvoidBand(int minPct, int maxPct)
+        {
+            MinPct = minPct;
+            MaxPct = maxPct;
+        }
+    }
+
+    /// <summary>
     /// Thread-safe hardware polling, fan curve regulation, thermal tripwire, and failsafe state machine.
     /// Decouples hardware I/O and control state from WinForms UI threads.
     /// </summary>
@@ -81,6 +98,11 @@ namespace MiniFanControl
         private int _slewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
         private int _slewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
         private bool _sysIncludeDdrTemp = true;
+        private int _apuSoftMaxPct = 100;
+        private int _sysSoftMaxPct = 100;
+        private readonly System.Collections.Generic.Dictionary<int, int> _extraSoftMaxPct = new System.Collections.Generic.Dictionary<int, int>();
+        private AcousticAvoidBand[] _apuAvoidBands = new AcousticAvoidBand[0];
+        private AcousticAvoidBand[] _sysAvoidBands = new AcousticAvoidBand[0];
 
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
@@ -334,6 +356,131 @@ namespace MiniFanControl
         {
             get { lock (_stateLock) return _slewRateDownPctPerSec; }
             set { lock (_stateLock) _slewRateDownPctPerSec = Math.Max(2, Math.Min(50, value)); }
+        }
+
+        public int ApuSoftMaxPct
+        {
+            get { lock (_stateLock) return _apuSoftMaxPct; }
+            set { lock (_stateLock) _apuSoftMaxPct = Math.Max(30, Math.Min(100, value)); }
+        }
+
+        public int SysSoftMaxPct
+        {
+            get { lock (_stateLock) return _sysSoftMaxPct; }
+            set { lock (_stateLock) _sysSoftMaxPct = Math.Max(30, Math.Min(100, value)); }
+        }
+
+        public AcousticAvoidBand[] ApuAvoidBands
+        {
+            get { lock (_stateLock) return _apuAvoidBands; }
+            set { lock (_stateLock) _apuAvoidBands = value ?? new AcousticAvoidBand[0]; }
+        }
+
+        public AcousticAvoidBand[] SysAvoidBands
+        {
+            get { lock (_stateLock) return _sysAvoidBands; }
+            set { lock (_stateLock) _sysAvoidBands = value ?? new AcousticAvoidBand[0]; }
+        }
+
+        public int GetExtraSoftMaxPct(int fanId)
+        {
+            lock (_stateLock)
+            {
+                int v;
+                return _extraSoftMaxPct.TryGetValue(fanId, out v) ? v : 100;
+            }
+        }
+
+        public void SetExtraSoftMaxPct(int fanId, int pct)
+        {
+            if (fanId < 3 || fanId > 6) return;
+            lock (_stateLock) { _extraSoftMaxPct[fanId] = Math.Max(30, Math.Min(100, pct)); }
+        }
+
+        /// <summary>
+        /// Parses comma-separated acoustic resonance avoid bands such as "42-48, 65-70".
+        /// Clamps bands to [10..95%] so 0% (off) and 100% (max emergency cooling) are never blocked.
+        /// </summary>
+        public static AcousticAvoidBand[] ParseAvoidBands(string spec)
+        {
+            if (string.IsNullOrWhiteSpace(spec)) return new AcousticAvoidBand[0];
+            string[] tokens = spec.Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            System.Collections.Generic.List<AcousticAvoidBand> list = new System.Collections.Generic.List<AcousticAvoidBand>();
+            for (int i = 0; i < tokens.Length && list.Count < 4; i++)
+            {
+                string t = tokens[i].Trim();
+                int dash = t.IndexOf('-');
+                if (dash <= 0 || dash >= t.Length - 1) continue;
+                int lo, hi;
+                if (!int.TryParse(t.Substring(0, dash).Trim(), out lo)) continue;
+                if (!int.TryParse(t.Substring(dash + 1).Trim(), out hi)) continue;
+                if (lo > hi) { int tmp = lo; lo = hi; hi = tmp; }
+                lo = Math.Max(10, Math.Min(94, lo));
+                hi = Math.Max(lo + 1, Math.Min(95, hi));
+                if (hi - lo > 35) hi = lo + 35;
+                list.Add(new AcousticAvoidBand(lo, hi));
+            }
+            return list.ToArray();
+        }
+
+        public static string FormatAvoidBands(AcousticAvoidBand[] bands)
+        {
+            if (bands == null || bands.Length == 0) return "";
+            string[] parts = new string[bands.Length];
+            for (int i = 0; i < bands.Length; i++)
+            {
+                parts[i] = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}-{1}", bands[i].MinPct, bands[i].MaxPct);
+            }
+            return string.Join(", ", parts);
+        }
+
+        /// <summary>
+        /// Applies per-fan soft maximum ceiling and acoustic resonance avoid-band hysteresis to a
+        /// normal curve target percentage. Strictly bypassed whenever emergencyExempt is true
+        /// (&gt;= 90 °C emergency tripwire or stall kick-start) or when targetPct is 0% or 100%.
+        /// </summary>
+        public static int ApplyAcousticConstraints(int targetPct, int previousPct, int softMaxPct, AcousticAvoidBand[] avoidBands, bool emergencyExempt)
+        {
+            if (emergencyExempt || targetPct <= 0 || targetPct >= 100)
+                return targetPct;
+
+            int cap = (softMaxPct >= 30 && softMaxPct < 100) ? softMaxPct : 100;
+            int result = Math.Min(targetPct, cap);
+
+            if (avoidBands != null && avoidBands.Length > 0)
+            {
+                for (int i = 0; i < avoidBands.Length; i++)
+                {
+                    AcousticAvoidBand b = avoidBands[i];
+                    if (b.MinPct < 10 || b.MaxPct > 95 || b.MinPct >= b.MaxPct) continue;
+                    if (result >= b.MinPct && result <= b.MaxPct)
+                    {
+                        int below = Math.Max(0, b.MinPct - 1);
+                        int above = Math.Min(cap, b.MaxPct + 1);
+                        bool canGoAbove = (above > b.MaxPct && above <= cap);
+                        int mid = (b.MinPct + b.MaxPct) / 2;
+
+                        if (previousPct >= 0 && previousPct < b.MinPct)
+                        {
+                            // Ramping up: hold below the resonant band until demand crosses midpoint, then jump over
+                            result = (result > mid && canGoAbove) ? above : below;
+                        }
+                        else if (previousPct > b.MaxPct)
+                        {
+                            // Ramping down: hold above the resonant band until demand drops below midpoint, then drop under
+                            result = (result < mid || !canGoAbove) ? below : above;
+                        }
+                        else
+                        {
+                            // First sample or starting inside band: snap to the nearest clean boundary
+                            result = (result >= mid && canGoAbove) ? above : below;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            return Math.Max(0, Math.Min(cap, result));
         }
 
         /// <summary>
@@ -1079,6 +1226,10 @@ namespace MiniFanControl
             int slewDown;
             int pollMs;
             bool sysIncludeDdr;
+            int apuSoftMax;
+            int sysSoftMax;
+            AcousticAvoidBand[] apuAvoidBands;
+            AcousticAvoidBand[] sysAvoidBands;
 
             bool apuStalled;
             bool sysStalled;
@@ -1112,6 +1263,10 @@ namespace MiniFanControl
                 slewDown = _slewRateDownPctPerSec;
                 pollMs = _refreshIntervalMs;
                 sysIncludeDdr = _sysIncludeDdrTemp;
+                apuSoftMax = _apuSoftMaxPct;
+                sysSoftMax = _sysSoftMaxPct;
+                apuAvoidBands = _apuAvoidBands;
+                sysAvoidBands = _sysAvoidBands;
                 apuStalled = _apuFanStallDetected;
                 sysStalled = _sysFanStallDetected;
                 lastApuWriteTicks = _lastApuWriteStopwatchTicks;
@@ -1396,6 +1551,7 @@ namespace MiniFanControl
                     else
                     {
                         int targetApu = apuProf.EvaluateApu(effectiveApuTemp);
+                        bool apuEmergencyOrStall = apuStalled || (hasDual && sysStalled);
                         if (apuStalled)
                         {
                             // Hold stalled APU fan at 100% kick-start until tachometer reports RPM > 0
@@ -1405,6 +1561,10 @@ namespace MiniFanControl
                         {
                             // Compensate with healthy APU fan while paired Sys fan is stalled
                             targetApu = SafetyPolicy.PairedFanStallAssistMinPct;
+                        }
+                        else
+                        {
+                            targetApu = ApplyAcousticConstraints(targetApu, lastApuPct, apuSoftMax, apuAvoidBands, apuEmergencyOrStall);
                         }
                         int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
                         if (slewEnabled && !apuStalled && !sysStalled && lastApuPct >= 0)
@@ -1468,6 +1628,7 @@ namespace MiniFanControl
                     else
                     {
                         int targetSys = sysProf.EvaluateSys(sysThermalSource);
+                        bool sysEmergencyOrStall = sysStalled || apuStalled;
                         if (sysStalled)
                         {
                             // Hold stalled Sys fan at 100% kick-start until tachometer reports RPM > 0
@@ -1477,6 +1638,10 @@ namespace MiniFanControl
                         {
                             // Compensate with healthy Sys fan while paired APU fan is stalled
                             targetSys = SafetyPolicy.PairedFanStallAssistMinPct;
+                        }
+                        else
+                        {
+                            targetSys = ApplyAcousticConstraints(targetSys, lastSysPct, sysSoftMax, sysAvoidBands, sysEmergencyOrStall);
                         }
                         int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
                         if (slewEnabled && !sysStalled && !apuStalled && lastSysPct >= 0)
@@ -1571,6 +1736,10 @@ namespace MiniFanControl
 
                         bool withinChHyst = (lastChTemp > 0 && chTemp < lastChTemp && (lastChTemp - chTemp) < SafetyPolicy.CooldownHysteresisC);
                         int targetCh = chStalled ? 100 : chProf.EvaluateFan(ch.FanId, chTemp);
+                        if (!chStalled)
+                        {
+                            targetCh = ApplyAcousticConstraints(targetCh, lastChPct, GetExtraSoftMaxPct(ch.FanId), null, false);
+                        }
                         int regChPct = targetCh <= 0 ? (isSuperIo ? 0 : 1) : targetCh;
                         if (slewEnabled && !chStalled && lastChPct >= 0)
                         {

@@ -253,7 +253,7 @@ The top status card features high-density live hardware telemetry gauge boxes:
 #### Secondary Hardware Telemetry Sub-Row
 Directly below the primary gauge boxes, MiniFanControl renders a high-density hardware telemetry line:
 - **DDR5 Dual Data Rate RAM Speed**: Formats memory transfer rate at true dual data rate ($2 \times \text{MCLK} = 5600\text{ MT/s}$ / DDR5-5600) rather than confusing raw half-clock frequency ($2800\text{ MHz}$).
-- **Dual Stacked SODIMM Temperature Monitoring (`DdrTemp1` vs `DdrTemp2`)**: Because Mini PCs stack SO-DIMM modules on top of each other, the inner stick often runs $6^\circ\text{C}$ to $12^\circ\text{C}$ hotter due to trapped heat pocketing (e.g. `36°C / 42°C` or `41°C / 48°C`). MiniFanControl monitors both sticks individually via JEDEC SPD5118 hub temperature sensors over AMD SMBus, falls back gracefully if only a single stick is populated, and proactively couples the secondary chassis fan curve to whichever module is running hotter.
+- **Dual Stacked SODIMM Temperature Monitoring (`DdrTemp1` vs `DdrTemp2`)**: Because Mini PCs stack SO-DIMM modules on top of each other, the inner stick often runs $6^\circ\text{C}$ to $12^\circ\text{C}$ hotter due to trapped heat pocketing (e.g. `36°C / 42°C` or `41°C / 48°C`). MiniFanControl monitors both sticks individually via JEDEC **DDR5 SPD5118** (`0x50..0x57`) or **DDR4 JC42.4 TSOD** (`0x18..0x1F`, with EE1004 Page-0 recovery for Ryzen 3000/4000/5000 Mini PCs) sensors over AMD SMBus, falls back gracefully if only a single stick is populated, and proactively couples the secondary chassis fan curve to whichever module is running hotter.
 - **Chassis / Motherboard Ambient Temperature**: Mapped to Super I/O IT8613 Channel 6 (Register `0x2E`), measuring the internal chassis thermal envelope ($41^\circ\text{C}$ to $49^\circ\text{C}$).
 - **Multi-Drive NVMe Telemetry & R/W Throughput**: Live SMART drive temperature, drive health (e.g. `92% Health`), and real-time disk Read/Write transfer rates (MB/s).
 - **VRM Power Stage Current & Peaks**: Live VRM current draw ($A$) and MOSFET peak thermal tracking (`VRM MAX`).
@@ -531,7 +531,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 184-point automated hardware safety & curve verification suite
+# Execute the 190-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -661,7 +661,10 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `AutoPauseForAntiCheat` | Integer | `0` | Opt-in EAC / BattlEye / Vanguard auto-pause & ordered BIOS-Auto handoff |
 | `EnableSlewRateLimiting` | Integer | `0` | Opt-in smooth acoustic slew-rate limiting (emergency ≥90°C tripwire always exempt) |
 | `SlewRateUpPctPerSec` / `SlewRateDownPctPerSec` | Integer | `15` / `8` | Max PWM ramp-up (`3..50`) and ramp-down (`2..50`) rate in %/sec when slew-rate limiting is enabled |
-| `SysIncludeDdrTemp` | Integer | `1` | Enabled by default (`1`): couples Sys Fan to real measured DDR5 SPD5118 & NVMe temps (`max(RAM 1/2, NVMe 1/2)`, with 30 s freshness TTL and ≥85°C APU chassis assist) |
+| `SysIncludeDdrTemp` | Integer | `1` | Enabled by default (`1`): couples Sys Fan to real measured DDR4 JC42.4 / DDR5 SPD5118 & NVMe temps (`max(RAM 1/2, NVMe 1/2)`, with 30 s freshness TTL and ≥85°C APU chassis assist) |
+| `ExcludeUsbStorage` | Integer | `1` | Enabled by default (`1`): skips external USB HDD/SSD enclosures during SMART storage temperature polling to prevent spin-up wakeups |
+| `ApuSoftMaxPct` / `SysSoftMaxPct` | Integer | `100` | Per-fan soft maximum duty ceiling (`30..100%`) for normal curves (`≥ 90°C` emergency 100% override & stall kick-start always exempt) |
+| `ApuAvoidBands` / `SysAvoidBands` | String | `""` | Comma-separated acoustic resonance avoid bands (e.g. `42-48, 65-70`) skipped with directional hysteresis (`≥ 90°C` tripwire always exempt) |
 | `EnableSafetyTrayNotifications` | Integer | `1` | Rate-limited system tray safety alerts for tripwire, failsafe latch, sensor loss, fan stall & calibration when minimized |
 | `ConfigSchemaVersion` | Integer | `2` | Written automatically by `Save()`; custom curves persist as strict versioned `CustomProfileJson=` entries with automatic `.bak` corruption recovery |
 | `AllowLegacyWinRing0` | Integer | `0` | Explicit security opt-in (`1`) to permit legacy WinRing0 fallback (blocked by default due to CVE-2020-14979) |

@@ -6,6 +6,25 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-23
+
+### 🚀 Acoustic Resonance Avoid Bands, DDR4 Ryzen 3000–5000 Support, CapFrameX 1.9.3 Telemetry & Windows Reliability
+- **Acoustic Resonance Avoid Bands, Per-Fan Soft Max `%` Ceiling & Curve Axis-Lock (`Core/FanControllerService.cs`, `Core/AppSettings.cs`, `Ui/FanCurveCanvas.cs`, `Ui/MainForm*.cs`, Test #187)**:
+  - Added configurable **Acoustic Resonance Avoid Bands** (e.g. `42-48, 65-70`) with directional ramp-up/ramp-down hysteresis so Mini PC blowers cleanly skip noisy cabinet/bearing harmonic bands, plus **Per-Fan Soft Max `%` Ceilings** (`30–100%`) configured via **Tools & Drivers ▾ → 🎛 Acoustic Limits** and visualized directly on the Curve Editor canvas. Both limits are **strictly bypassed** by the `≥ 90 °C` emergency 100% thermal tripwire and runtime fan-stall kick-start recovery.
+  - Added **Axis-Lock Curve Point Dragging** (`Ctrl` locks Temperature axis for pure vertical `%` tuning; `Alt` locks Fan `%` axis for pure horizontal `°C` tuning; `Shift` snaps to clean `5°C / 5%` increments) with live drag tooltip indicators.
+- **DDR4 Ryzen 3000 / 4000 / 5000 Mobile APU Support (`Hardware/Ddr5SpdSensor.cs`, `Hardware/PawnIoDriver.cs`, `Hardware/HardwareBackend.SiliconSensors.cs`, `Core/DeviceProfile.cs`, Tests #185–#186)**:
+  - Added read-only **DDR4 JEDEC JC42.4 TSOD** SMBus temperature sensing (`0x18..0x1F`, reg `0x05`, 13-bit signed `0.0625 °C/LSB`) via PawnIO `SmbusPIIX4` as an automatic fallback when DDR5 SPD5118 hubs are absent, plus fail-closed **JEDEC EE1004 SPD Page 0 recovery** (`0x36` SPA0/RPA tolerating trailing-byte NACKs on AMD PIIX4 SMBus).
+  - Lowered `DecodeAmdSmnTemp` cold-room `CUR_TEMP_RANGE_SEL` (Bit 19) floor to `≥ 5 °C` for Ryzen 3000/4000/5000 mobile APUs (Picasso / Renoir / Lucienne / Cezanne-Barcelo), added `SystemHardwareInfo.DetectAmdMobileApuGeneration()` (Ryzen 3000 through AI 300) to hardware reports, and cleaned up verbose `"with Radeon Vega Mobile Gfx"` CPU header strings.
+- **CapFrameX 1.9.3 Passive Shared-Memory Expansion & Smart Game Library Detection (`Telemetry/CapFrameXFrameGenReader.cs`, `Telemetry/FpsMonitor.cs`, Tests #188–#189)**:
+  - Expanded the 100% passive, hook-free CapFrameX reader to parse **`CFF1` `FrameCountsV1`** (live `2x`/`3x`/`4x` Frame-Gen multiplier), **`CFV1` `FidelityFxV1`** (live FSR version such as `FSR 3.1.5` / `4.0.2`), and **`CUU1` `UpscalerUseV1`** (live `DLSS SR` / `DLSS RR` / `XeSS` DLL versions) across both Vulkan and D3D channels with seqlock & 3 s freshness validation.
+  - Added **`FpsMonitor.IsGameLibraryPath()`** recognizing Steam, Epic, GOG, Xbox, Ubisoft, EA/Origin, Amazon, and Riot game libraries (excluding store launchers like `\Epic Games\Launcher\`) plus 12-second sticky anti-flapping across loading screens and brief Alt-Tabs.
+- **Windows Reliability, USB Storage Filter, Stable Drive Identity & Previous-Session Crash Diagnostics (`Ui/MainForm.cs`, `Hardware/SystemStorageMemorySensor.cs`, `Core/SessionExitDiagnostics.cs`, `Ui/KernelDriverDialog.cs`, `.github/ISSUE_TEMPLATE/antivirus.yml`, Tests #185, #190)**:
+  - Added **OS Shutdown Service-Handoff Guard** (`ShouldHandoffToServiceOnExit`) so Windows shutdown/reboot restores BIOS Auto cleanly instead of attempting to restart `MiniFanControlService`, plus **`WM_TASKBARCREATED` tray icon recovery** so CPU/iGPU temp tray icons automatically survive `explorer.exe` restarts.
+  - Added **`Exclude USB Drives from Storage SMART Polling`** (enabled by default, preventing external USB enclosure spin-ups), enumeration-independent **`Serial|Model` stable drive identity** (`ComputeStableDriveId`), and graceful hot-removal drive tracker reset.
+  - Added **`SessionExitDiagnostics`** (session marker + zero-dependency Win32 `wevtapi.dll` Event Log inspection for `.NET`/App crashes, GPU TDR `EventID 4101`, and `Kernel-Power 41`) logged automatically to `watchdog.log` and probe reports on startup after an unexpected exit.
+  - Added a dedicated GitHub **Antivirus / SmartScreen False-Positive Report** issue form and a **PawnIO 2.1.0+** anti-cheat (FACEIT) compatibility tip in the Driver Security dialog.
+  - Expanded the automated regression suite from 184 to **190/190 passing tests**.
+
 ## [1.7.5] - 2026-12-23
 
 ### 🔧 Chip-Specific ITE Super I/O Register Tables (`IT8613E` `0x1E/0x1F` Fix) & Per-Channel Pairing Qualification

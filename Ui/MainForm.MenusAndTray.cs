@@ -1766,9 +1766,19 @@ namespace MiniFanControl
                 });
             slewRateItem.Checked = _settings.EnableSlewRateLimiting;
 
+            bool hasAcousticLimits = _settings.ApuSoftMaxPct < 100 || _settings.SysSoftMaxPct < 100
+                || !string.IsNullOrEmpty(_settings.ApuAvoidBands) || !string.IsNullOrEmpty(_settings.SysAvoidBands);
+            ToolStripMenuItem acousticLimitsItem = AddToolMenuItem(menu,
+                hasAcousticLimits
+                    ? "🎛 Acoustic Limits (Max % && Avoid Bands — Active)..."
+                    : "🎛 Acoustic Limits (Max % && Resonance Avoid Bands)...",
+                "Configure per-fan soft max % ceilings and acoustic resonance avoid bands (e.g. skip noisy 42–48% cabinet hum). Emergency >=90°C tripwire always overrides.",
+                (s, e) => ShowAcousticLimitsDialog());
+            acousticLimitsItem.Checked = hasAcousticLimits;
+
             ToolStripMenuItem sysDdrMixItem = AddToolMenuItem(menu,
-                "🧬 Couple DDR5 SPD5118 Temp into Sys Fan Curve",
-                "Tracks the highest temperature across both DDR5 SO-DIMM sticks and both NVMe SSDs for Sys Fan control (falls back to APU only if neither sensor is available).",
+                "🧬 Couple DDR4/DDR5 SPD Temp into Sys Fan Curve",
+                "Tracks the highest temperature across RAM SO-DIMM sticks (DDR5 SPD5118 or DDR4 JC42.4) and NVMe SSDs for Sys Fan control (falls back to APU only if neither sensor is available).",
                 (s, e) =>
                 {
                     _settings.SysIncludeDdrTemp = !_settings.SysIncludeDdrTemp;
@@ -1783,6 +1793,24 @@ namespace MiniFanControl
                     }
                 });
             sysDdrMixItem.Checked = _settings.SysIncludeDdrTemp;
+
+            ToolStripMenuItem excludeUsbItem = AddToolMenuItem(menu,
+                "🔌 Exclude USB Drives from Storage SMART Polling",
+                "Skips external USB HDD/SSD enclosures during NVMe/SATA temperature polling to prevent drive spin-up wakeups and USB bridge latency.",
+                (s, e) =>
+                {
+                    _settings.ExcludeUsbStorage = !_settings.ExcludeUsbStorage;
+                    SystemStorageMemorySensor.ExcludeUsbStorage = _settings.ExcludeUsbStorage;
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    if (_statusBarLabel != null)
+                    {
+                        _statusBarLabel.Text = _settings.ExcludeUsbStorage
+                            ? "✓ External USB drives excluded from storage SMART polling"
+                            : "ℹ External USB drives included in storage SMART polling";
+                    }
+                });
+            excludeUsbItem.Checked = _settings.ExcludeUsbStorage;
 
             ToolStripMenuItem trayAlertItem = AddToolMenuItem(menu,
                 "🔔 Safety Alerts in System Tray When Minimized",
@@ -1961,6 +1989,108 @@ namespace MiniFanControl
                 }
                 catch { }
             });
+        }
+
+        private void ShowAcousticLimitsDialog()
+        {
+            if (_isUnitTest) return;
+            using (Form dlg = new Form())
+            {
+                ThemePalette pal = CurrentPalette;
+                dlg.Text = "Acoustic Limits — Soft Max % & Resonance Avoid Bands";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(460, 290);
+                dlg.BackColor = pal.Bg;
+                dlg.ForeColor = pal.Text;
+                dlg.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+                dlg.HandleCreated += (s, ev) => Win11VisualStyle.ApplyWindowFrame(dlg, pal.IsDark, pal.Bg, pal.Text, pal.WindowBorder);
+
+                Label note = new Label
+                {
+                    Text = "Limit peak noise or skip resonant fan-duty bands (e.g. '42-48, 65-70').\r\nSafety guarantee: >=90°C emergency 100% override & stall kick-start ALWAYS bypass these limits.",
+                    Location = new Point(16, 14),
+                    Size = new Size(428, 42),
+                    ForeColor = pal.TextDim,
+                    UseMnemonic = false
+                };
+                dlg.Controls.Add(note);
+
+                Label lApuMax = new Label { Text = "APU Soft Max Ceiling (%):", Location = new Point(16, 68), Size = new Size(190, 22), ForeColor = pal.Text };
+                NumericUpDown nudApuMax = new NumericUpDown
+                {
+                    Minimum = 30, Maximum = 100, Value = Math.Max(30, Math.Min(100, _settings.ApuSoftMaxPct)),
+                    Location = new Point(214, 66), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                };
+
+                Label lApuBands = new Label { Text = "APU Avoid Bands (e.g. 42-48):", Location = new Point(16, 102), Size = new Size(190, 22), ForeColor = pal.Text };
+                TextBox txtApuBands = new TextBox
+                {
+                    Text = _settings.ApuAvoidBands ?? "",
+                    Location = new Point(214, 100), Size = new Size(226, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                };
+
+                Label lSysMax = new Label { Text = "Sys Soft Max Ceiling (%):", Location = new Point(16, 142), Size = new Size(190, 22), ForeColor = pal.Text };
+                NumericUpDown nudSysMax = new NumericUpDown
+                {
+                    Minimum = 30, Maximum = 100, Value = Math.Max(30, Math.Min(100, _settings.SysSoftMaxPct)),
+                    Location = new Point(214, 140), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                };
+
+                Label lSysBands = new Label { Text = "Sys Avoid Bands (e.g. 38-44):", Location = new Point(16, 176), Size = new Size(190, 22), ForeColor = pal.Text };
+                TextBox txtSysBands = new TextBox
+                {
+                    Text = _settings.SysAvoidBands ?? "",
+                    Location = new Point(214, 174), Size = new Size(226, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                };
+
+                Button btnClear = new Button { Text = "Reset All", Location = new Point(16, 232), Size = new Size(92, 32), Cursor = Cursors.Hand };
+                Win11VisualStyle.StyleModernButton(btnClear, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
+                btnClear.Click += (s, ev) =>
+                {
+                    nudApuMax.Value = 100;
+                    nudSysMax.Value = 100;
+                    txtApuBands.Text = "";
+                    txtSysBands.Text = "";
+                };
+
+                Button btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(260, 232), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Win11VisualStyle.StyleModernButton(btnCancel, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
+
+                Button btnOk = new Button { Text = "Save", DialogResult = DialogResult.OK, Location = new Point(354, 232), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Win11VisualStyle.StylePillButton(btnOk, pal, true);
+
+                dlg.Controls.AddRange(new Control[] { lApuMax, nudApuMax, lApuBands, txtApuBands, lSysMax, nudSysMax, lSysBands, txtSysBands, btnClear, btnCancel, btnOk });
+                dlg.AcceptButton = btnOk;
+                dlg.CancelButton = btnCancel;
+
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _settings.ApuSoftMaxPct = (int)nudApuMax.Value;
+                    _settings.SysSoftMaxPct = (int)nudSysMax.Value;
+                    AcousticAvoidBand[] apuParsed = FanControllerService.ParseAvoidBands(txtApuBands.Text);
+                    AcousticAvoidBand[] sysParsed = FanControllerService.ParseAvoidBands(txtSysBands.Text);
+                    _settings.ApuAvoidBands = FanControllerService.FormatAvoidBands(apuParsed);
+                    _settings.SysAvoidBands = FanControllerService.FormatAvoidBands(sysParsed);
+                    if (_controller != null)
+                    {
+                        _controller.ApuSoftMaxPct = _settings.ApuSoftMaxPct;
+                        _controller.SysSoftMaxPct = _settings.SysSoftMaxPct;
+                        _controller.ApuAvoidBands = apuParsed;
+                        _controller.SysAvoidBands = sysParsed;
+                        _controller.InvalidateAppliedCache();
+                    }
+                    SaveSettings();
+                    RebuildDriversMenu();
+                    if (_curveCanvas != null) _curveCanvas.Invalidate();
+                    if (_statusBarLabel != null)
+                    {
+                        _statusBarLabel.Text = string.Format("✓ Acoustic limits updated (APU max {0}%, Sys max {1}%)", _settings.ApuSoftMaxPct, _settings.SysSoftMaxPct);
+                    }
+                }
+            }
         }
 
         private void ShowKernelDriverSecurityDialog(bool isStartupPrompt = false)

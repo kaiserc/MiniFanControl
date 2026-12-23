@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (184/184 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (190/190 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 184 automated self-tests (standalone Windows build)
+# Run all 190 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 184-Test Catalog
+## Full 190-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -172,7 +172,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS & Tier 2/3 Unlock (`#138–#184`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS, Tier 2/3 Unlock & v1.8.0 Features (`#138–#190`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -220,3 +220,9 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 182. **Full Ch6 PWM Write, Read-Back, Tachometer & BIOS Restoration (`IT8625E` `0x92/93/94` & `IT8620E` `0xAF/4C/4D`)**: Exercises simulated Ch6 tachometer reading, duty decoding, Bit-7-clear manual writes, and BIOS SmartGuardian restoration across both `IT8625E` (`0x92/0xAB`, tach `0x93/0x94`) and `IT8620E` (`0xAF/0xAB`, tach `0x4C/0x4D`).
 183. **Per-Channel Tier 2 Pairing Qualification, Watchdog Keep-Alive & Partial Writable Persistence**: Simulates an `IT8613E` 3-fan board (`Ch2/Ch3/Ch4`) where `Ch4` has unimplemented `0xFF/0xFF` PWM registers; verifies `RunSafeSuperIoPairingTest()` pulses the watchdog keep-alive callback, authorizes ONLY `Ch2` and `Ch3` while keeping `Ch4` read-only (`IsWritable == false`), persists `WritableChannels` cleanly in `hardware-unlocks.cfg`, and blocks `SetFan(3, 80)` fail-closed while allowing Fan 1 & Fan 2.
 184. **Extended-Channel BIOS Manual-Mode Exact Restoration During Pairing & Safe Exit Fallback**: Verifies `IT8613E` Ch4 (`0x1E/0x7B`) booted in BIOS Manual Mode (`0x7B = 0x8C`) restores its exact untouched BIOS duty after Tier 2 pairing, and confirms exit fallback applies safe 35% duty to `0x7B` without ever touching unrelated register `0x7F`.
+185. **Windows Shutdown Service-Handoff Guard, USB Storage Exclusion, Stable Drive Identity & Ryzen 3000–AI 300 Detection**: Verifies `MainForm.ShouldHandoffToServiceOnExit` blocks `MiniFanControlService` restart during OS shutdown, confirms `ExcludeUsbStorage` skips `BusTypeUsb` drives while keeping NVMe active, validates enumeration-independent `Serial|Model` drive identities (`ComputeStableDriveId`), and verifies `DetectAmdMobileApuGeneration` and Vega name cleanup across Ryzen 3000/4000/5000/6000/7000/8000/AI 300 APUs.
+186. **DDR4 JEDEC JC42.4 TSOD Decoding, PawnIO SMBus Allowlist (`0x18..0x1F`) & Cold-Room Ryzen 3000–5000 SMN Bit 19**: Verifies 13-bit signed `0.0625 °C/LSB` JC42.4 register `0x05` temperature decoding (including negative rejection), validates `PawnIoDriver.IsSmbusReadAllowed` for DDR4 `0x18..0x1F` (`reg <= 0x07`) and DDR5 `0x50..0x57` while blocking arbitrary writes/addresses, and verifies `DecodeAmdSmnTemp` cold-room `CUR_TEMP_RANGE_SEL` Bit 19 decoding (`9 °C`).
+187. **Acoustic Resonance Avoid Bands, Per-Fan Soft Max Ceiling (`≥90 °C` Exempt), Settings Round-Trip & Curve Axis-Lock**: Verifies `ParseAvoidBands`/`FormatAvoidBands` clamping (never blocking `0%` or `100%`), directional ramp-up/ramp-down hysteresis across resonant bands, soft max `%` clamping with mandatory `emergencyExempt` / `100%` bypass, `AppSettings` persistence round-trip, and `FanCurveCanvas.ApplyDragModifiers` (`Shift` 5× snap, `Ctrl` °C-lock, `Alt` %-lock).
+188. **CapFrameX 1.9.3 Passive Shared-Memory Parsers (`CFF1` FrameCounts Multiplier, `CFV1` FidelityFx, `CUU1` UpscalerUse)**: Verifies hook-free binary parsing with seqlock & 3 s heartbeat freshness validation across `CFF1` (`2x`/`3x` FG multiplier computation), `CFV1` (live FSR version `"3.1.5"`), `CUU1` (live `"DLSS 3.8.10 + RR"` / `"XeSS"` DLL versions), and combined badge formatting (`"FSR 3.1.5 • FSR FG 2x"`).
+189. **Smart Game Library Path Detection (Steam/Epic/GOG/Xbox/EA/Ubisoft) & Launcher Exclusion**: Verifies `FpsMonitor.IsGameLibraryPath` recognizes executables across major PC game store libraries while explicitly rejecting store launcher paths (`\Epic Games\Launcher\`) and Windows system binaries.
+190. **Unexpected Previous-Session Exit Marker Lifecycle & Event Log XML Crash Diagnostics**: Verifies `SessionExitDiagnostics` clean-start/dirty-detect/clean-clear marker lifecycle and `SummarizeEventXml` parsing of GPU driver TDR (`EventID 4101`) / crash events.

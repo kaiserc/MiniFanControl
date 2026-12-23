@@ -423,9 +423,9 @@ namespace MiniFanControl
                 _statusDotColor = Color.FromArgb(0x22, 0xC5, 0x5E); // Green
                 _statusHeadlineLabel.Text = "STATUS: PawnIO Active (HVCI / Memory Integrity Compatible)";
                 _guideBodyLabel.Text =
-                    "✓ EV-signed PawnIO is running and loaded with signed bytecode modules (" + PawnIoDriver.LoadedModulesSummary + ").\r\n" +
-                    "• You can safely keep Windows 11 Core Isolation / Memory Integrity (HVCI) enabled.\r\n" +
-                    "• No legacy vulnerable drivers (InpOut64 / WinRing0) are required.";
+                    "✓ EV-signed PawnIO is running with signed bytecode modules (" + PawnIoDriver.LoadedModulesSummary + ").\r\n" +
+                    "• Keep Windows 11 Memory Integrity (HVCI) enabled; no vulnerable InpOut64 / WinRing0 drivers required.\r\n" +
+                    "• Tip: Update to PawnIO 2.1.0+ from pawnio.eu for the latest anti-cheat compatibility (including FACEIT).";
                 if (_downloadBtn != null) _downloadBtn.Text = "Visit pawnio.eu";
             }
             else if ((engine == HardwareDriverEngine.InpOut64 || engine == HardwareDriverEngine.WinRing0) && driverOpen)

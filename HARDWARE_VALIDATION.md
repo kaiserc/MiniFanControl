@@ -15,7 +15,7 @@ This specification establishes the physical hardware verification methodology, r
 | **`gmktec-k11`** | GMKtec NucBox K11 | AMD Ryzen 9 8945HS | ITE IT5570E EC (`0xFE0B0400`) | Dual | Read-Only (`0x31`–`0x38`, `0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (Awaiting Physical Unit Verification)** |
 | **`gmktec-evox1`** | GMKtec EVO-X1 | AMD Ryzen AI 9 HX 370 | ITE IT8613E Super I/O + EC | Dual | Read-Only (`0x31`–`0x38`, `0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (Awaiting Physical Unit Verification)** |
 | **`adreamer-ariesbox10`** | ADREAMER AriesBox 10 / PB07 | AMD Ryzen 7 7840HS | ITE IT5570E EC (`LPC 0x4E`; ACPI `0x32`–`0x38` unmapped on BIOS 104) | Single (1 Fan) | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Hands-On Tested — Safe Read-Only (I2EC Pending)** |
-| **`generic-it5570e`** | Generic Zen 4 / Zen 5 Mini PC | AMD Ryzen APU (Phoenix/Hawk/Strix) | Standard AMI Aptio V EC (`0xFE0B0400`) | Auto | Read-Only (`0x31`–`0x38`, `0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (Awaiting Exact-Platform Verification)** |
+| **`generic-it5570e`** | Generic Ryzen Mini PC (DDR4 / DDR5) | AMD Ryzen 3000–AI 300 (Picasso/Renoir/Cezanne/Rembrandt/Phoenix/Hawk/Strix) | Standard AMI Aptio V EC (`0xFE0B0400`) + DDR4 JC42.4 / DDR5 SPD5118 | Auto | Read-Only (`0x31`–`0x38`, `0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Safe Read-Only (Awaiting Exact-Platform Verification)** |
 | **`unknown-safe`** | Unrecognized / New Motherboards | Any x86 APU / CPU | Read-Only Safe Fail-Closed Default | — | Read-Only (`0x70`) | Writes Disabled (`IsReadOnly = true`) | Non-Interference (Read-Only) | **Enforced Fail-Closed** |
 
 ---
@@ -91,7 +91,7 @@ You can execute the hardware validation matrix directly from the command line:
 # Export supported hardware profiles & probed Super I/O ID prefixes (JSON or table)
 .\minifan-helper.exe export-profiles --json
 
-# Execute the 184-point automated hardware safety & regression test suite
+# Execute the 190-point automated hardware safety & regression test suite
 .\minifan-helper.exe test
 
 # Dump hardware registers & diagnostic report for new Mini PC qualification

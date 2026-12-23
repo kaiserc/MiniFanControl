@@ -505,8 +505,8 @@ namespace MiniFanControl
             CreateBuiltIn(new DeviceProfile
             {
                 Id = "generic-it5570e",
-                DisplayName = "Generic AMD Ryzen Mini PC (ITE IT5570E — Safe Read-Only)",
-                ChipsetNotes = "Standard AMD LPC/eSPI EC window @ 0xFE0B0400 • Read-Only pending exact-platform verification"
+                DisplayName = "Generic AMD Ryzen Mini PC (Ryzen 3000–AI 300 • ITE IT5570E — Safe Read-Only)",
+                ChipsetNotes = "Standard AMD LPC/eSPI EC window @ 0xFE0B0400 (DDR4/DDR5 Ryzen 3000/4000/5000/6000/7000/8000/AI 300) • Read-Only pending exact-platform verification"
             }, false),
             CreateBuiltIn(new DeviceProfile
             {
@@ -1344,6 +1344,10 @@ namespace MiniFanControl
             string shortCpu = CpuName
                 .Replace("AMD ", "")
                 .Replace("Processor", "")
+                .Replace("with Radeon Vega Mobile Gfx", "")
+                .Replace("with Radeon Graphics", "")
+                .Replace("w/ Radeon Vega 10 Graphics", "")
+                .Replace("w/ Radeon Vega 8 Graphics", "")
                 .Replace("w/ Radeon 780M Graphics", "")
                 .Replace("w/ Radeon 890M Graphics", "")
                 .Replace("with Radeon Graphics", "")
@@ -1355,6 +1359,33 @@ namespace MiniFanControl
             if (!string.IsNullOrEmpty(prod) && !prod.Equals("Default string", StringComparison.OrdinalIgnoreCase))
                 return string.Format("{0} • {1}", prod, shortCpu);
             return shortCpu;
+        }
+
+        /// <summary>
+        /// Identifies the AMD Ryzen mobile APU generation (Ryzen 3000 through Ryzen AI 300)
+        /// for diagnostics, DDR4 vs DDR5 memory telemetry hints, and hardware profile reports.
+        /// </summary>
+        public static string DetectAmdMobileApuGeneration(string cpuName)
+        {
+            if (string.IsNullOrWhiteSpace(cpuName)) return "Unknown";
+            string u = cpuName.ToUpperInvariant();
+            if (!u.Contains("RYZEN") && !u.Contains("AMD")) return "Non-AMD";
+
+            if (u.Contains("AI 9") || u.Contains("AI 7") || u.Contains("AI 5") || u.Contains("HX 370") || u.Contains("HX 375") || u.Contains("AI 365") || u.Contains("AI 350") || u.Contains("AI 340"))
+                return "Ryzen AI 300 (Zen 5 Strix / Krackan • DDR5/LPDDR5X)";
+            if (u.Contains("H 255") || u.Contains("H 260") || u.Contains("H 270") || u.Contains("8845") || u.Contains("8945") || u.Contains("8745") || u.Contains("8645") || u.Contains("8840"))
+                return "Ryzen 8000 / 200 Series (Zen 4 Hawk Point • DDR5)";
+            if (u.Contains("7940") || u.Contains("7840") || u.Contains("7640") || u.Contains("7735") || u.Contains("7730") || u.Contains("7535") || u.Contains("7430"))
+                return "Ryzen 7000 Mobile (Zen 3+/Zen 4 Phoenix/Rembrandt-R)";
+            if (u.Contains("6900") || u.Contains("6800") || u.Contains("6600"))
+                return "Ryzen 6000 Mobile (Zen 3+ Rembrandt • DDR5)";
+            if (u.Contains("5900") || u.Contains("5800") || u.Contains("5825") || u.Contains("5700") || u.Contains("5600") || u.Contains("5625") || u.Contains("5560") || u.Contains("5500") || u.Contains("5400") || u.Contains("5300"))
+                return "Ryzen 5000 Mobile (Zen 2 Lucienne / Zen 3 Cezanne-Barcelo • DDR4)";
+            if (u.Contains("4900") || u.Contains("4800") || u.Contains("4700") || u.Contains("4600") || u.Contains("4500") || u.Contains("4300"))
+                return "Ryzen 4000 Mobile (Zen 2 Renoir • DDR4)";
+            if (u.Contains("3750") || u.Contains("3700") || u.Contains("3550") || u.Contains("3500") || u.Contains("3450") || u.Contains("3350") || u.Contains("3250") || u.Contains("3200"))
+                return "Ryzen 3000 Mobile (Zen+ Picasso • DDR4)";
+            return "AMD Ryzen (Generic)";
         }
 
         public static string DescribeSuperIoChip(ushort chipId)
@@ -1534,11 +1565,14 @@ namespace MiniFanControl
             sb.AppendLine("BaseBoard        : " + BaseBoard);
             sb.AppendLine("BIOS Version     : " + BiosVersion);
             sb.AppendLine("CPU / APU        : " + CpuName);
+            sb.AppendLine("APU Generation   : " + DetectAmdMobileApuGeneration(CpuName));
             sb.AppendLine("Active Profile   : " + MatchedProfile.DisplayName);
             sb.AppendLine("Kernel Driver    : " + NativeInpOut.ActiveDriverName);
             sb.AppendLine("EC Communication : " + (hw != null ? hw.AccessMethodName : (demoMode ? "Simulation/Demo" : "ACPI EC Port I/O (0x62/0x66)")));
             sb.AppendLine("EC Physical Base : 0x" + MatchedProfile.EcBaseAddress.ToString("X8") + " (Size: 0x" + MatchedProfile.EcSize.ToString("X2") + ")");
             sb.AppendLine("EC Mutex Sync    : " + EcBusMutex.MutexNamespaceDiagnostic);
+            if (!string.IsNullOrEmpty(SessionExitDiagnostics.LastUnexpectedExitSummary))
+                sb.AppendLine("Prev Crash Diag  : " + SessionExitDiagnostics.LastUnexpectedExitSummary);
             if (!demoMode)
             {
                 sb.Append(diagSb.ToString());

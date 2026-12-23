@@ -28,6 +28,11 @@ namespace MiniFanControl
         public int SlewRateUpPctPerSec = SafetyPolicy.DefaultSlewRateMaxUpPctPerSec;
         public int SlewRateDownPctPerSec = SafetyPolicy.DefaultSlewRateMaxDownPctPerSec;
         public bool SysIncludeDdrTemp = true;
+        public bool ExcludeUsbStorage = true;
+        public int ApuSoftMaxPct = 100;
+        public int SysSoftMaxPct = 100;
+        public string ApuAvoidBands = "";
+        public string SysAvoidBands = "";
         public bool EnableSafetyTrayNotifications = true;
         public bool BasicDashboardMode = false;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
@@ -68,6 +73,7 @@ namespace MiniFanControl
                 Loc.SetLanguage(LoadedLanguage.Value);
             }
             NativeInpOut.AllowLegacyWinRing0Fallback = AllowLegacyWinRing0;
+            SystemStorageMemorySensor.ExcludeUsbStorage = ExcludeUsbStorage;
             if (LoadedApuMinSpinPct.HasValue) FanCurveProfile.ApuMinSpinPct = LoadedApuMinSpinPct.Value;
             if (LoadedSysMinSpinPct.HasValue) FanCurveProfile.SysMinSpinPct = LoadedSysMinSpinPct.Value;
             if (LoadedApuMaxRpm.HasValue) FanCurveProfile.ApuMaxRpm = LoadedApuMaxRpm.Value;
@@ -412,7 +418,7 @@ namespace MiniFanControl
             }
         }
 
-        private bool TryParseLines(string[] lines, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles)
+        internal bool TryParseLines(string[] lines, SystemHardwareInfo sysInfo, HardwareBackend hw, List<FanCurveProfile> customProfiles)
         {
             if (lines == null || lines.Length == 0) return false;
 
@@ -527,6 +533,11 @@ namespace MiniFanControl
                 else if (k == "SlewRateUpPctPerSec" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SlewRateUpPctPerSec = Math.Max(3, Math.Min(50, intVal)); validEntries++; }
                 else if (k == "SlewRateDownPctPerSec" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SlewRateDownPctPerSec = Math.Max(2, Math.Min(50, intVal)); validEntries++; }
                 else if (k == "SysIncludeDdrTemp") { SysIncludeDdrTemp = ParseBool(v); validEntries++; }
+                else if (k == "ExcludeUsbStorage") { ExcludeUsbStorage = ParseBool(v); validEntries++; }
+                else if (k == "ApuSoftMaxPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { ApuSoftMaxPct = Math.Max(30, Math.Min(100, intVal)); validEntries++; }
+                else if (k == "SysSoftMaxPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SysSoftMaxPct = Math.Max(30, Math.Min(100, intVal)); validEntries++; }
+                else if (k == "ApuAvoidBands") { ApuAvoidBands = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v)); validEntries++; }
+                else if (k == "SysAvoidBands") { SysAvoidBands = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v)); validEntries++; }
                 else if (k == "EnableSafetyTrayNotifications") { EnableSafetyTrayNotifications = ParseBool(v); validEntries++; }
                 else if (k == "BasicDashboardMode") { BasicDashboardMode = ParseBool(v); validEntries++; }
                 else if (k == "WorkloadRule")
@@ -829,6 +840,11 @@ namespace MiniFanControl
                 lines.Add("SlewRateUpPctPerSec=" + SlewRateUpPctPerSec.ToString(CultureInfo.InvariantCulture));
                 lines.Add("SlewRateDownPctPerSec=" + SlewRateDownPctPerSec.ToString(CultureInfo.InvariantCulture));
                 lines.Add("SysIncludeDdrTemp=" + (SysIncludeDdrTemp ? "1" : "0"));
+                lines.Add("ExcludeUsbStorage=" + (ExcludeUsbStorage ? "1" : "0"));
+                if (ApuSoftMaxPct < 100) lines.Add("ApuSoftMaxPct=" + ApuSoftMaxPct.ToString(CultureInfo.InvariantCulture));
+                if (SysSoftMaxPct < 100) lines.Add("SysSoftMaxPct=" + SysSoftMaxPct.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(ApuAvoidBands)) lines.Add("ApuAvoidBands=" + ApuAvoidBands);
+                if (!string.IsNullOrEmpty(SysAvoidBands)) lines.Add("SysAvoidBands=" + SysAvoidBands);
                 lines.Add("EnableSafetyTrayNotifications=" + (EnableSafetyTrayNotifications ? "1" : "0"));
                 lines.Add("BasicDashboardMode=" + (BasicDashboardMode ? "1" : "0"));
                 for (int ri = 0; ri < WorkloadRules.Count; ri++)

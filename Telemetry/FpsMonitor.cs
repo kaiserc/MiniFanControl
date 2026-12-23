@@ -140,15 +140,60 @@ namespace MiniFanControl
                    n == "outlook";
         }
 
+        private static readonly string[] KnownGameLibraryMarkers = new string[]
+        {
+            "\\steamapps\\common\\",
+            "\\epic games\\",
+            "\\gog galaxy\\games\\",
+            "\\gog games\\",
+            "\\xboxgames\\",
+            "\\ubisoft game launcher\\games\\",
+            "\\ea games\\",
+            "\\origin games\\",
+            "\\amazon games\\library\\",
+            "\\riot games\\"
+        };
+
+        private static readonly string[] ExcludedGameLibrarySubpaths = new string[]
+        {
+            "\\epic games\\launcher\\",
+            "\\steam\\bin\\",
+            "\\riot games\\riot client\\"
+        };
+
+        /// <summary>
+        /// Recognizes executables installed under standard PC game store libraries
+        /// (Steam, Epic, GOG, Xbox, Ubisoft, EA/Origin, Amazon, Riot) while excluding
+        /// store launcher binaries such as Epic Games\Launcher.
+        /// </summary>
+        public static bool IsGameLibraryPath(string fullExePath)
+        {
+            if (string.IsNullOrWhiteSpace(fullExePath)) return false;
+            string norm = fullExePath.Replace('/', '\\').ToLowerInvariant();
+            for (int i = 0; i < ExcludedGameLibrarySubpaths.Length; i++)
+            {
+                if (norm.Contains(ExcludedGameLibrarySubpaths[i]))
+                    return false;
+            }
+            for (int i = 0; i < KnownGameLibraryMarkers.Length; i++)
+            {
+                if (norm.Contains(KnownGameLibraryMarkers[i]))
+                    return true;
+            }
+            return false;
+        }
+
         private static string _lastActiveGameProcess = null;
+        private static int _lastActiveGamePid = 0;
         private static DateTime _lastActiveGameTime = DateTime.MinValue;
 
         private static void SustainRecentGameProcess(ref RtssTelemetry best)
         {
             if (!string.IsNullOrEmpty(_lastActiveGameProcess))
             {
-                // Only sustain across short loading screens / pauses (up to 5 seconds without frames)
-                if ((DateTime.UtcNow - _lastActiveGameTime).TotalSeconds < 5.0)
+                // Sticky anti-flapping: sustain across loading screens / brief Alt-Tabs (up to 12 seconds)
+                // as long as the game executable is still alive.
+                if ((DateTime.UtcNow - _lastActiveGameTime).TotalSeconds < 12.0)
                 {
                     try
                     {
@@ -164,6 +209,7 @@ namespace MiniFanControl
                             if (alive)
                             {
                                 best.ProcessName = _lastActiveGameProcess;
+                                best.ProcessId = _lastActiveGamePid;
                                 return;
                             }
                         }
@@ -172,6 +218,7 @@ namespace MiniFanControl
                 }
 
                 _lastActiveGameProcess = null;
+                _lastActiveGamePid = 0;
             }
         }
 
@@ -292,6 +339,7 @@ namespace MiniFanControl
                 catch { }
 
                 bool bestIsForeground = false;
+                bool bestIsGameLib = false;
 
                 for (int i = 0; i < appArrSize; i++)
                 {
@@ -299,6 +347,7 @@ namespace MiniFanControl
                     int pid = Marshal.ReadInt32(pEntry, 0);
                     if (pid == 0) continue;
 
+                    string rawExePath = null;
                     string procName = null;
                     try
                     {
@@ -307,14 +356,15 @@ namespace MiniFanControl
                         int nullIdx = Array.IndexOf(nameBytes, (byte)0);
                         if (nullIdx > 0)
                         {
-                            string raw = Encoding.ASCII.GetString(nameBytes, 0, nullIdx).Trim();
-                            procName = Path.GetFileName(raw);
+                            rawExePath = Encoding.ASCII.GetString(nameBytes, 0, nullIdx).Trim();
+                            procName = Path.GetFileName(rawExePath);
                         }
                     }
                     catch { }
 
                     if (IsIgnoredProcess(procName))
                         continue;
+                    bool isGameLib = IsGameLibraryPath(rawExePath);
 
                     // Timing fields: dwTime0 (268), dwTime1 (272), dwFrames (276), dwFrameTime (280 in µs)
                     int time0 = Marshal.ReadInt32(pEntry, 268);
@@ -478,7 +528,12 @@ namespace MiniFanControl
                             // Never replace active foreground game with background process
                             shouldPick = false;
                         }
-                        else if (curFps > best.Fps)
+                        else if (isGameLib && !bestIsGameLib)
+                        {
+                            // Prefer known Steam/Epic/GOG/Xbox/EA/Ubisoft library game over generic 3D app
+                            shouldPick = true;
+                        }
+                        else if (isGameLib == bestIsGameLib && curFps > best.Fps)
                         {
                             shouldPick = true;
                         }
@@ -497,6 +552,7 @@ namespace MiniFanControl
                             best.ProcessId = pid;
                             best.FrameCount = validCount;
                             bestIsForeground = isForeground;
+                            bestIsGameLib = isGameLib;
                         }
                     }
                 }
@@ -504,6 +560,7 @@ namespace MiniFanControl
                 if (best.IsAvailable && !string.IsNullOrEmpty(best.ProcessName) && best.Fps > 0)
                 {
                     _lastActiveGameProcess = best.ProcessName;
+                    _lastActiveGamePid = best.ProcessId;
                     _lastActiveGameTime = DateTime.UtcNow;
                 }
                 else if (string.IsNullOrEmpty(best.ProcessName))

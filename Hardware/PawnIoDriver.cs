@@ -1163,17 +1163,104 @@ namespace MiniFanControl
         }
 
         // Standard Linux / PawnIO SmbusPIIX4.bin SMBus transfer constants
+        private const ulong I2C_SMBUS_WRITE = 0UL;
         private const ulong I2C_SMBUS_READ = 1UL;
+        private const ulong I2C_SMBUS_BYTE = 1UL;
         private const ulong I2C_SMBUS_BYTE_DATA = 2UL;
         private const ulong I2C_SMBUS_WORD_DATA = 3UL;
 
         /// <summary>
-        /// Fail-closed allowlist for read-only DDR5 SPD5118 SMBus telemetry via PawnIO SmbusPIIX4.bin.
-        /// Permits ONLY 7-bit SPD5118 hub addresses (0x50..0x57) and volatile mode registers (0x00..0x7F).
+        /// Fail-closed allowlist for read-only DDR5 SPD5118 &amp; DDR4 JC42.4 SMBus telemetry via PawnIO SmbusPIIX4.bin.
+        /// Permits ONLY:
+        /// - DDR5 SPD5118 hubs: 7-bit addresses 0x50..0x57, volatile mode registers 0x00..0x7F.
+        /// - DDR4 JC42.4 TSOD sensors: 7-bit addresses 0x18..0x1F, read-only ID/temp registers 0x00..0x07.
         /// </summary>
         public static bool IsSmbusReadAllowed(byte slaveAddr, byte register)
         {
-            return slaveAddr >= 0x50 && slaveAddr <= 0x57 && register <= 0x7F;
+            if (slaveAddr >= 0x50 && slaveAddr <= 0x57 && register <= 0x7F) return true;
+            if (slaveAddr >= 0x18 && slaveAddr <= 0x1F && register <= 0x07) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Performs an SMBus Receive Byte (I2C_SMBUS_BYTE read) strictly allowlisted to DDR4 EE1004
+        /// Read Page Address (0x36) to check whether SPD page 0 is currently selected.
+        /// Caller MUST hold Global\Access_SMBUS.HTP.Method.
+        /// </summary>
+        public static bool TrySmbusPiix4ReceiveByte(byte slaveAddr, out byte value)
+        {
+            value = 0;
+            if (slaveAddr != 0x36) return false; // Strictly restricted to JEDEC EE1004 RPA (0x36)
+
+            _ioLock.EnterReadLock();
+            try
+            {
+                ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, 0UL, I2C_SMBUS_BYTE };
+                if (SimulatedAvailable && SimulatedExecuteHook != null)
+                {
+                    ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
+                    if (res != null && res.Length > 0)
+                    {
+                        value = (byte)(res[0] & 0xFFUL);
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (!HasSmbusPiix4Module || _hSmbusPiix4Module == IntPtr.Zero) return false;
+                ulong[] outp = new ulong[1];
+                ulong retSize;
+                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize) && retSize >= 1)
+                {
+                    value = (byte)(outp[0] & 0xFFUL);
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                _ioLock.ExitReadLock();
+            }
+        }
+
+        /// <summary>
+        /// Selects SPD Page 0 on DDR4 EE1004 EEPROMs via JEDEC SPA0 (0x36) so DDR4 modules left on
+        /// SPD Page 1 by prior full SPD reads become discoverable again without a cold power-off
+        /// (aligned with CapFrameX / LibreHardwareMonitor PawnIoMemorySMBusTransport).
+        /// Tolerates EE1004 NACKing the trailing data byte when RPA (0x36) subsequently ACKs.
+        /// Caller MUST hold Global\Access_SMBUS.HTP.Method.
+        /// </summary>
+        public static bool TrySelectDdr4SpdPage0Piix4()
+        {
+            _ioLock.EnterReadLock();
+            try
+            {
+                ulong[] inp = new ulong[] { 0x36UL, I2C_SMBUS_WRITE, 0UL, I2C_SMBUS_BYTE_DATA, 0xFFUL };
+                if (SimulatedAvailable && SimulatedExecuteHook != null)
+                {
+                    ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
+                    if (res != null && res.Length > 0) return true;
+                }
+                else if (HasSmbusPiix4Module && _hSmbusPiix4Module != IntPtr.Zero)
+                {
+                    ulong[] outp = new ulong[1];
+                    ulong retSize;
+                    if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize))
+                        return true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                _ioLock.ExitReadLock();
+            }
+
+            // EE1004 may switch to Page 0 and NACK the trailing data byte; confirm Page 0 via RPA (0x36) ACK
+            byte dummy;
+            return TrySmbusPiix4ReceiveByte(0x36, out dummy);
         }
 
         /// <summary>

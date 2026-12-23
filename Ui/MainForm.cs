@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.7.5";
+        public const string APP_VERSION         = "1.8.0";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -290,6 +290,12 @@ namespace MiniFanControl
                 return !_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.IsInherentlyReadOnly;
             }
         }
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern int RegisterWindowMessage(string lpString);
+
+        private static readonly int WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
+        private volatile bool _isWindowsShuttingDown = false;
+
         private SessionEndingEventHandler _sessionEndingHandler;
         private PowerModeChangedEventHandler _powerModeChangedHandler;
         private string _pendingActionText = null;
@@ -565,6 +571,11 @@ namespace MiniFanControl
             _controller.SlewRateUpPctPerSec = _settings.SlewRateUpPctPerSec;
             _controller.SlewRateDownPctPerSec = _settings.SlewRateDownPctPerSec;
             _controller.SysIncludeDdrTemp = _settings.SysIncludeDdrTemp;
+            _controller.ApuSoftMaxPct = _settings.ApuSoftMaxPct;
+            _controller.SysSoftMaxPct = _settings.SysSoftMaxPct;
+            _controller.ApuAvoidBands = FanControllerService.ParseAvoidBands(_settings.ApuAvoidBands);
+            _controller.SysAvoidBands = FanControllerService.ParseAvoidBands(_settings.SysAvoidBands);
+            SystemStorageMemorySensor.ExcludeUsbStorage = _settings.ExcludeUsbStorage;
             EnsureProtectedExamplesPresent();
             if (_customProfiles.Count == 0)
             {
@@ -637,7 +648,11 @@ namespace MiniFanControl
             if (!isUnitTest)
             {
                 SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-                _sessionEndingHandler = (s, e) => RestoreHardwareSafeAutoIfNeeded();
+                _sessionEndingHandler = (s, e) =>
+                {
+                    _isWindowsShuttingDown = true;
+                    RestoreHardwareSafeAutoIfNeeded();
+                };
                 _powerModeChangedHandler = (s, e) =>
                 {
                     if (e.Mode == PowerModes.Suspend)
@@ -726,6 +741,12 @@ namespace MiniFanControl
 
                 _controller.Start();
                 Program.RegisterActiveCrashRestoreHandler(() => _controller != null && _controller.EngageCrashFailsafeAndStop(1500));
+                string prevCrashSummary;
+                if (SessionExitDiagnostics.CheckPreviousUnexpectedExit(out prevCrashSummary))
+                {
+                    WatchdogSupervisor.LogWatchdogEvent("[DIAG] " + prevCrashSummary);
+                }
+                SessionExitDiagnostics.MarkSessionStarted(APP_VERSION);
                 StartWatchdogSupervisor();
                 StartSingleInstanceWakeListener();
 
@@ -1369,6 +1390,10 @@ namespace MiniFanControl
 
         protected override void WndProc(ref Message m)
         {
+            if (WM_TASKBARCREATED != 0 && m.Msg == WM_TASKBARCREATED)
+            {
+                RestoreTrayIconsAfterExplorerRestart();
+            }
             if (m.Msg == WM_POWERBROADCAST)
             {
                 int pbt = m.WParam.ToInt32();
@@ -2145,6 +2170,13 @@ namespace MiniFanControl
                 }
                 Color extraCol = TelemetryTileControl.ResolveSeriesColor(10 + Math.Max(0, _curveCanvas.EditFanId - 3), CurrentPalette);
 
+                int activeSoftMax = _curveCanvas.EditFanId == 1
+                    ? _settings.ApuSoftMaxPct
+                    : (_curveCanvas.EditFanId == 2 ? _settings.SysSoftMaxPct : (_controller != null ? _controller.GetExtraSoftMaxPct(_curveCanvas.EditFanId) : 100));
+                AcousticAvoidBand[] activeAvoid = _curveCanvas.EditFanId == 1
+                    ? (_controller != null ? _controller.ApuAvoidBands : null)
+                    : (_curveCanvas.EditFanId == 2 ? (_controller != null ? _controller.SysAvoidBands : null) : null);
+
                 bool curveChanged =
                     !ReferenceEquals(_curveCanvas.ApuProfile, _apuProfile) ||
                     !ReferenceEquals(_curveCanvas.SysProfile, _sysProfile) ||
@@ -2160,6 +2192,8 @@ namespace MiniFanControl
                     _curveCanvas.CurrentFan1Rpm != st.Fan1Rpm ||
                     _curveCanvas.CurrentFan2Rpm != st.Fan2Rpm ||
                     _curveCanvas.CurrentExtraRpm != extraRpm ||
+                    _curveCanvas.ActiveSoftMaxPct != activeSoftMax ||
+                    !ReferenceEquals(_curveCanvas.ActiveAvoidBands, activeAvoid) ||
                     _curveCanvas.UseFahrenheit != _useFahrenheit;
                 _curveCanvas.ApuProfile = _apuProfile;
                 _curveCanvas.SysProfile = _sysProfile;
@@ -2176,6 +2210,8 @@ namespace MiniFanControl
                 _curveCanvas.CurrentFan1Rpm = st.Fan1Rpm;
                 _curveCanvas.CurrentFan2Rpm = st.Fan2Rpm;
                 _curveCanvas.CurrentExtraRpm = extraRpm;
+                _curveCanvas.ActiveSoftMaxPct = activeSoftMax;
+                _curveCanvas.ActiveAvoidBands = activeAvoid;
                 _curveCanvas.UseFahrenheit = _useFahrenheit;
                 if (curveChanged && !_showingLiveTelemetry && !_showingPerfGraph && !_showingOsdConfig)
                     _curveCanvas.Invalidate();
@@ -2642,8 +2678,35 @@ namespace MiniFanControl
 
         private bool _resourcesCleanedUp = false;
 
+        internal static bool ShouldHandoffToServiceOnExit(bool isUnitTest, bool demoMode, bool isWindowsShuttingDown, bool servicePausedOrResume, bool isServiceInstalled)
+        {
+            return !isUnitTest && !demoMode && !isWindowsShuttingDown && servicePausedOrResume && isServiceInstalled;
+        }
+
+        private void RestoreTrayIconsAfterExplorerRestart()
+        {
+            try
+            {
+                if (_cpuTrayIcon != null && _showCpuTray)
+                {
+                    _cpuTrayIcon.Visible = false;
+                    _cpuTrayIcon.Visible = true;
+                }
+                if (_gpuTrayIcon != null && _showGpuTray)
+                {
+                    _gpuTrayIcon.Visible = false;
+                    _gpuTrayIcon.Visible = true;
+                }
+            }
+            catch { }
+        }
+
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                _isWindowsShuttingDown = true;
+            }
             if (!_isUnitTest && !_forceFullExit && _closeToTray && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
@@ -2657,6 +2720,8 @@ namespace MiniFanControl
         {
             if (_resourcesCleanedUp) return;
             _resourcesCleanedUp = true;
+            if (!_isUnitTest)
+                SessionExitDiagnostics.ClearSessionCleanExit();
 
             Program.RegisterActiveCrashRestoreHandler(null);
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
@@ -2721,7 +2786,10 @@ namespace MiniFanControl
                 _controller.BeginShutdownWriteInhibit();
                 _controller.Stop(1500);
             }
-            bool handoffToService = (!_isUnitTest && !_demoMode && (_servicePausedByGui || _serviceResumeOnExit) && WindowsServiceHost.IsServiceInstalled());
+            bool handoffToService = ShouldHandoffToServiceOnExit(
+                _isUnitTest, _demoMode, _isWindowsShuttingDown,
+                (_servicePausedByGui || _serviceResumeOnExit),
+                WindowsServiceHost.IsServiceInstalled());
             bool dismissWatchdogCleanly = true;
             if (handoffToService)
             {

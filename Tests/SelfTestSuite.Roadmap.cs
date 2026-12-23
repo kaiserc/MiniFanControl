@@ -4380,6 +4380,290 @@ namespace MiniFanControl
             Check(extManRestoreOk,
                 "Extended-Channel BIOS Manual-Mode Exact Restoration During Pairing & Safe Exit Fallback (Zero 0x7F Clobber on IT8613E)",
                 extManRestoreDetail);
+
+            // 185. Windows Shutdown Service-Handoff Guard, USB Storage Exclusion, Stable Drive Identity & Ryzen 3000-AI 300 Detection
+            bool tierAReliabilityOk = false;
+            string tierAReliabilityDetail = "";
+            try
+            {
+                bool handoffNormalOk = MainForm.ShouldHandoffToServiceOnExit(false, false, false, true, true);
+                bool handoffBlockedOnOsShutdown = !MainForm.ShouldHandoffToServiceOnExit(false, false, true, true, true);
+                bool handoffBlockedWhenNotPaused = !MainForm.ShouldHandoffToServiceOnExit(false, false, false, false, true);
+
+                bool usbExcludedWhenEnabled = SystemStorageMemorySensor.ShouldExcludeDriveByBusType(SystemStorageMemorySensor.BusTypeUsb, true);
+                bool usbIncludedWhenDisabled = !SystemStorageMemorySensor.ShouldExcludeDriveByBusType(SystemStorageMemorySensor.BusTypeUsb, false);
+                bool nvmeNeverExcluded = !SystemStorageMemorySensor.ShouldExcludeDriveByBusType(17, true);
+
+                string id0 = SystemStorageMemorySensor.ComputeStableDriveId("Samsung 990 PRO 2TB", "S73WNU0X12345", 0);
+                string id3 = SystemStorageMemorySensor.ComputeStableDriveId("Samsung 990 PRO 2TB", "S73WNU0X12345", 3);
+                string idNoSer = SystemStorageMemorySensor.ComputeStableDriveId("WDC WD120EFBX", "", 2);
+                bool stableIdOk = (id0 == "S73WNU0X12345|Samsung 990 PRO 2TB" && id0 == id3 && idNoSer == "WDC WD120EFBX#2");
+
+                bool genOk = SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 3750H with Radeon Vega Mobile Gfx").Contains("3000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 4800U with Radeon Graphics").Contains("4000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 5800H with Radeon Graphics").Contains("5000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 5700U with Radeon Graphics").Contains("5000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 6800H with Radeon Graphics").Contains("6000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 7840HS w/ Radeon 780M Graphics").Contains("7000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen 7 H 255 w/ Radeon 780M Graphics").Contains("8000")
+                    && SystemHardwareInfo.DetectAmdMobileApuGeneration("AMD Ryzen AI 9 HX 370 w/ Radeon 890M").Contains("AI 300");
+
+                SystemHardwareInfo ryzen3000 = new SystemHardwareInfo
+                {
+                    ProductName = "UM350",
+                    CpuName = "AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx"
+                };
+                bool summaryCleanOk = ryzen3000.GetCompactSummary() == "UM350 • Ryzen 5 3550H";
+
+                tierAReliabilityOk = handoffNormalOk && handoffBlockedOnOsShutdown && handoffBlockedWhenNotPaused
+                    && usbExcludedWhenEnabled && usbIncludedWhenDisabled && nvmeNeverExcluded
+                    && stableIdOk && genOk && summaryCleanOk;
+                tierAReliabilityDetail = string.Format("Handoff={0}/{1}/{2}, Usb={3}/{4}/{5}, StableId={6}, Gen={7}, Summary='{8}'",
+                    handoffNormalOk, handoffBlockedOnOsShutdown, handoffBlockedWhenNotPaused,
+                    usbExcludedWhenEnabled, usbIncludedWhenDisabled, nvmeNeverExcluded,
+                    stableIdOk, genOk, ryzen3000.GetCompactSummary());
+            }
+            catch (Exception ex) { tierAReliabilityDetail = ex.Message; }
+            Check(tierAReliabilityOk,
+                "Windows Shutdown Service-Handoff Guard, USB Storage Exclusion, Stable Drive Identity & Ryzen 3000-AI 300 Detection",
+                tierAReliabilityDetail);
+
+            // 186. DDR4 JEDEC JC42.4 TSOD Decoding, PawnIO SMBus Allowlist (0x18..0x1F) & Cold-Room Ryzen 3000-5000 SMN Bit 19
+            bool ddr4SmbusOk = false;
+            string ddr4SmbusDetail = "";
+            try
+            {
+                double exact41, exact425, exactNeg;
+                int int41, intNeg;
+                bool ok41 = Ddr5SpdSensor.DecodeJc424TemperatureExact(0x02, 0x90, out exact41);   // 656 * 0.0625 = 41.0°C
+                bool ok425 = Ddr5SpdSensor.DecodeJc424TemperatureExact(0x02, 0xA8, out exact425); // 680 * 0.0625 = 42.5°C
+                bool negRejected = !Ddr5SpdSensor.DecodeJc424TemperatureExact(0x1F, 0x60, out exactNeg); // -10.0°C out of valid >=5°C range
+                bool okInt41 = Ddr5SpdSensor.DecodeJc424Temperature(0x02, 0x90, out int41);
+                bool negIntRejected = !Ddr5SpdSensor.DecodeJc424Temperature(0x1F, 0x60, out intNeg);
+                bool jc424Ok = ok41 && ok425 && negRejected && okInt41 && negIntRejected
+                    && Math.Abs(exact41 - 41.0) < 0.01 && Math.Abs(exact425 - 42.5) < 0.01 && int41 == 41;
+
+                bool allowlistOk = PawnIoDriver.IsSmbusReadAllowed(0x18, 0x05)
+                    && PawnIoDriver.IsSmbusReadAllowed(0x1F, 0x07)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x18, 0x08)
+                    && PawnIoDriver.IsSmbusReadAllowed(0x50, 0x31)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x36, 0x00)
+                    && !PawnIoDriver.IsSmbusReadAllowed(0x2E, 0x00);
+
+                // Cold-room Ryzen 3000/4000/5000 SMN CUR_TEMP_RANGE_SEL Bit 19: raw 58°C - 49°C = 9°C
+                uint smnColdBit19 = (1u << 19) | ((uint)(58 * 8) << 21);
+                int smnColdDecoded = HardwareBackend.DecodeAmdSmnTemp(smnColdBit19);
+                uint smnWarmNormal = ((uint)(62 * 8) << 21);
+                int smnWarmDecoded = HardwareBackend.DecodeAmdSmnTemp(smnWarmNormal);
+                bool smnOk = (smnColdDecoded == 9 && smnWarmDecoded == 62);
+
+                ddr4SmbusOk = jc424Ok && allowlistOk && smnOk;
+                ddr4SmbusDetail = string.Format("JC424={0}({1:F1}/{2:F1}/{3:F1}), Allowlist={4}, SmnBit19={5}({6}C/{7}C)",
+                    jc424Ok, exact41, exact425, exactNeg, allowlistOk, smnOk, smnColdDecoded, smnWarmDecoded);
+            }
+            catch (Exception ex) { ddr4SmbusDetail = ex.Message; }
+            Check(ddr4SmbusOk,
+                "DDR4 JEDEC JC42.4 TSOD Decoding, PawnIO SMBus Allowlist (0x18..0x1F) & Cold-Room Ryzen 3000-5000 SMN Bit 19",
+                ddr4SmbusDetail);
+
+            // 187. Acoustic Resonance Avoid Bands, Per-Fan Soft Max Ceiling, Tripwire Exemption, Settings Round-Trip & Curve Axis-Lock
+            bool acousticAxisOk = false;
+            string acousticAxisDetail = "";
+            try
+            {
+                AcousticAvoidBand[] bands = FanControllerService.ParseAvoidBands("42-48, 65-70");
+                string formatted = FanControllerService.FormatAvoidBands(bands);
+                AcousticAvoidBand[] clamped = FanControllerService.ParseAvoidBands("5-99");
+                bool parseOk = bands.Length == 2 && formatted == "42-48, 65-70"
+                    && clamped.Length == 1 && clamped[0].MinPct == 10 && clamped[0].MaxPct <= 45;
+
+                int capApplied = FanControllerService.ApplyAcousticConstraints(85, 70, 75, bands, false);
+                int emergencyExempt = FanControllerService.ApplyAcousticConstraints(85, 70, 75, bands, true);
+                int full100Exempt = FanControllerService.ApplyAcousticConstraints(100, 70, 75, bands, false);
+                int rampUpHold = FanControllerService.ApplyAcousticConstraints(44, 38, 100, bands, false);   // below mid(45) -> hold 41
+                int rampUpJump = FanControllerService.ApplyAcousticConstraints(46, 38, 100, bands, false);   // above mid(45) -> jump 49
+                int rampDownHold = FanControllerService.ApplyAcousticConstraints(46, 55, 100, bands, false); // above mid(45) -> hold 49
+                int rampDownDrop = FanControllerService.ApplyAcousticConstraints(43, 55, 100, bands, false); // below mid(45) -> drop 41
+                bool evalOk = capApplied == 75 && emergencyExempt == 85 && full100Exempt == 100
+                    && rampUpHold == 41 && rampUpJump == 49 && rampDownHold == 49 && rampDownDrop == 41;
+
+                // AppSettings round-trip
+                AppSettings rtSet = new AppSettings();
+                bool cfgOk = rtSet.TryParseLines(new string[]
+                {
+                    "ExcludeUsbStorage=0",
+                    "ApuSoftMaxPct=82",
+                    "SysSoftMaxPct=74",
+                    "ApuAvoidBands=42-48, 65-70",
+                    "SysAvoidBands=38-44"
+                }, null, null, null);
+                bool settingsOk = cfgOk && !rtSet.ExcludeUsbStorage
+                    && rtSet.ApuSoftMaxPct == 82 && rtSet.SysSoftMaxPct == 74
+                    && rtSet.ApuAvoidBands == "42-48, 65-70" && rtSet.SysAvoidBands == "38-44";
+
+                // Curve editor Shift snap / Ctrl Temp-Lock / Alt Pct-Lock
+                int tShift, pShift, tCtrl, pCtrl, tAlt, pAlt;
+                FanCurveCanvas.ApplyDragModifiers(53, 47, 50, 40, System.Windows.Forms.Keys.Shift, out tShift, out pShift);
+                FanCurveCanvas.ApplyDragModifiers(64, 72, 50, 40, System.Windows.Forms.Keys.Control, out tCtrl, out pCtrl);
+                FanCurveCanvas.ApplyDragModifiers(64, 72, 50, 40, System.Windows.Forms.Keys.Alt, out tAlt, out pAlt);
+                bool dragOk = (tShift == 55 && pShift == 45 && tCtrl == 50 && pCtrl == 72 && tAlt == 64 && pAlt == 40);
+
+                acousticAxisOk = parseOk && evalOk && settingsOk && dragOk;
+                acousticAxisDetail = string.Format("Parse={0}, Eval={1}({2}/{3}/{4}/{5}/{6}/{7}), Settings={8}, Drag={9}",
+                    parseOk, evalOk, capApplied, emergencyExempt, rampUpHold, rampUpJump, rampDownHold, rampDownDrop, settingsOk, dragOk);
+            }
+            catch (Exception ex) { acousticAxisDetail = ex.Message; }
+            Check(acousticAxisOk,
+                "Acoustic Resonance Avoid Bands, Soft Max Ceiling (90C Exempt), Settings Round-Trip & Curve Axis-Lock",
+                acousticAxisDetail);
+
+            // 188. CapFrameX 1.9.3 Passive Shared-Memory Parsers (CFF1 FrameCounts FG Multiplier, CFV1 FidelityFx, CUU1 UpscalerUse)
+            bool cfx193Ok = false;
+            string cfx193Detail = "";
+            try
+            {
+                // CFF1 FrameCounts (80B)
+                byte[] cff1 = new byte[CapFrameXFrameGenReader.FRAME_COUNTS_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FRAME_COUNTS_MAGIC), 0, cff1, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FRAME_COUNTS_VERSION), 0, cff1, 4, 4);
+                Array.Copy(BitConverter.GetBytes(7777), 0, cff1, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FRAME_COUNTS_SIZE), 0, cff1, 12, 4);
+                Array.Copy(BitConverter.GetBytes(2L), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_PUB_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(50000UL), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_TICK_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(300UL), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_VALUES_OFFSET, 8);      // Displayed
+                Array.Copy(BitConverter.GetBytes(100UL), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_VALUES_OFFSET + 8, 8);  // Proxy
+                Array.Copy(BitConverter.GetBytes(100UL), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_VALUES_OFFSET + 24, 8); // FsrPrepared
+                Array.Copy(BitConverter.GetBytes(100UL), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_VALUES_OFFSET + 32, 8); // FsrGenerated
+
+                FrameCountsSample sA;
+                bool cffOk = CapFrameXFrameGenReader.TryParseFrameCountsBlock(cff1, 7777, 50500UL, out sA) && sA.FsrGeneratedFrames == 100UL;
+                // Odd seqlock rejected
+                Array.Copy(BitConverter.GetBytes(3L), 0, cff1, CapFrameXFrameGenReader.FRAME_COUNTS_PUB_OFFSET, 8);
+                FrameCountsSample sOdd;
+                bool cffSeqlockOk = !CapFrameXFrameGenReader.TryParseFrameCountsBlock(cff1, 7777, 50500UL, out sOdd);
+
+                FrameCountsSample sB = new FrameCountsSample
+                {
+                    LastUpdateTickMs = 51000UL,
+                    DisplayedFrames = 600UL,
+                    ProxyPresents = 200UL,
+                    FsrPreparedFrames = 200UL,
+                    FsrGeneratedFrames = 200UL
+                };
+                int fsrMult = CapFrameXFrameGenReader.ComputeFgMultiplier(sA, sB, FrameGenTech.Fsr);   // (100+100)/100 = 2x
+                int dlssMult = CapFrameXFrameGenReader.ComputeFgMultiplier(sA, sB, FrameGenTech.Dlss); // 300/100 = 3x
+
+                // CFV1 FidelityFx (136B)
+                byte[] cfv1 = new byte[CapFrameXFrameGenReader.FFX_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_MAGIC), 0, cfv1, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_VERSION), 0, cfv1, 4, 4);
+                Array.Copy(BitConverter.GetBytes(7777), 0, cfv1, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_SIZE), 0, cfv1, 12, 4);
+                Array.Copy(BitConverter.GetBytes(4L), 0, cfv1, CapFrameXFrameGenReader.FFX_PUB_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(50800UL), 0, cfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(1u), 0, cfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET + 16, 4);
+                byte[] v315 = System.Text.Encoding.ASCII.GetBytes("3.1.5");
+                Array.Copy(v315, 0, cfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET + CapFrameXFrameGenReader.FFX_NAME_OFFSET, v315.Length);
+                string ffxUp, ffxFg;
+                bool cfvOk = CapFrameXFrameGenReader.TryParseFidelityFxBlock(cfv1, 7777, 51000UL, out ffxUp, out ffxFg) && ffxUp == "3.1.5";
+                bool cfvStaleRejected = !CapFrameXFrameGenReader.TryParseFidelityFxBlock(cfv1, 7777, 58000UL, out ffxUp, out ffxFg);
+
+                // CUU1 UpscalerUse (72B) — DLSS 3.8.10 + RR
+                byte[] cuu1 = new byte[CapFrameXFrameGenReader.UPSCALER_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.UPSCALER_MAGIC), 0, cuu1, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.UPSCALER_VERSION), 0, cuu1, 4, 4);
+                Array.Copy(BitConverter.GetBytes(7777), 0, cuu1, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.UPSCALER_SIZE), 0, cuu1, 12, 4);
+                Array.Copy(BitConverter.GetBytes(6L), 0, cuu1, CapFrameXFrameGenReader.UPSCALER_PUB_OFFSET, 8);
+                // Runtime 0 (DLSS SR 3.8.10)
+                Array.Copy(BitConverter.GetBytes(50900UL), 0, cuu1, CapFrameXFrameGenReader.UPSCALER_RUNTIMES_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes((ushort)3), 0, cuu1, CapFrameXFrameGenReader.UPSCALER_RUNTIMES_OFFSET + 8, 2);
+                Array.Copy(BitConverter.GetBytes((ushort)8), 0, cuu1, CapFrameXFrameGenReader.UPSCALER_RUNTIMES_OFFSET + 10, 2);
+                Array.Copy(BitConverter.GetBytes((ushort)10), 0, cuu1, CapFrameXFrameGenReader.UPSCALER_RUNTIMES_OFFSET + 12, 2);
+                // Runtime 1 (DLSS RR 3.8.10)
+                int rrOff = CapFrameXFrameGenReader.UPSCALER_RUNTIMES_OFFSET + CapFrameXFrameGenReader.UPSCALER_RUNTIME_SIZE;
+                Array.Copy(BitConverter.GetBytes(50900UL), 0, cuu1, rrOff, 8);
+                Array.Copy(BitConverter.GetBytes((ushort)3), 0, cuu1, rrOff + 8, 2);
+                Array.Copy(BitConverter.GetBytes((ushort)8), 0, cuu1, rrOff + 10, 2);
+                string upLbl;
+                bool cuuOk = CapFrameXFrameGenReader.TryParseUpscalerUseBlock(cuu1, 7777, 51000UL, out upLbl) && upLbl == "DLSS 3.8.10 + RR";
+
+                FrameGenTelemetry richBadge = new FrameGenTelemetry
+                {
+                    IsAvailable = true,
+                    IsActive = true,
+                    Technology = FrameGenTech.Fsr,
+                    FgMultiplier = fsrMult,
+                    UpscalerLabel = "FSR 3.1.5"
+                };
+                bool badgeOk = richBadge.FormatBadge() == "FSR 3.1.5 • FSR FG 2x";
+
+                cfx193Ok = cffOk && cffSeqlockOk && fsrMult == 2 && dlssMult == 3 && cfvOk && cfvStaleRejected && cuuOk && badgeOk;
+                cfx193Detail = string.Format("CFF1={0}/{1}, Mult={2}x/{3}x, CFV1={4}/{5}, CUU1={6}('{7}'), Badge='{8}'",
+                    cffOk, cffSeqlockOk, fsrMult, dlssMult, cfvOk, cfvStaleRejected, cuuOk, upLbl, richBadge.FormatBadge());
+            }
+            catch (Exception ex) { cfx193Detail = ex.Message; }
+            Check(cfx193Ok,
+                "CapFrameX 1.9.3 Passive Shared-Memory Parsers (CFF1 FG Multiplier, CFV1 FSR Version, CUU1 DLSS/XeSS)",
+                cfx193Detail);
+
+            // 189. Smart Game Library Path Detection (Steam / Epic / GOG / Xbox / EA / Ubisoft & Launcher Exclusions)
+            bool gameLibOk = false;
+            string gameLibDetail = "";
+            try
+            {
+                bool steamOk = FpsMonitor.IsGameLibraryPath(@"C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe");
+                bool epicOk = FpsMonitor.IsGameLibraryPath(@"D:\Epic Games\AlanWake2\AlanWake2.exe");
+                bool gogOk = FpsMonitor.IsGameLibraryPath(@"D:\GOG Galaxy\Games\Witcher3\bin\x64\witcher3.exe");
+                bool xboxOk = FpsMonitor.IsGameLibraryPath(@"C:\XboxGames\Starfield\Content\Starfield.exe");
+                bool eaOk = FpsMonitor.IsGameLibraryPath(@"E:\EA Games\Dead Space\Dead Space.exe");
+                bool ubiOk = FpsMonitor.IsGameLibraryPath(@"D:\Ubisoft Game Launcher\games\Assassin's Creed\AC.exe");
+                bool epicLauncherExcluded = !FpsMonitor.IsGameLibraryPath(@"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe");
+                bool notepadExcluded = !FpsMonitor.IsGameLibraryPath(@"C:\Windows\System32\notepad.exe");
+                bool emptyExcluded = !FpsMonitor.IsGameLibraryPath("");
+
+                gameLibOk = steamOk && epicOk && gogOk && xboxOk && eaOk && ubiOk && epicLauncherExcluded && notepadExcluded && emptyExcluded;
+                gameLibDetail = string.Format("Steam={0}, Epic={1}, GOG={2}, Xbox={3}, EA={4}, Ubi={5}, ExclLauncher={6}, ExclSys={7}",
+                    steamOk, epicOk, gogOk, xboxOk, eaOk, ubiOk, epicLauncherExcluded, notepadExcluded);
+            }
+            catch (Exception ex) { gameLibDetail = ex.Message; }
+            Check(gameLibOk,
+                "Smart Game Library Path Detection (Steam/Epic/GOG/Xbox/EA/Ubisoft) & Launcher Exclusion",
+                gameLibDetail);
+
+            // 190. Unexpected Previous-Session Exit Marker Lifecycle & Windows Event Log XML Crash Diagnostics
+            bool crashDiagOk = false;
+            string crashDiagDetail = "";
+            string tempMarkerPath = Path.Combine(Path.GetTempPath(), "MiniFanControl_SessionMarker_" + Guid.NewGuid().ToString("N") + ".marker");
+            try
+            {
+                string noPrevSummary;
+                bool cleanBefore = !SessionExitDiagnostics.CheckPreviousUnexpectedExit(out noPrevSummary, tempMarkerPath, false);
+                SessionExitDiagnostics.MarkSessionStarted("1.8.0", tempMarkerPath);
+                string dirtySummary;
+                bool dirtyDetected = SessionExitDiagnostics.CheckPreviousUnexpectedExit(out dirtySummary, tempMarkerPath, false)
+                    && !string.IsNullOrEmpty(dirtySummary)
+                    && dirtySummary.IndexOf("v1.8.0", StringComparison.OrdinalIgnoreCase) >= 0;
+                SessionExitDiagnostics.ClearSessionCleanExit(tempMarkerPath);
+                string afterClearSummary;
+                bool cleanAfter = !SessionExitDiagnostics.CheckPreviousUnexpectedExit(out afterClearSummary, tempMarkerPath, false);
+
+                string sampleTdrXml = "<Event><System><Provider Name='Display'/><EventID>4101</EventID><TimeCreated SystemTime='2026-12-23T15:00:00.000Z'/></System></Event>";
+                string xmlSummary = SessionExitDiagnostics.SummarizeEventXml("System", sampleTdrXml);
+                bool xmlOk = xmlSummary.Contains("4101") && xmlSummary.Contains("GPU Driver TDR Reset") && xmlSummary.Contains("Display");
+
+                crashDiagOk = cleanBefore && dirtyDetected && cleanAfter && xmlOk;
+                crashDiagDetail = string.Format("CleanBefore={0}, DirtyDetected={1}, CleanAfter={2}, Xml='{3}'",
+                    cleanBefore, dirtyDetected, cleanAfter, xmlSummary);
+            }
+            catch (Exception ex) { crashDiagDetail = ex.Message; }
+            finally
+            {
+                try { if (File.Exists(tempMarkerPath)) File.Delete(tempMarkerPath); } catch { }
+            }
+            Check(crashDiagOk,
+                "Unexpected Previous-Session Exit Marker Lifecycle & Event Log XML Crash Diagnostics",
+                crashDiagDetail);
         }
     }
 }

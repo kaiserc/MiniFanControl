@@ -10,6 +10,7 @@ namespace MiniFanControl
     public struct NvmeDiskInfo
     {
         public int DiskIndex;
+        public string StableDriveId;     // Stable serial+model identifier independent of PhysicalDriveN enumeration
         public string Model;
         public string SerialNumber;
         public int BusType;              // STORAGE_BUS_TYPE (17=NVMe, 11=SATA, 3=ATA, 10=SAS, 7=USB)
@@ -91,6 +92,32 @@ namespace MiniFanControl
         private const int BusTypeAta = 3;
         private const int BusTypeSas = 10;
         private const int BusTypeRaid = 8;
+        public const int BusTypeUsb = 7;
+
+        /// <summary>
+        /// When true (default), external USB storage drives (BusType = 7) are skipped during
+        /// temperature/SMART polling so sleeping USB enclosures are never woken or stalled.
+        /// Internal NVMe, SATA, ATA, SAS, and RAID bays remain fully monitored.
+        /// </summary>
+        public static volatile bool ExcludeUsbStorage = true;
+
+        public static bool ShouldExcludeDriveByBusType(int busType, bool excludeUsb)
+        {
+            return excludeUsb && busType == BusTypeUsb;
+        }
+
+        public static string ComputeStableDriveId(string model, string serial, int diskIndex)
+        {
+            string cleanSerial = string.IsNullOrWhiteSpace(serial) ? "" : serial.Trim();
+            string cleanModel = string.IsNullOrWhiteSpace(model) ? "" : model.Trim();
+            if (cleanSerial.Length > 0 && cleanModel.Length > 0)
+                return cleanSerial + "|" + cleanModel;
+            if (cleanSerial.Length > 0)
+                return cleanSerial;
+            if (cleanModel.Length > 0)
+                return cleanModel + "#" + diskIndex;
+            return "PhysicalDrive" + diskIndex;
+        }
         private const int MAX_PHYSICAL_DRIVES = 12;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -309,7 +336,15 @@ namespace MiniFanControl
                 string path = string.Format(@"\\.\PhysicalDrive{0}", i);
                 using (SafeFileHandle h = CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero))
                 {
-                    if (h.IsInvalid) continue;
+                    if (h.IsInvalid)
+                    {
+                        // Drive hot-removed or slot vacated: clear stale cached identity & temp
+                        if (_trackers[i].StaticProbed || _trackers[i].HasCachedSmart)
+                        {
+                            _trackers[i] = new DriveIoTracker();
+                        }
+                        continue;
+                    }
 
                     DriveIoTracker tracker = _trackers[i];
                     if (!tracker.StaticProbed)
@@ -323,12 +358,18 @@ namespace MiniFanControl
                         tracker.StaticProbed = true;
                     }
 
+                    if (ShouldExcludeDriveByBusType(tracker.BusType, ExcludeUsbStorage))
+                    {
+                        continue;
+                    }
+
                     bool isKnownSataOrHdd = (tracker.BusType == BusTypeSata || tracker.BusType == BusTypeAta || tracker.BusType == BusTypeSas);
                     bool isKnownNvme = (tracker.BusType == BusTypeNvme);
 
                     NvmeDiskInfo disk = new NvmeDiskInfo
                     {
                         DiskIndex = i,
+                        StableDriveId = ComputeStableDriveId(tracker.Model, tracker.Serial, i),
                         Model = tracker.Model ?? (isKnownSataOrHdd ? "SATA Drive" : "NVMe SSD"),
                         SerialNumber = tracker.Serial ?? "",
                         BusType = tracker.BusType,

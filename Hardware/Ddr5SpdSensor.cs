@@ -18,6 +18,11 @@ namespace MiniFanControl
         private const byte SPD5118_REG_TEMP_LSB     = 0x31; // MR49 = Current Sensed Temp Low Byte
         private const byte SPD5118_REG_TEMP_MSB     = 0x32; // MR50 = Current Sensed Temp High Byte
 
+        // JEDEC JC42.4 DDR4 TSOD (Thermal Sensor On DIMM) at SMBus 0x18..0x1F (Ryzen 3000/4000/5000 Mini PCs)
+        private const byte JC424_REG_TEMP           = 0x05; // 16-bit big-endian signed 0.0625°C/LSB
+        private const byte JC424_REG_MFG_ID         = 0x06; // JEDEC Manufacturer ID (non-zero, non-0xFFFF)
+        private const byte JC424_REG_DEV_ID         = 0x07; // Device ID & Revision
+
         private static ushort _amdSmbusBase = 0;
         private static bool _smbusBaseProbed = false;
         private static int _cachedDdrStickCount = 0;
@@ -86,6 +91,61 @@ namespace MiniFanControl
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Decodes a JEDEC JC42.4 DDR4 TSOD register 0x05 (big-endian on wire: msb = first byte, lsb = second byte)
+        /// into exact °C (13-bit signed two's-complement, 0.0625 °C/LSB).
+        /// Supports DDR4 Ryzen 3000/4000/5000 mobile APU Mini PCs.
+        /// </summary>
+        public static bool DecodeJc424TemperatureExact(byte msb, byte lsb, out double tempC)
+        {
+            tempC = 0.0;
+            if ((msb == 0xFF && lsb == 0xFF) || (msb == 0x00 && lsb == 0x00)) return false;
+
+            int raw13 = ((msb & 0x1F) << 8) | lsb;
+            if ((raw13 & 0x1000) != 0) raw13 -= 0x2000; // 13-bit signed two's complement
+            double dec = raw13 * 0.0625;
+            if (dec >= 5.0 && dec <= 115.0)
+            {
+                tempC = dec;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool DecodeJc424Temperature(byte msb, byte lsb, out int tempC)
+        {
+            double exact;
+            if (DecodeJc424TemperatureExact(msb, lsb, out exact))
+            {
+                tempC = (int)Math.Round(exact);
+                return true;
+            }
+            tempC = 0;
+            return false;
+        }
+
+        /// <summary>
+        /// Selects DDR4 EE1004 SPD Page 0 via PawnIO SmbusPIIX4 (0x36 SPA0/RPA recovery) under
+        /// Global\Access_SMBUS.HTP.Method so DDR4 modules left on Page 1 remain discoverable across restarts.
+        /// </summary>
+        public static bool TryRecoverDdr4SpdPage0()
+        {
+            if (!IsPawnIoSmbusAvailable()) return false;
+            if (!AcquireSmbusMutex()) return false;
+            try
+            {
+                return PawnIoDriver.TrySelectDdr4SpdPage0Piix4();
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                EcBusMutex.ReleaseSmbus();
+            }
         }
 
         /// <summary>
@@ -340,6 +400,34 @@ namespace MiniFanControl
             }
         }
 
+        private static bool IsJc424Device(ushort smbusBase, bool usePawnIo, byte slaveAddr)
+        {
+            if (slaveAddr < 0x18 || slaveAddr > 0x1F) return false;
+            if (!usePawnIo && smbusBase == 0) return false;
+            if (!AcquireSmbusMutex()) return false;
+            try
+            {
+                byte mfgHi, mfgLo;
+                if (!TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_MFG_ID, out mfgHi, out mfgLo))
+                    return false;
+                ushort mfg = (ushort)((mfgHi << 8) | mfgLo);
+                if (mfg == 0x0000 || mfg == 0xFFFF) return false;
+
+                byte tMsb, tLsb;
+                int t;
+                return TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_TEMP, out tMsb, out tLsb)
+                    && DecodeJc424Temperature(tMsb, tLsb, out t);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                EcBusMutex.ReleaseSmbus();
+            }
+        }
+
         public static bool ReadSpdHubTemp(ushort smbusBase, byte slaveAddr, out int tempC)
         {
             return ReadSpdHubTemp(smbusBase, IsPawnIoSmbusAvailable(), slaveAddr, out tempC);
@@ -352,6 +440,14 @@ namespace MiniFanControl
             if (!AcquireSmbusMutex()) return false;
             try
             {
+                if (slaveAddr >= 0x18 && slaveAddr <= 0x1F)
+                {
+                    // DDR4 JC42.4 TSOD register 0x05 (big-endian word: first byte = MSB, second byte = LSB)
+                    byte tMsb, tLsb;
+                    return TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_TEMP, out tMsb, out tLsb)
+                        && DecodeJc424Temperature(tMsb, tLsb, out tempC);
+                }
+
                 byte lsb, msb;
                 // Prefer atomic Word Data read on MR49 (0x31) -> LSB=MR49, MSB=MR50 to prevent conversion tearing
                 if (TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, SPD5118_REG_TEMP_LSB, out lsb, out msb)
@@ -382,10 +478,25 @@ namespace MiniFanControl
         private static byte[] DiscoverSpd5118Addresses(ushort smbusBase, bool usePawnIo)
         {
             List<byte> found = new List<byte>(4);
-            // Scan full JEDEC DDR5 SPD5118 7-bit address range (0x50..0x57) verifying MR0=0x51, MR1=0x18
+            // 1. Scan full JEDEC DDR5 SPD5118 7-bit address range (0x50..0x57) verifying MR0=0x51, MR1=0x18
             for (byte addr = 0x50; addr <= 0x57; addr++)
             {
                 if (IsSpd5118Device(smbusBase, usePawnIo, addr))
+                {
+                    found.Add(addr);
+                }
+            }
+            if (found.Count > 0) return found.ToArray();
+
+            // 2. DDR4 fallback (Ryzen 3000/4000/5000 Mini PCs): recover EE1004 SPD Page 0 if left on Page 1,
+            // then scan JEDEC JC42.4 TSOD addresses (0x18..0x1F).
+            if (usePawnIo)
+            {
+                TryRecoverDdr4SpdPage0();
+            }
+            for (byte addr = 0x18; addr <= 0x1F; addr++)
+            {
+                if (IsJc424Device(smbusBase, usePawnIo, addr))
                 {
                     found.Add(addr);
                 }
