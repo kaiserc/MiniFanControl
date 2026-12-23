@@ -531,7 +531,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 177-point automated hardware safety & curve verification suite
+# Execute the 180-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -559,26 +559,33 @@ MiniFanControl features built-in multi-architecture hardware detection across se
    - Telemetry: EC `0x70` CPU temp + AMD SMN `0x00059800` (Zen 4 Tctl) + AMD ADL2 Radeon 780M telemetry.
 
 5. **GMKtec NucBox K8 Plus (`gmktec-k8plus`), K11 (`gmktec-k11`) & EVO-X1 (`gmktec-evox1`) — Safe Read-Only (Awaiting Physical Unit Verification)**:
-   - Separate fail-closed read-only profiles awaiting community hardware probe reports (`submit-report`) to physically verify register layouts before unlocking fan writes.
+   - Separate fail-closed read-only profiles awaiting live hardware confirmation before built-in promotion.
+   - **NucBox K8 Plus** (`ITE IT8613E @ 0x0A30`, Ch2 = APU / Ch3 = Sys, confirmed via Issue #12) and **EVO-X1** (`ITE IT8613E`) can unlock active dual-fan control immediately via the **Tier 2 3-Second Safe Pairing Test** (prompted on first launch or under **Tools & Drivers ▾**).
 
 6. **Generic AMD Ryzen Mini PC (`generic-it5570e`) — Safe Read-Only**:
    - Read-only telemetry fallback for unrecognized AMI Aptio V Ryzen Mini PCs; never unlocks unverified hardware writes.
+
+### Upgrading from `v1.7.0`–`v1.7.3`
+
+- **Upgrading from `v1.7.0`–`v1.7.2` (or `v1.6.1`):** The strict read-only lockout on unlisted Super I/O Mini PCs/NAS boards and community JSON profiles has been replaced with the **4-Tier Hardware Trust & Unlock Model** below. Systems with datasheet-standard **ITE IT86xx/IT87xx** chips (such as **AOOSTAR WTR MAX**, **WTR Pro**, **CWWK N7**, **GMKtec NucBox K8 Plus**, and **EVO-X1**) now prompt on first launch to run the **3-second Safe Pairing Test**, and community `profiles/*.json` files can be explicitly authorized locally under **Tools & Drivers ▾**.
+- **Upgrading from `v1.7.3` (AOOSTAR WTR MAX & 3–6 Fan IT86xx NAS Users):** `v1.7.4` extends ITE Super I/O PWM control from `Ch1–Ch3` to all 6 channels (**`Ch4: 0x7F/0x7B`**, **`Ch5: 0xA7/0xA3`**, **`Ch6: 0xAF/0xAB`**). If you already ran Tier 2 Safe Pairing on `v1.7.3`, your saved `hardware-unlocks.cfg` automatically unlocks **`REAR / BAY FAN`** (`Ch4`/`Ch5`) on launch — **no re-pairing required**.
 
 ### 4-Tier Hardware Trust & Unlocking Unlisted Mini PCs / NAS Enclosures
 
 MiniFanControl balances **fail-closed hardware safety** with **instant adoption on unlisted Mini PCs and multi-bay NAS enclosures** via four explicit trust tiers:
 
-1. **Tier 1 — Built-In Verified (`BuiltInVerified`):** Bench-verified profiles shipped in the binary (e.g., GMKtec K12, TOPC TS-12C, KTHIN K8) unlock active control automatically on DMI match.
-2. **Tier 2 — Silicon-Verified Standard Super I/O (`VerifiedStandardSuperIo`):**
-   - Applies to **any unlisted Mini PC or NAS** equipped with a datasheet-standard **ITE IT86xx / IT87xx** hardware monitor chip (`IT8613E`, `IT8625E`, `IT8728F`, etc. — such as **AOOSTAR WTR MAX**, **WTR Pro**, or **CWWK N7**; programmable `0x55xx` ECs are strictly excluded).
-   - On launch with PawnIO installed, MiniFanControl performs strictly **read-only discovery** and immediately displays live RPMs across **all active tachometer channels (Ch1–Ch6)** without writing any configuration registers.
-   - Open **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control (Safe Pairing Test)...** to run a **3-second Safe Pairing Test**: MiniFanControl snapshots your untouched BIOS SmartGuardian registers, probes a single bounded PWM duty on one active channel, immediately restores your BIOS registers, and unlocks **independent multi-channel control** (no Ch1+Ch2 mirroring) saved locally for your motherboard DMI + Chip ID.
-3. **Tier 3 — User-Authorized Community & Scanned Profiles (`UserAuthorizedExternal`):**
-   - Drop community JSON profiles into `profiles\` (supporting 1–4 channels, custom labels like `HDD BAY`/`SSD FAN`/`PCIe FAN`, and `"fan4HasTachometer": false` for PWM-only headers such as the **Minisforum N5** PCIe fan) or generate `custom-profile.json` with the **EC Differential Scanner**.
-   - External profiles always start **Read-Only** (JSON files can never self-assert write permission). Select the profile under **Tools & Drivers ▾ → Hardware Profile & EC Target**, then click **🔓 Unlock Experimental Control (SHA-256 + DMI Bound)...**.
+1. **Tier 1 — Physically Bench-Verified Motherboard (`BuiltInVerified`):** Bench-verified profiles shipped in the binary (GMKtec NucBox K12, TOPC TS-12C, KTHIN K8) unlock active control automatically on DMI match.
+2. **Tier 2 — Standard Super I/O — User-Paired (`VerifiedStandardSuperIo`, *Board Not Bench-Verified*):**
+   - Applies to **unlisted Mini PCs or NAS systems** (and awaiting-verification IT8613E models like **GMKtec NucBox K8 Plus** / **EVO-X1**) equipped with a datasheet-standard **ITE IT86xx / IT87xx** hardware monitor chip (`IT8613E`, `IT8625E`, `IT8728F`, etc. — such as **AOOSTAR WTR MAX**, **WTR Pro**, or **CWWK N7**; programmable `0x55xx` ECs are strictly excluded).
+   - **Important distinction:** Recognizing a standard ITE Super I/O chip is **not** full motherboard bench-certification; the UI clearly labels these systems **User-Paired (Board Not Bench-Verified)**.
+   - On launch with PawnIO installed, MiniFanControl performs strictly **read-only discovery**, displays live RPMs across **all active tachometer channels (Ch1–Ch6)**, and prompts on first launch to run the **3-second Safe Pairing Test** (also always available under **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control**).
+   - The Safe Pairing Test pauses active curve writes, snapshots your untouched BIOS SmartGuardian registers across all 6 channels, probes a single bounded PWM duty (`50–85%`), **verifies BIOS restoration with retry backoff (withholding authorization if restore cannot be verified)**, and unlocks **independent per-channel PWM control across Ch1–Ch6** (`Ch1: 0x15/63`, `Ch2: 0x16/6B`, `Ch3: 0x17/73`, `Ch4: 0x7F/7B`, `Ch5: 0xA7/A3`, `Ch6: 0xAF/AB`; older 3-ch IT87 chips automatically refuse `0xFF/0xFF` extended channels fail-closed) bound locally to **`DMI + Chip ID + Base Address`**.
+3. **Tier 3 — Community & Scanned Profiles — Locally User-Authorized (`UserAuthorizedExternal`, *Not Bench-Verified*):**
+   - Drop community JSON profiles into `profiles\` (supporting 1–4 channels, custom labels like `HDD BAY`/`SSD FAN`/`PCIe FAN`, and `"fan4HasTachometer": false` for PWM-only headers such as the **Minisforum N5** PCIe fan — clearly labeled **`30% assumed`** because spin-up/stall cannot be verified without RPM feedback) or generate `custom-profile.json` with the **EC Differential Scanner**.
+   - External profiles always start **Read-Only** (JSON files can never self-assert write permission, and profiles with duplicate physical Super I/O channels or duplicate EC PWM control registers are rejected fail-closed). Select the profile under **Tools & Drivers ▾ → Hardware Profile & EC Target**, inspect the **Hardware Permissions Preview** (controller path, exact writable registers/channels, tachometer vs. PWM-only count, and SHA-256 hash), and click **🔓 Unlock Experimental Control**.
    - Your approval is stored in `hardware-unlocks.cfg` bound to **`(ProfileId + Content SHA-256 + Local Motherboard DMI)`** — editing even one byte of the JSON or copying it to another PC automatically revokes write access back to Safe Read-Only.
    - You can revoke any Tier 2 or Tier 3 unlock at any time via **Tools & Drivers ▾ → 🔒 Revoke Local Control Unlock**.
-4. **Tier 4 — Truly Unknown Proprietary EC (`unknown-safe`):** Remains in Safe Read-Only telemetry mode with zero blind EC writes; use **EC Differential Scanner** or **Submit Hardware Profile to GitHub (1-Click)** to request native support.
+4. **Tier 4 — Truly Unknown Proprietary EC (`unknown-safe`):** Remains strictly fail-closed in Safe Read-Only telemetry mode with zero blind EC writes; use **EC Differential Scanner** or **Submit Hardware Profile to GitHub (1-Click)** to request native support.
 
 ### Multi-Fan NAS Support (3–6 Fans) & Storage Thermal Tracking
 - On 3+ fan NAS Mini PCs, an adaptive **Extra Fans strip** appears automatically in the Telemetry card (staying hidden on 1–2 fan mini PCs) showing live RPM/PWM% for Fan 3–6, detailed hover tooltips, and a click-to-adjust quick manual/curve menu when unlocked.

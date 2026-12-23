@@ -823,10 +823,10 @@ namespace MiniFanControl
             {
                 int fid = 3 + ex;
                 extraFanColors[ex] = TelemetryTileControl.ResolveSeriesColor(10 + ex, livePal);
-                string exName = (Status.ExtraFans != null && ex < Status.ExtraFans.Length && !string.IsNullOrEmpty(Status.ExtraFans[ex].Label))
+                string rawExName = (Status.ExtraFans != null && ex < Status.ExtraFans.Length && !string.IsNullOrEmpty(Status.ExtraFans[ex].Label))
                     ? Status.ExtraFans[ex].Label
                     : (data != null ? data.GetExtraFanLabel(fid) : ("F" + fid));
-                if (exName.Length > 8) exName = exName.Substring(0, 8).TrimEnd();
+                string exName = FormatShortFanPillLabel(rawExName, fid);
                 bool hasTach = (Status.ExtraFans != null && ex < Status.ExtraFans.Length)
                     ? Status.ExtraFans[ex].HasTachometer
                     : (data == null || data.GetExtraFanHasTach(fid));
@@ -1380,6 +1380,30 @@ namespace MiniFanControl
             {
                 ControlPaint.DrawFocusRectangle(g, new Rectangle(2, 2, Math.Max(1, Width - 4), Math.Max(1, Height - 4)));
             }
+        }
+
+        internal static string FormatShortFanPillLabel(string label, int fanId)
+        {
+            if (string.IsNullOrEmpty(label)) return "F" + fanId;
+            string s = label.Trim();
+            if (s.Equals("REAR / BAY FAN", StringComparison.OrdinalIgnoreCase)) return "Rear/Bay";
+            if (s.Equals("HDD BAY", StringComparison.OrdinalIgnoreCase) || s.Equals("HDD BAY FAN", StringComparison.OrdinalIgnoreCase)) return "HDD Bay";
+            if (s.Equals("SSD FAN", StringComparison.OrdinalIgnoreCase)) return "SSD";
+            if (s.Equals("PCIe FAN", StringComparison.OrdinalIgnoreCase) || s.Equals("PCIE FAN", StringComparison.OrdinalIgnoreCase)) return "PCIe";
+            if (s.StartsWith("AUX FAN ", StringComparison.OrdinalIgnoreCase))
+            {
+                string suffix = s.Substring(8).Trim();
+                if (!string.IsNullOrEmpty(suffix)) return "Aux " + suffix;
+            }
+            if (s.EndsWith(" FAN", StringComparison.OrdinalIgnoreCase) && s.Length > 4)
+            {
+                s = s.Substring(0, s.Length - 4).TrimEnd();
+            }
+            if (s.Length > 8)
+            {
+                s = s.Substring(0, 8).TrimEnd(' ', '/', '-', '•');
+            }
+            return string.IsNullOrEmpty(s) ? ("F" + fanId) : s;
         }
     }
 

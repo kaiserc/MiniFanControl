@@ -679,7 +679,7 @@ namespace MiniFanControl
                     {
                         ExtraChannelCalibrationResult ec = res.ExtraChannels[i];
                         if (ec == null) continue;
-                        doneSb.AppendFormat(" | {0} {1}", ec.Label, ec.SkippedNoTach ? "PWM-Only" : (ec.MinSpinPct + "%"));
+                        doneSb.AppendFormat(" | {0} {1}", ec.Label, ec.SkippedNoTach ? (ec.MinSpinPct + "% assumed (No Tach)") : (ec.MinSpinPct + "%"));
                     }
                 }
             }

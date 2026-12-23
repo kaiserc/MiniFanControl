@@ -929,7 +929,7 @@ namespace MiniFanControl
                 {
                     ExtraChannelCalibrationResult ec = res.ExtraChannels[e];
                     if (ec.SkippedNoTach)
-                        sb.AppendFormat("  {0,-21} : PWM-Only (No Tachometer — Skipped sweep, safe {1}% floor)\r\n",
+                        sb.AppendFormat("  {0,-21} : PWM-Only (No Tachometer — {1}% assumed floor; spin-up/stall unverified)\r\n",
                             string.Format("{0} (Fan {1})", ec.Label, ec.FanId), ec.MinSpinPct);
                     else
                         sb.AppendFormat("  {0,-21} : {1}% PWM (Bare {2}% + 2% margin) / {3} RPM\r\n",

@@ -168,6 +168,18 @@ $targets = @(
         Pattern     = '(# Execute the )\d+(-point automated hardware safety)'
         Replacement = ('${{1}}{0}${{2}}' -f $testCount)
         Label       = "GUIDE.md (CLI test count)"
+    },
+    @{
+        Path        = Join-Path $root "HARDWARE_VALIDATION.md"
+        Pattern     = '(# Execute the )\d+(-point automated hardware safety)'
+        Replacement = ('${{1}}{0}${{2}}' -f $testCount)
+        Label       = "HARDWARE_VALIDATION.md (CLI test count)"
+    },
+    @{
+        Path        = Join-Path $root "README.md"
+        Pattern     = '(MiniFanControl-Setup-v)\d+\.\d+\.\d+(\.exe)'
+        Replacement = ('${{1}}{0}${{2}}' -f $ver)
+        Label       = "README.md (attestation example version)"
     }
 )
 
@@ -185,13 +197,39 @@ foreach ($t in $targets) {
     }
     $updated = if ($t.ReplaceAll) { $rx.Replace($raw, $t.Replacement) } else { $rx.Replace($raw, $t.Replacement, 1) }
     if ($updated -ne $raw) {
-        if ($Check) {
+        # Verify Tests/README.md numbered catalog entry count matches derived suite total (prevents catalog drift)
+$testsReadmePath = Join-Path $root "Tests\README.md"
+$testsReadmeRaw = [System.IO.File]::ReadAllText($testsReadmePath, [System.Text.Encoding]::UTF8)
+$catalogEntryCount = [regex]::Matches($testsReadmeRaw, '(?m)^\d+\.\s+\*\*').Count
+if ($catalogEntryCount -ne $testCount) {
+    $msg = "Tests/README.md catalog entry count ($catalogEntryCount) does not match test suite total ($testCount)."
+    if ($Check) {
+        $drifted += "Tests/README.md (catalog entries: $catalogEntryCount != $testCount)"
+    } else {
+        Write-Warning $msg
+    }
+}
+
+if ($Check) {
             $drifted += $t.Label
         } else {
             $outEncoding = if ($hasBom) { $utf8WithBom } else { $utf8NoBom }
             [System.IO.File]::WriteAllText($t.Path, $updated, $outEncoding)
             Write-Host "[SYNC] Updated $($t.Label) -> v$ver / $testCount tests"
         }
+    }
+}
+
+# Verify Tests/README.md numbered catalog entry count matches derived suite total (prevents catalog drift)
+$testsReadmePath = Join-Path $root "Tests\README.md"
+$testsReadmeRaw = [System.IO.File]::ReadAllText($testsReadmePath, [System.Text.Encoding]::UTF8)
+$catalogEntryCount = [regex]::Matches($testsReadmeRaw, '(?m)^\d+\.\s+\*\*').Count
+if ($catalogEntryCount -ne $testCount) {
+    $msg = "Tests/README.md catalog entry count ($catalogEntryCount) does not match test suite total ($testCount)."
+    if ($Check) {
+        $drifted += "Tests/README.md (catalog entries: $catalogEntryCount != $testCount)"
+    } else {
+        Write-Warning $msg
     }
 }
 

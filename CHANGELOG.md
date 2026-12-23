@@ -6,6 +6,19 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-23
+
+### 🛠️ Real-Hardware NAS & Pairing Fixes, Safety Hardening & Zero-Warning `.NET 10` Build
+- **Full Ch1–Ch6 ITE IT86xx/IT87xx Super I/O PWM Support — Fixes AOOSTAR WTR MAX 3rd / Rear HDD Bay Fan (`Hardware/HardwareBackend.SuperIo.cs`, `Hardware/BiosFanStateSnapshot.cs`, `Core/DeviceProfile.cs`, `Ui/LiveTelemetryCanvas.cs`, Test #179)**: Extended `ReadSuperIoChannelDuty()`, `WriteSuperIoChannelDuty()`, `BiosFanStateSnapshot`, `ApplySafeSuperIoFallback()`, `BuildSuperIoChannelSummary()`, and `DumpSuperIoDiagnostic()` from Ch1–Ch3 to all **6 standard ITE Super I/O PWM channels** (`Ch1: 0x15/0x63`, `Ch2: 0x16/0x6B`, `Ch3: 0x17/0x73`, **`Ch4: 0x7F/0x7B`**, **`Ch5: 0xA7/0xA3`**, **`Ch6: 0xAF/0xAB`**), clearing Bit 7 on extended `FEAT_NEWER_AUTOPWM` channels while preserving lower mux bits, failing closed on unimplemented `0xFF/0xFF` channels on older 3-ch chips, never touching unused Ch4–Ch6 registers on 2-fan boards, and automatically unlocking existing saved WTR MAX Tier 2 pairings without re-pairing. Also fixed `"REAR / BAY FAN"` pill truncation (`"REAR / B"` → `"Rear/Bay"`).
+- **First-Launch Tier 2 Quick-Pair Prompt & GMKtec NucBox K8 Plus `IT8613E` Update (`Ui/MainForm.cs`, `Core/DeviceProfile.cs`, `README.md`, `HARDWARE_VALIDATION.md`, `GUIDE.md`, Test #178)**: Updated `ShowReadOnlyQualificationUpgradeNotice()` so any read-only system with a detected standard `ITE IT86xx/IT87xx` chip immediately offers the **3-second Safe Pairing Test** on first launch (`Yes` = run pairing without double-prompting, `No` = submit GitHub report, `Cancel` = stay read-only), and updated `gmktec-k8plus` metadata to reflect the real **`ITE IT8613E @ 0x2E/0x0A30 (Ch2/Ch3)`** architecture confirmed in community Issue #12 (staying read-only pending live pairing confirmation).
+- **Tier 2 Pairing Safety Invariants & Tier 3 Permission Transparency (`Hardware/HardwareBackend.SuperIo.cs`, `Core/HardwareUnlockStore.cs`, `Core/DeviceProfile.cs`, `Ui/MainForm.cs`, `Curves/FanCalibrationResult.cs`, `Core/FanStatus.cs`, `Ui/FanCalibrationDialog.cs`, Test #180)**:
+  - Fixed `RunSafeSuperIoPairingTest()` to retry BIOS restoration with backoff and **withhold authorization** (`return false`) if BIOS restore cannot be verified — never misreporting an unverified restore as clean.
+  - Paused `FanControllerService` during the Tier 2 pairing window (`PauseForSuspend()` / `ResumeFromSuspend()`) so active worker ticks cannot collide with the probe.
+  - Bound saved Tier 2 authorizations in `FindAuthorizedSuperIo()` to **`DmiFingerprint + ChipId + BaseAddr`**.
+  - Clarified Tier 2 labels as **User-Paired (Board Not Bench-Verified)** to distinguish chip recognition from physical motherboard bench-verification.
+  - Added a live **Hardware Permissions Summary** (`DeviceProfile.BuildPermissionSummary()`) to the Tier 3 authorization dialog, rejected profiles with duplicate physical Super I/O channels or duplicate EC PWM control registers fail-closed (`HasValidChannelMappings()`), and clarified PWM-only headers as **`30% assumed (no tachometer — spin-up/stall unverified)`**.
+- **Zero-Warning `.NET 10` CI Build & CI Test-Catalog Gate (`Core/UpdateChecker.cs`, `Hardware/HardwareBackend.SiliconSensors.cs`, `MiniFanControl.csproj`, `scripts/sync-version.ps1`, `Tests/README.md`, `ROADMAP.md`)**: Migrated `UpdateChecker` to static `HttpClient` under `#if NET5_0_OR_GREATER` (`SYSLIB0014`), hardened `IntPtr` casts (`CA2020`), extended `scripts/sync-version.ps1 -Check` to verify `Tests/README.md` numbered catalog entries match the runtime suite total, and expanded automated verification to **180/180 passing tests**.
+
 ## [1.7.3] - 2026-12-19
 
 ### 🔓 4-Tier Hardware Unlock (Replacing Previous Read-Only Lockout) & Multi-Fan NAS Support

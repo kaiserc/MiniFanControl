@@ -323,16 +323,23 @@ namespace MiniFanControl
                     Role = role,
                     ThermalSource = src,
                     HasTachometer = true,
-                    IsWritable = (sioCh >= 1 && sioCh <= 3), // IT8613E/IT87xx standard 8-bit PWM registers cover Ch1..Ch3
+                    IsWritable = (sioCh >= 1 && sioCh <= 6), // ITE IT86xx/IT87xx standard 8-bit PWM registers cover Ch1..Ch6 (0x15/63..0xAF/AB)
                     SuperIoChannel = sioCh
                 };
+            }
+
+            StringBuilder chMapSb = new StringBuilder();
+            for (int i = 0; i < cleanChannels.Count; i++)
+            {
+                if (i > 0) chMapSb.Append("/");
+                chMapSb.AppendFormat(CultureInfo.InvariantCulture, "Ch{0}", cleanChannels[i]);
             }
 
             DeviceProfile p = new DeviceProfile
             {
                 Id = string.Format(CultureInfo.InvariantCulture, "verified-sio-it{0:x4}", chipId),
-                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (Verified ITE IT{1:X4} Super I/O • {2}-Fan)", modelLabel, chipId, cleanChannels.Count),
-                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Silicon-Verified ITE IT{0:X4} Super I/O @ 0x{1:X4} • {2} Independent Channel(s)", chipId, hwBase, cleanChannels.Count),
+                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (User-Paired ITE IT{1:X4} Super I/O • {2}-Fan)", modelLabel, chipId, cleanChannels.Count),
+                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Standard ITE IT{0:X4} Super I/O @ 0x{1:X4} • User-Paired (Board Not Bench-Verified) • {2} Channel(s) ({3})", chipId, hwBase, cleanChannels.Count, chMapSb.ToString()),
                 HasDualFans = cleanChannels.Count >= 2,
                 UsesSuperIoControl = true,
                 FanChannels = descriptors,
@@ -358,6 +365,8 @@ namespace MiniFanControl
             if (source.TrustLevel != ProfileTrustLevel.CommunityExternal && source.TrustLevel != ProfileTrustLevel.UserCreated)
                 return null;
             if (!source.UsesSuperIoControl && !source.HasValidRegisterMap())
+                return null;
+            if (!source.HasValidChannelMappings())
                 return null;
             if (!HardwareUnlockStore.IsExternalProfileAuthorized(source, sysInfo))
                 return null;
@@ -464,7 +473,9 @@ namespace MiniFanControl
             {
                 Id = "gmktec-k8plus",
                 DisplayName = "GMKtec NucBox K8 Plus (Ryzen 7 8845HS — Awaiting Verification, Read-Only)",
-                ChipsetNotes = "ITE IT5570E EC @ 0xFE0B0400 • Read-Only pending physical hardware verification"
+                ChipsetNotes = "ITE IT8613E Super I/O @ 0x2E/0x0A30 (Ch2 = APU, Ch3 = Sys; Issue #12) • Read-Only pending live pairing confirmation",
+                HasDualFans = true,
+                UsesSuperIoControl = true
             }, false),
             CreateBuiltIn(new DeviceProfile
             {
@@ -706,7 +717,80 @@ namespace MiniFanControl
                 && EcSize > 0
                 && EcSize <= 0x10000
                 && RegCpuTemp != 0
-                && RegFan1Ctrl != 0;
+                && RegFan1Ctrl != 0
+                && HasValidChannelMappings();
+        }
+
+        /// <summary>
+        /// Validates that no two fan channels map to the same physical Super I/O channel,
+        /// duplicate non-zero EC PWM control register, or invalid Super I/O channel number.
+        /// Prevents conflicting dual-write hazards on community JSON profiles.
+        /// </summary>
+        public bool HasValidChannelMappings()
+        {
+            if (FanChannels == null || FanChannels.Length == 0)
+            {
+                // Legacy 2-fan EC register map: reject duplicate non-zero Fan1/Fan2 control registers
+                if (!UsesSuperIoControl && HasDualFans && RegFan1Ctrl != 0 && RegFan2Ctrl != 0 && RegFan1Ctrl == RegFan2Ctrl)
+                    return false;
+                return true;
+            }
+
+            HashSet<int> usedSioChannels = new HashSet<int>();
+            HashSet<byte> usedEcCtrlRegs = new HashSet<byte>();
+            for (int i = 0; i < FanChannels.Length; i++)
+            {
+                FanChannelDescriptor ch = FanChannels[i];
+                if (ch == null) continue;
+                if (ch.SuperIoChannel < 0 || ch.SuperIoChannel > 6) return false;
+                if (ch.SuperIoChannel > 0 && !usedSioChannels.Add(ch.SuperIoChannel))
+                    return false;
+                if (!UsesSuperIoControl && ch.SuperIoChannel == 0 && ch.EcCtrlReg != 0 && !usedEcCtrlRegs.Add(ch.EcCtrlReg))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Builds a human-readable register &amp; channel permission summary shown to the user
+        /// before authorizing a Tier 3 community or scanned hardware profile.
+        /// </summary>
+        public string BuildPermissionSummary()
+        {
+            FanChannelDescriptor[] chs = GetEffectiveFanChannels();
+            int writableCount = 0;
+            int tachCount = 0;
+            int pwmOnlyCount = 0;
+            List<string> writeTargets = new List<string>();
+            for (int i = 0; i < chs.Length; i++)
+            {
+                FanChannelDescriptor c = chs[i];
+                if (c == null) continue;
+                if (c.HasTachometer) tachCount++;
+                else pwmOnlyCount++;
+                if (c.IsWritable)
+                {
+                    writableCount++;
+                    string target = c.SuperIoChannel > 0
+                        ? string.Format(CultureInfo.InvariantCulture, "{0}=SIO Ch{1}", c.Label, c.SuperIoChannel)
+                        : string.Format(CultureInfo.InvariantCulture, "{0}=EC 0x{1:X2}", c.Label, c.EcCtrlReg);
+                    writeTargets.Add(target);
+                }
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat(CultureInfo.InvariantCulture, "• Controller Path: {0}\n",
+                UsesSuperIoControl
+                    ? "Standard Super I/O (IT86xx/IT87xx PWM registers)"
+                    : string.Format(CultureInfo.InvariantCulture, "Embedded Controller (EC @ 0x{0:X8}, Mode=0x{1:X2})", EcBaseAddress, RegModeCmd));
+            sb.AppendFormat(CultureInfo.InvariantCulture, "• PWM Register Writes: {0} channel(s){1}\n",
+                writableCount,
+                writeTargets.Count > 0 ? " [" + string.Join(", ", writeTargets.ToArray()) + "]" : "");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "• Tachometer Monitoring: {0} channel(s){1}\n",
+                tachCount,
+                pwmOnlyCount > 0 ? string.Format(CultureInfo.InvariantCulture, " (+{0} PWM-only, no RPM feedback)", pwmOnlyCount) : "");
+            sb.Append("• Safety Guards: 90°C emergency 100% override, watchdog failsafe & BIOS Auto restore on exit");
+            return sb.ToString();
         }
 
         public bool MatchesDmi(string productName, string baseBoard, string manufacturer = null)

@@ -260,7 +260,7 @@ namespace MiniFanControl
             }
         }
 
-        public static SuperIoUnlockRecord FindAuthorizedSuperIo(SystemHardwareInfo sysInfo, ushort chipId)
+        public static SuperIoUnlockRecord FindAuthorizedSuperIo(SystemHardwareInfo sysInfo, ushort chipId, ushort baseAddr = 0)
         {
             if (sysInfo == null || chipId == 0) return null;
             string fp = ComputeDmiFingerprint(sysInfo);
@@ -272,7 +272,8 @@ namespace MiniFanControl
                 for (int i = 0; i < _sioUnlocks.Count; i++)
                 {
                     SuperIoUnlockRecord r = _sioUnlocks[i];
-                    if (r.ChipId == chipId && string.Equals(r.DmiFingerprint, fp, StringComparison.OrdinalIgnoreCase))
+                    bool baseOk = (baseAddr == 0 || r.BaseAddr == baseAddr);
+                    if (r.ChipId == chipId && baseOk && string.Equals(r.DmiFingerprint, fp, StringComparison.OrdinalIgnoreCase))
                     {
                         return r;
                     }

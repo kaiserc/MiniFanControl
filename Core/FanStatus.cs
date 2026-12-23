@@ -430,8 +430,9 @@ namespace MiniFanControl
             string label = !string.IsNullOrEmpty(fan.Label) ? fan.Label : string.Format("AUX FAN {0}", fan.FanId);
             if (!fan.HasTachometer)
             {
-                sb.AppendFormat("{0}: PWM-Only Header (Duty: {1}% — No RPM Tachometer)\r\n", label, fan.DutyPct);
-                sb.AppendLine("• Stall Guard: Exempted (PWM-only hardware header without tachometer feedback).");
+                sb.AppendFormat("{0}: PWM-Only Header (Duty: {1}% — RPM Feedback Unavailable)\r\n", label, fan.DutyPct);
+                sb.AppendLine("• Minimum Duty: 30% assumed (spin-up & mechanical stall cannot be verified without tachometer).");
+                sb.AppendLine("• Stall Guard: Exempted (no tachometer feedback on this hardware header).");
             }
             else
             {

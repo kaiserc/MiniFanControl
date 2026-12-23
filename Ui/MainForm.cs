@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.7.3";
+        public const string APP_VERSION         = "1.7.4";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -745,7 +745,9 @@ namespace MiniFanControl
                         BeginInvoke((Action)(() => ShowKernelDriverSecurityDialog(true)));
                     }
                     else if (!_isUnitTest && !_demoMode && _hw != null && _hw.Profile != null
-                        && _hw.Profile.IsAwaitingVerificationReadOnly && !_settings.ShownReadOnlyUpgradeNotice)
+                        && (_hw.Profile.IsAwaitingVerificationReadOnly
+                            || CanOfferQuickSuperIoPairingPrompt(IsReadOnlyMonitoringMode, _hw.SuperIoBaseAddr, _hw.SuperIoChipId))
+                        && !_settings.ShownReadOnlyUpgradeNotice)
                     {
                         BeginInvoke((Action)(() => ShowReadOnlyQualificationUpgradeNotice()));
                     }
@@ -1484,7 +1486,7 @@ namespace MiniFanControl
             RefreshStatus();
         }
 
-        private void RunInteractiveSuperIoPairingUnlock()
+        private void RunInteractiveSuperIoPairingUnlock(bool skipConfirmation = false)
         {
             if (_hw == null || _hw.SuperIoBaseAddr == 0 || !HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
             {
@@ -1495,34 +1497,47 @@ namespace MiniFanControl
                 return;
             }
 
-            DialogResult confirm = MessageBox.Show(this,
-                string.Format(
-                    "Detected standard silicon-documented Super I/O chip: ITE IT{0:X4} @ 0x{1:X4}\n\n" +
-                    "The Safe 3-Second Pairing Test will:\n" +
-                    "1. Scan all active tachometer channels (Ch1..Ch6) non-destructively.\n" +
-                    "2. Snapshot your untouched BIOS SmartGuardian / PWM registers.\n" +
-                    "3. Briefly test a single safe PWM nudge (50–85%) on one active channel.\n" +
-                    "4. Immediately restore your BIOS registers and unlock independent multi-channel control if verified.\n\n" +
-                    "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
-                    "Run Safe Pairing Test now?",
-                    _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
-                "MiniFanControl — Verify & Enable Standard Super I/O Control",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1);
-            if (confirm != DialogResult.Yes) return;
+            if (!skipConfirmation)
+            {
+                DialogResult confirm = MessageBox.Show(this,
+                    string.Format(
+                        "Detected standard silicon-documented Super I/O chip: ITE IT{0:X4} @ 0x{1:X4}\n\n" +
+                        "The Safe 3-Second Pairing Test will:\n" +
+                        "1. Scan all active tachometer channels (Ch1..Ch6) non-destructively.\n" +
+                        "2. Snapshot your untouched BIOS SmartGuardian / PWM registers.\n" +
+                        "3. Briefly test a single safe PWM nudge (50–85%) on one active channel.\n" +
+                        "4. Immediately restore your BIOS registers and unlock independent multi-channel control if verified.\n\n" +
+                        "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
+                        "Run Safe Pairing Test now?",
+                        _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
+                    "MiniFanControl — Verify & Enable Standard Super I/O Control",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button1);
+                if (confirm != DialogResult.Yes) return;
+            }
 
             DeviceProfile verifiedProf;
             string summary;
             Cursor prevCursor = Cursor;
             Cursor = Cursors.WaitCursor;
             bool ok = false;
+            bool pausedForPairing = false;
             try
             {
+                if (_controller != null)
+                {
+                    _controller.PauseForSuspend();
+                    pausedForPairing = true;
+                }
                 ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary);
             }
             finally
             {
+                if (pausedForPairing && _controller != null)
+                {
+                    _controller.ResumeFromSuspend(false);
+                }
                 Cursor = prevCursor;
             }
 
@@ -1538,8 +1553,8 @@ namespace MiniFanControl
                 _statusBarLabel.Text = "✓ " + summary;
                 RefreshStatus();
                 MessageBox.Show(this,
-                    summary + "\n\nActive multi-fan control is now enabled and saved for this motherboard!",
-                    "Super I/O Control Verified & Enabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    summary + "\n\nNote: This board is locally User-Paired (standard ITE silicon recognized; motherboard not individually bench-verified).\nActive multi-fan control is now enabled and saved for this motherboard!",
+                    "Standard Super I/O Paired & Enabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
@@ -1556,19 +1571,32 @@ namespace MiniFanControl
             if (src.TrustLevel != ProfileTrustLevel.CommunityExternal && src.TrustLevel != ProfileTrustLevel.UserCreated)
                 return;
 
+            if (!src.HasValidChannelMappings())
+            {
+                MessageBox.Show(this,
+                    "This external profile contains conflicting or duplicate fan channel/register mappings and cannot be authorized.\n\n" +
+                    "Please inspect the JSON file in profiles\\ and ensure every fan channel maps to a unique Super I/O channel or EC control register.",
+                    "MiniFanControl — Invalid Profile Channel Mapping",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return;
+            }
+
             string sha = HardwareUnlockStore.ComputeProfileContentSha256(src);
             string shortSha = sha.Length >= 16 ? sha.Substring(0, 16) : sha;
+            string permSummary = src.BuildPermissionSummary();
             DialogResult confirm = MessageBox.Show(this,
                 string.Format(
                     "Enable experimental fan control for community / scanned profile?\n\n" +
                     "• Profile: {0} ({1})\n" +
+                    "• Trust Status: Locally Authorized Community Profile (Not Bench-Verified)\n" +
                     "• Motherboard: {2} / {3}\n" +
                     "• Content SHA-256: {4}...\n\n" +
+                    "Hardware Permissions Requested:\n{5}\n\n" +
                     "Your approval is cryptographically bound to this exact file hash and motherboard DMI.\n" +
-                    "If the JSON file is edited or copied to another PC, control automatically reverts to Safe Read-Only.\n" +
-                    "The 90°C emergency tripwire, watchdog failsafe, and BIOS Auto restore on exit remain active.\n\n" +
+                    "If the JSON file is edited or copied to another PC, control automatically reverts to Safe Read-Only.\n\n" +
                     "Unlock active control for this profile?",
-                    src.DisplayName, src.Id, _sysInfo.ProductName, _sysInfo.BaseBoard, shortSha),
+                    src.DisplayName, src.Id, _sysInfo.ProductName, _sysInfo.BaseBoard, shortSha, permSummary),
                 "MiniFanControl — Authorize Community / Scanned Hardware Profile",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning,
@@ -1649,17 +1677,55 @@ namespace MiniFanControl
             UpdateWriteControlEnabledStates();
         }
 
+        internal static bool CanOfferQuickSuperIoPairingPrompt(bool isReadOnlyMode, ushort superIoBaseAddr, ushort superIoChipId)
+        {
+            return isReadOnlyMode
+                && superIoBaseAddr != 0
+                && HardwareBackend.IsSupportedStandardSuperIoChip(superIoChipId);
+        }
+
         private void ShowReadOnlyQualificationUpgradeNotice()
         {
             if (_isUnitTest || IsDisposed || _hw == null || _hw.Profile == null) return;
             _settings.ShownReadOnlyUpgradeNotice = true;
             SaveSettings();
             string profName = _hw.Profile.DisplayName ?? _hw.Profile.Id;
+
+            if (CanOfferQuickSuperIoPairingPrompt(IsReadOnlyMonitoringMode, _hw.SuperIoBaseAddr, _hw.SuperIoChipId))
+            {
+                DialogResult pairRes = MessageBox.Show(
+                    this,
+                    string.Format(
+                        "Standard Super I/O Detected — Safe 3-Second Unlock Available!\n\n" +
+                        "Your system ({0}) is starting in Safe Read-Only Monitoring Mode, " +
+                        "and MiniFanControl detected a datasheet-standard ITE IT{1:X4} Super I/O @ 0x{2:X4}.\n\n" +
+                        "You can unlock active multi-fan control right now with a non-destructive 3-second Safe Pairing Test " +
+                        "(snapshots BIOS registers, verifies PWM response on one active channel, restores BIOS, and binds your active fans).\n\n" +
+                        "• Click YES to run the 3-second Safe Pairing Test and enable fan control now.\n" +
+                        "• Click NO to submit a PII-redacted Hardware Profile Report to GitHub instead.\n" +
+                        "• Click CANCEL to stay in Safe Read-Only Mode (you can pair anytime from Tools & Drivers).",
+                        profName, _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
+                    "MiniFanControl — Standard Super I/O Unlock Available",
+                    MessageBoxButtons.YesNoCancel,
+                    MessageBoxIcon.Information,
+                    MessageBoxDefaultButton.Button1);
+                if (pairRes == DialogResult.Yes)
+                {
+                    RunInteractiveSuperIoPairingUnlock(true);
+                }
+                else if (pairRes == DialogResult.No)
+                {
+                    SubmitHardwareProfileOnline();
+                }
+                return;
+            }
+
             DialogResult res = MessageBox.Show(
                 this,
                 "Hardware Safety Qualification Notice:\n\n" +
                 "Your detected system (" + profName + ") is currently running in Safe Read-Only Monitoring Mode pending physical EC/Super I/O verification.\n\n" +
                 "All live telemetry, OSD overlays, session reports, and MQTT/Home Assistant publishing remain fully active, while active fan speed writes stay fail-closed until verified on real hardware.\n\n" +
+                "Tip: Community JSON profiles (profiles\\) and the EC Differential Scanner are also available under Tools & Drivers.\n\n" +
                 "Would you like to generate a PII-redacted Hardware Profile Report right now to help unlock verified native fan control for this model?",
                 "MiniFanControl — Safe Read-Only Hardware Mode",
                 MessageBoxButtons.YesNo,

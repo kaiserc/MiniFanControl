@@ -228,7 +228,7 @@ namespace MiniFanControl
 
             if ((Profile.IsUnknownSafeFallback || Profile.IsAwaitingVerificationReadOnly) && SuperIoBaseAddr != 0 && IsSupportedStandardSuperIoChip(SuperIoChipId))
             {
-                SuperIoUnlockRecord rec = HardwareUnlockStore.FindAuthorizedSuperIo(sysInfo, SuperIoChipId);
+                SuperIoUnlockRecord rec = HardwareUnlockStore.FindAuthorizedSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr);
                 if (rec != null && rec.ActiveChannels != null && rec.ActiveChannels.Length > 0)
                 {
                     DeviceProfile sioProf = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, rec.ActiveChannels, sysInfo);
