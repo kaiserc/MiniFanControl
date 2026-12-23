@@ -1768,6 +1768,17 @@ namespace MiniFanControl
 
             bool hasAcousticLimits = _settings.ApuSoftMaxPct < 100 || _settings.SysSoftMaxPct < 100
                 || !string.IsNullOrEmpty(_settings.ApuAvoidBands) || !string.IsNullOrEmpty(_settings.SysAvoidBands);
+            if (!hasAcousticLimits)
+            {
+                for (int ei = 0; ei < _settings.ExtraSoftMaxPct.Length; ei++)
+                {
+                    if (_settings.ExtraSoftMaxPct[ei] < 100 || !string.IsNullOrEmpty(_settings.ExtraAvoidBands[ei]))
+                    {
+                        hasAcousticLimits = true;
+                        break;
+                    }
+                }
+            }
             ToolStripMenuItem acousticLimitsItem = AddToolMenuItem(menu,
                 hasAcousticLimits
                     ? "🎛 Acoustic Limits (Max % && Avoid Bands — Active)..."
@@ -1994,15 +2005,29 @@ namespace MiniFanControl
         private void ShowAcousticLimitsDialog()
         {
             if (_isUnitTest) return;
+            List<FanChannelDescriptor> extraFans = new List<FanChannelDescriptor>();
+            FanChannelDescriptor[] channels = (_demoMode && _demo != null && _demo.SimulatedFanCount > 2)
+                ? _demo.GetSimulatedFanChannels()
+                : (_hw != null && _hw.Profile != null && _hw.Profile.FanCount > 2 ? _hw.Profile.GetEffectiveFanChannels() : null);
+            if (channels != null)
+            {
+                for (int ci = 0; ci < channels.Length; ci++)
+                {
+                    if (channels[ci] != null && channels[ci].FanId >= 3 && channels[ci].FanId <= 6 && channels[ci].IsWritable)
+                        extraFans.Add(channels[ci]);
+                }
+            }
+
             using (Form dlg = new Form())
             {
                 ThemePalette pal = CurrentPalette;
+                int extraBlockH = extraFans.Count * 74;
                 dlg.Text = "Acoustic Limits — Soft Max % & Resonance Avoid Bands";
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.ClientSize = new Size(460, 290);
+                dlg.ClientSize = new Size(470, 294 + extraBlockH);
                 dlg.BackColor = pal.Bg;
                 dlg.ForeColor = pal.Text;
                 dlg.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
@@ -2010,43 +2035,80 @@ namespace MiniFanControl
 
                 Label note = new Label
                 {
-                    Text = "Limit peak noise or skip resonant fan-duty bands (e.g. '42-48, 65-70').\r\nSafety guarantee: >=90°C emergency 100% override & stall kick-start ALWAYS bypass these limits.",
-                    Location = new Point(16, 14),
-                    Size = new Size(428, 42),
+                    Text = "Limit peak noise or skip resonant fan-duty bands (e.g. '42-48, 65-70').\r\nSafety guarantee: Soft Max never drops below calibrated anti-stall floor; >=90°C tripwire & stall kick-start always bypass.",
+                    Location = new Point(16, 12),
+                    Size = new Size(438, 46),
                     ForeColor = pal.TextDim,
                     UseMnemonic = false
                 };
                 dlg.Controls.Add(note);
 
-                Label lApuMax = new Label { Text = "APU Soft Max Ceiling (%):", Location = new Point(16, 68), Size = new Size(190, 22), ForeColor = pal.Text };
+                int apuFloor = Math.Max(30, Math.Min(100, FanCurveProfile.ApuMinSpinPct));
+                int sysFloor = Math.Max(30, Math.Min(100, FanCurveProfile.SysMinSpinPct));
+
+                Label lApuMax = new Label { Text = string.Format("APU Soft Max % (min {0}%):", apuFloor), Location = new Point(16, 68), Size = new Size(194, 22), ForeColor = pal.Text };
                 NumericUpDown nudApuMax = new NumericUpDown
                 {
-                    Minimum = 30, Maximum = 100, Value = Math.Max(30, Math.Min(100, _settings.ApuSoftMaxPct)),
-                    Location = new Point(214, 66), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    Minimum = apuFloor, Maximum = 100, Value = Math.Max(apuFloor, Math.Min(100, _settings.ApuSoftMaxPct)),
+                    Location = new Point(216, 66), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lApuBands = new Label { Text = "APU Avoid Bands (e.g. 42-48):", Location = new Point(16, 102), Size = new Size(190, 22), ForeColor = pal.Text };
+                Label lApuBands = new Label { Text = "APU Avoid Bands (e.g. 42-48):", Location = new Point(16, 102), Size = new Size(194, 22), ForeColor = pal.Text };
                 TextBox txtApuBands = new TextBox
                 {
                     Text = _settings.ApuAvoidBands ?? "",
-                    Location = new Point(214, 100), Size = new Size(226, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    Location = new Point(216, 100), Size = new Size(236, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lSysMax = new Label { Text = "Sys Soft Max Ceiling (%):", Location = new Point(16, 142), Size = new Size(190, 22), ForeColor = pal.Text };
+                Label lSysMax = new Label { Text = string.Format("Sys Soft Max % (min {0}%):", sysFloor), Location = new Point(16, 142), Size = new Size(194, 22), ForeColor = pal.Text };
                 NumericUpDown nudSysMax = new NumericUpDown
                 {
-                    Minimum = 30, Maximum = 100, Value = Math.Max(30, Math.Min(100, _settings.SysSoftMaxPct)),
-                    Location = new Point(214, 140), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    Minimum = sysFloor, Maximum = 100, Value = Math.Max(sysFloor, Math.Min(100, _settings.SysSoftMaxPct)),
+                    Location = new Point(216, 140), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lSysBands = new Label { Text = "Sys Avoid Bands (e.g. 38-44):", Location = new Point(16, 176), Size = new Size(190, 22), ForeColor = pal.Text };
+                Label lSysBands = new Label { Text = "Sys Avoid Bands (e.g. 38-44):", Location = new Point(16, 176), Size = new Size(194, 22), ForeColor = pal.Text };
                 TextBox txtSysBands = new TextBox
                 {
                     Text = _settings.SysAvoidBands ?? "",
-                    Location = new Point(214, 174), Size = new Size(226, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    Location = new Point(216, 174), Size = new Size(236, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Button btnClear = new Button { Text = "Reset All", Location = new Point(16, 232), Size = new Size(92, 32), Cursor = Cursors.Hand };
+                dlg.Controls.AddRange(new Control[] { lApuMax, nudApuMax, lApuBands, txtApuBands, lSysMax, nudSysMax, lSysBands, txtSysBands });
+
+                List<int> extraFanIds = new List<int>();
+                List<NumericUpDown> extraMaxNuds = new List<NumericUpDown>();
+                List<TextBox> extraBandBoxes = new List<TextBox>();
+                int curY = 216;
+                for (int ei = 0; ei < extraFans.Count; ei++)
+                {
+                    FanChannelDescriptor ch = extraFans[ei];
+                    int idx = ch.FanId - 3;
+                    int exFloor = Math.Max(30, Math.Min(100, FanCurveProfile.GetMinSpinPct(ch.FanId)));
+                    string shortName = !string.IsNullOrEmpty(ch.Label) ? ch.Label : ("Fan " + ch.FanId);
+                    if (shortName.Length > 14) shortName = shortName.Substring(0, 14);
+
+                    Label lExMax = new Label { Text = string.Format("{0} Max % (min {1}%):", shortName, exFloor), Location = new Point(16, curY), Size = new Size(194, 22), ForeColor = pal.Text };
+                    NumericUpDown nudExMax = new NumericUpDown
+                    {
+                        Minimum = exFloor, Maximum = 100, Value = Math.Max(exFloor, Math.Min(100, _settings.ExtraSoftMaxPct[idx])),
+                        Location = new Point(216, curY - 2), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    };
+                    Label lExBands = new Label { Text = string.Format("{0} Avoid Bands:", shortName), Location = new Point(16, curY + 34), Size = new Size(194, 22), ForeColor = pal.Text };
+                    TextBox txtExBands = new TextBox
+                    {
+                        Text = _settings.ExtraAvoidBands[idx] ?? "",
+                        Location = new Point(216, curY + 32), Size = new Size(236, 24), BackColor = pal.Surface, ForeColor = pal.Text
+                    };
+                    dlg.Controls.AddRange(new Control[] { lExMax, nudExMax, lExBands, txtExBands });
+                    extraFanIds.Add(ch.FanId);
+                    extraMaxNuds.Add(nudExMax);
+                    extraBandBoxes.Add(txtExBands);
+                    curY += 74;
+                }
+
+                int btnY = 236 + extraBlockH;
+                Button btnClear = new Button { Text = "Reset All", Location = new Point(16, btnY), Size = new Size(92, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StyleModernButton(btnClear, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
                 btnClear.Click += (s, ev) =>
                 {
@@ -2054,15 +2116,20 @@ namespace MiniFanControl
                     nudSysMax.Value = 100;
                     txtApuBands.Text = "";
                     txtSysBands.Text = "";
+                    for (int k = 0; k < extraMaxNuds.Count; k++)
+                    {
+                        extraMaxNuds[k].Value = 100;
+                        extraBandBoxes[k].Text = "";
+                    }
                 };
 
-                Button btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(260, 232), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Button btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(270, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StyleModernButton(btnCancel, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
 
-                Button btnOk = new Button { Text = "Save", DialogResult = DialogResult.OK, Location = new Point(354, 232), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Button btnOk = new Button { Text = "Save", DialogResult = DialogResult.OK, Location = new Point(364, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StylePillButton(btnOk, pal, true);
 
-                dlg.Controls.AddRange(new Control[] { lApuMax, nudApuMax, lApuBands, txtApuBands, lSysMax, nudSysMax, lSysBands, txtSysBands, btnClear, btnCancel, btnOk });
+                dlg.Controls.AddRange(new Control[] { btnClear, btnCancel, btnOk });
                 dlg.AcceptButton = btnOk;
                 dlg.CancelButton = btnCancel;
 
@@ -2074,6 +2141,19 @@ namespace MiniFanControl
                     AcousticAvoidBand[] sysParsed = FanControllerService.ParseAvoidBands(txtSysBands.Text);
                     _settings.ApuAvoidBands = FanControllerService.FormatAvoidBands(apuParsed);
                     _settings.SysAvoidBands = FanControllerService.FormatAvoidBands(sysParsed);
+                    for (int k = 0; k < extraFanIds.Count; k++)
+                    {
+                        int fanId = extraFanIds[k];
+                        int idx = fanId - 3;
+                        _settings.ExtraSoftMaxPct[idx] = (int)extraMaxNuds[k].Value;
+                        AcousticAvoidBand[] exParsed = FanControllerService.ParseAvoidBands(extraBandBoxes[k].Text);
+                        _settings.ExtraAvoidBands[idx] = FanControllerService.FormatAvoidBands(exParsed);
+                        if (_controller != null)
+                        {
+                            _controller.SetExtraSoftMaxPct(fanId, _settings.ExtraSoftMaxPct[idx]);
+                            _controller.SetExtraAvoidBands(fanId, exParsed);
+                        }
+                    }
                     if (_controller != null)
                     {
                         _controller.ApuSoftMaxPct = _settings.ApuSoftMaxPct;

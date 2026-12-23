@@ -151,6 +151,15 @@ namespace MiniFanControl
             controller.SlewRateUpPctPerSec = newSettings.SlewRateUpPctPerSec;
             controller.SlewRateDownPctPerSec = newSettings.SlewRateDownPctPerSec;
             controller.SysIncludeDdrTemp = newSettings.SysIncludeDdrTemp;
+            controller.ApuSoftMaxPct = newSettings.ApuSoftMaxPct;
+            controller.SysSoftMaxPct = newSettings.SysSoftMaxPct;
+            controller.ApuAvoidBands = FanControllerService.ParseAvoidBands(newSettings.ApuAvoidBands);
+            controller.SysAvoidBands = FanControllerService.ParseAvoidBands(newSettings.SysAvoidBands);
+            for (int ei = 0; ei < newSettings.ExtraSoftMaxPct.Length; ei++)
+            {
+                controller.SetExtraSoftMaxPct(3 + ei, newSettings.ExtraSoftMaxPct[ei]);
+                controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(newSettings.ExtraAvoidBands[ei]));
+            }
             if (nextApu != null) controller.SetProfileTarget(nextApu, false);
             if (nextSys != null) controller.SetProfileTarget(nextSys, true);
             controller.BiosPowerModeOverride = (newSettings.BiosPowerMode >= 0 && newSettings.BiosPowerMode <= 2)
@@ -266,6 +275,15 @@ namespace MiniFanControl
                 controller.SlewRateUpPctPerSec = settings.SlewRateUpPctPerSec;
                 controller.SlewRateDownPctPerSec = settings.SlewRateDownPctPerSec;
                 controller.SysIncludeDdrTemp = settings.SysIncludeDdrTemp;
+                controller.ApuSoftMaxPct = settings.ApuSoftMaxPct;
+                controller.SysSoftMaxPct = settings.SysSoftMaxPct;
+                controller.ApuAvoidBands = FanControllerService.ParseAvoidBands(settings.ApuAvoidBands);
+                controller.SysAvoidBands = FanControllerService.ParseAvoidBands(settings.SysAvoidBands);
+                for (int ei = 0; ei < settings.ExtraSoftMaxPct.Length; ei++)
+                {
+                    controller.SetExtraSoftMaxPct(3 + ei, settings.ExtraSoftMaxPct[ei]);
+                    controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(settings.ExtraAvoidBands[ei]));
+                }
                 if (apuProf != null) controller.SetProfileTarget(apuProf, false);
                 if (sysProf != null) controller.SetProfileTarget(sysProf, true);
                 if (settings.BiosPowerMode >= 0 && settings.BiosPowerMode <= 2)

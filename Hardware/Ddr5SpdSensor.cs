@@ -19,6 +19,8 @@ namespace MiniFanControl
         private const byte SPD5118_REG_TEMP_MSB     = 0x32; // MR50 = Current Sensed Temp High Byte
 
         // JEDEC JC42.4 DDR4 TSOD (Thermal Sensor On DIMM) at SMBus 0x18..0x1F (Ryzen 3000/4000/5000 Mini PCs)
+        private const byte JC424_REG_CAP            = 0x00; // Capabilities (bits 15:8 reserved 0 per JC42.4 / Linux jc42.c)
+        private const byte JC424_REG_CONFIG         = 0x01; // Configuration (bits 15:11 reserved 0 per JC42.4 / Linux jc42.c)
         private const byte JC424_REG_TEMP           = 0x05; // 16-bit big-endian signed 0.0625°C/LSB
         private const byte JC424_REG_MFG_ID         = 0x06; // JEDEC Manufacturer ID (non-zero, non-0xFFFF)
         private const byte JC424_REG_DEV_ID         = 0x07; // Device ID & Revision
@@ -112,6 +114,42 @@ namespace MiniFanControl
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Validates JEDEC JC42.4 TSOD Capability (0x00), Configuration (0x01), Manufacturer ID (0x06),
+        /// and Device ID (0x07) registers (already decoded to big-endian host order) against upstream
+        /// Linux drivers/hwmon/jc42.c invariants so unrelated SMBus devices at 0x18..0x1F are rejected.
+        /// </summary>
+        public static bool IsValidJc424Identity(ushort cap, ushort config, ushort mfgId, ushort devId)
+        {
+            // Upstream Linux jc42_detect(): reserved bits in CAP[15:8] and CONFIG[15:11] must be 0
+            if ((cap & 0xFF00) != 0 || (config & 0xF800) != 0)
+                return false;
+            if (mfgId == 0x0000 || mfgId == 0xFFFF || devId == 0xFFFF)
+                return false;
+
+            ushort devHi = (ushort)(devId & 0xFF00);
+            switch (mfgId)
+            {
+                case 0x11D4: return devHi == 0x0800;                                                          // Analog Devices ADT7408
+                case 0x001F: return devId == 0x8201 || devHi == 0x2200;                                       // Atmel AT30TS00 / AT30TSE004
+                case 0x00B3: return devHi == 0x2900 || devHi == 0x2200 || devHi == 0x3000;                    // IDT / Renesas TS3000 / TSE2002 / TSE2004
+                case 0x004D: return devHi == 0x3E00;                                                          // Maxim MAX6604
+                case 0x0054: return devHi == 0x0000 || devHi == 0x0200 || devHi == 0x0400                     // Microchip MCP9804/9805/9808/98242/98243/98244/9843
+                                 || devHi == 0x2000 || devHi == 0x2100 || devHi == 0x2200;
+                case 0x100B: return devHi == 0x0000 || devHi == 0x1000;                                       // National Semiconductor
+                case 0x1131: return devHi == 0xA100 || devHi == 0xA200;                                       // NXP SE97 / SE98
+                case 0x1B09: return devHi == 0x0800 || devHi == 0x2200;                                       // ON Semi CAT34TS02 / CAT34TS04 / CAT6095
+                case 0x104A: return devHi == 0x0000 || devHi == 0x0100 || devHi == 0x0200                     // STMicro STTS424 / STTS2002 / STTS2004 / STTS3000
+                                 || devHi == 0x0300 || devHi == 0x2200;
+                case 0x1C68: return devHi == 0x2200 || devHi == 0x3300;                                       // Giantec GT30TS00 / GT34TS02
+                case 0x1B32: return devHi == 0x2200 || devHi == 0x2900;                                       // Montage M88TS3000 / TSE2004
+                case 0x0053: return devHi == 0x2200;                                                          // Seiko / ABLIC S-34TS04A
+                default:
+                    // Forward-compatible JEDEC TSE2004 DDR4 TSOD family (device ID upper byte 0x22 + CAP bit 0 set)
+                    return devHi == 0x2200 && (cap & 0x0001) != 0;
+            }
         }
 
         public static bool DecodeJc424Temperature(byte msb, byte lsb, out int tempC)
@@ -281,10 +319,14 @@ namespace MiniFanControl
             }
         }
 
-        private static bool TryLegacyPiix4ReadWordNoLock(ushort smbusBase, byte slaveAddr, byte reg, out byte lsb, out byte msb)
+        /// <summary>
+        /// Reads two raw SMBus Word Data bytes in wire arrival order:
+        /// data0 = SMBHSTDAT0 (first byte transmitted on I2C wire), data1 = SMBHSTDAT1 (second byte on wire).
+        /// </summary>
+        private static bool TryLegacyPiix4ReadWordNoLock(ushort smbusBase, byte slaveAddr, byte reg, out byte data0, out byte data1)
         {
-            lsb = 0;
-            msb = 0;
+            data0 = 0;
+            data1 = 0;
             if (smbusBase == 0) return false;
             try
             {
@@ -329,8 +371,8 @@ namespace MiniFanControl
                     return false;
                 }
 
-                lsb = NativeInpOut.DlPortReadPortUchar(dat0Port);
-                msb = NativeInpOut.DlPortReadPortUchar(dat1Port);
+                data0 = NativeInpOut.DlPortReadPortUchar(dat0Port);
+                data1 = NativeInpOut.DlPortReadPortUchar(dat1Port);
                 NativeInpOut.DlPortWritePortUchar(stsPort, finalSts);
                 return true;
             }
@@ -340,22 +382,28 @@ namespace MiniFanControl
             }
         }
 
-        private static bool TryReadSmbusWordNoLock(ushort smbusBase, bool usePawnIo, byte slaveAddr, byte reg, out byte lsb, out byte msb)
+        /// <summary>
+        /// Reads two raw SMBus Word Data bytes in wire arrival order:
+        /// data0 = SMBHSTDAT0 (first byte on wire = word &amp; 0xFF), data1 = SMBHSTDAT1 (second byte on wire = (word &gt;&gt; 8) &amp; 0xFF).
+        /// Note: Little-endian chips (DDR5 SPD5118 MR49/MR50) transmit LSB in data0 and MSB in data1.
+        /// Big-endian chips (DDR4 JC42.4) transmit MSB in data0 and LSB in data1 (equivalent to Linux i2c_smbus_read_word_swapped).
+        /// </summary>
+        private static bool TryReadSmbusWordNoLock(ushort smbusBase, bool usePawnIo, byte slaveAddr, byte reg, out byte data0, out byte data1)
         {
-            lsb = 0;
-            msb = 0;
+            data0 = 0;
+            data1 = 0;
             if (usePawnIo)
             {
                 ushort word;
                 if (PawnIoDriver.TryReadSmbusPiix4Word(slaveAddr, reg, out word))
                 {
-                    lsb = (byte)(word & 0xFF);
-                    msb = (byte)((word >> 8) & 0xFF);
+                    data0 = (byte)(word & 0xFF);
+                    data1 = (byte)((word >> 8) & 0xFF);
                     return true;
                 }
                 return false;
             }
-            return TryLegacyPiix4ReadWordNoLock(smbusBase, slaveAddr, reg, out lsb, out msb);
+            return TryLegacyPiix4ReadWordNoLock(smbusBase, slaveAddr, reg, out data0, out data1);
         }
 
         private static bool TryReadSmbusBytePairNoLock(ushort smbusBase, bool usePawnIo, byte slaveAddr, byte regLow, byte regHigh, out byte lsb, out byte msb)
@@ -407,11 +455,23 @@ namespace MiniFanControl
             if (!AcquireSmbusMutex()) return false;
             try
             {
-                byte mfgHi, mfgLo;
+                // JC42.4 registers are big-endian on wire: data0 (SMBHSTDAT0) = MSB, data1 (SMBHSTDAT1) = LSB
+                byte capHi, capLo, cfgHi, cfgLo, mfgHi, mfgLo, devHi, devLo;
+                if (!TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_CAP, out capHi, out capLo))
+                    return false;
+                if (!TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_CONFIG, out cfgHi, out cfgLo))
+                    return false;
                 if (!TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_MFG_ID, out mfgHi, out mfgLo))
                     return false;
+                if (!TryReadSmbusWordNoLock(smbusBase, usePawnIo, slaveAddr, JC424_REG_DEV_ID, out devHi, out devLo))
+                    return false;
+
+                ushort cap = (ushort)((capHi << 8) | capLo);
+                ushort cfg = (ushort)((cfgHi << 8) | cfgLo);
                 ushort mfg = (ushort)((mfgHi << 8) | mfgLo);
-                if (mfg == 0x0000 || mfg == 0xFFFF) return false;
+                ushort dev = (ushort)((devHi << 8) | devLo);
+                if (!IsValidJc424Identity(cap, cfg, mfg, dev))
+                    return false;
 
                 byte tMsb, tLsb;
                 int t;

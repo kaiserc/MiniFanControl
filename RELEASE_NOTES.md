@@ -1,3 +1,20 @@
+# Release Notes: MiniFanControl v1.8.1 (Acoustic Anti-Stall Floor Guard, Slew + Avoid-Band Integration, NAS Fan 3–6 Acoustic Limits, DDR4 JC42.4 Validation & 196/196 Suite)
+
+**MiniFanControl v1.8.1** is a focused safety and engineering hardening release addressing every finding from independent v1.8.0 code reviews: it closes the acoustic anti-stall floor gap, integrates resonance avoid-band skipping directly into slew-rate limiting, expands acoustic limits across Fan 3–6 NAS channels and `MiniFanControlService`, hardens DDR4 JC42.4 device-ID validation with end-to-end SMBus wire-word testing, distinguishes CapFrameX `Detected` vs. `Active` states and confirmed crashes vs. system events in diagnostics, and expands the automated suite to **196/196 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.
+
+## 🛡️ Critical Safety & Acoustic Fixes
+- **Anti-Stall Floor Guard for Soft Max `%` & Avoid Bands**: `ApplyAcousticConstraints()` now enforces the calibrated anti-stall spin floor (`minSpinFloor`) so Soft Max can never cap a running fan below its calibrated floor (e.g., `floor = 42%`, `Soft Max = 30%`, `curve = 75%` → safely clamped to **`42%`**) and avoid bands overlapping the stall dead-zone (e.g., `30-40` with `35%` floor) cleanly jump above the band (`41%`) instead of commanding the stall zone. Emergency `≥ 90 °C` 100% override and stall kick-start remain unconditionally exempt (Test #191).
+- **Avoid-Band Skipping Integrated Into Slew-Rate Limiting**: `ApplySlewRateLimit()` now steps cleanly across configured acoustic resonance avoid bands on both ramp-up and ramp-down transitions so enabled slew limiting can never dwell at intermediate resonant duties inside a band (Test #192).
+- **Full NAS Extra-Fan (Fan 3–6) Acoustic Limits & Service Hot-Reload**: Extends Avoid Bands + Soft Max `%` persistence (`Fan3..6SoftMaxPct` / `Fan3..6AvoidBands`), curve canvas rendering, dynamic rows in the `Acoustic Limits` dialog, and startup/hot-reload sync in `HeadlessDaemon` (`MiniFanControlService`) (Test #193).
+
+## 🧬 DDR4 JC42.4 Validation, Telemetry & Diagnostics Polish
+- **DDR4 JC42.4 Identity Validation & End-to-End SMBus Wire-Word Verification**: Adds `Ddr5SpdSensor.IsValidJc424Identity()` matching upstream Linux `drivers/hwmon/jc42.c` (`CAP[15:8] == 0`, `CONFIG[15:11] == 0`, JEDEC manufacturer/device IDs + TSE2004 `0x22xx`), clarifies PIIX4 SMBus wire-order helpers (`data0`/`data1`), and verifies the full simulated SMBus word path (`0x8002 → 40 °C`, `0xE802 → 46.5 °C`, decoy rejection, and `5–115 °C` / negative range boundaries) (Test #194).
+- **CapFrameX 1.9.3 `Detected` / `Active` / `Unavailable` States & Counter Safety**: Adds `FrameGenState` so detected-but-inactive FG pipelines display `"FSR FG (Detected)"` separately from active `"FSR FG 2x"`, resets stale frame counts when shared memory closes on process exit, and verifies frame-counter reset and `ulong.MaxValue` wraparound safety (Test #195).
+- **Clear Diagnostic Event Classification**: `SessionExitDiagnostics` now explicitly tags Application EventID `1000`/`1026` matching `MiniFanControl` as **`[Confirmed App Crash]`** while tagging System EventID `41` (`Kernel-Power`), `6008`, and `4101` (`TDR`) as **`[Detected System Event — not necessarily app-caused]`** (Test #196).
+- **Responsive Multi-Channel Super I/O Pairing & Docs**: Runs `RunSafeSuperIoPairingTest()` on a background thread with a themed progress dialog, adds a 3-user-journey **"Choose Your Path"** guide to `README.md` and an **Acoustic Tuning** section to `GUIDE.md`, and exercises acoustic limits inside `SoakTestRunner`.
+
+---
+
 # Release Notes: MiniFanControl v1.8.0 (Acoustic Avoid Bands & Soft Max %, DDR4 Ryzen 3000–5000 Support, CapFrameX 1.9.3 Upscaler/FG Telemetry, Windows Reliability & 190/190 Suite)
 
 **MiniFanControl v1.8.0** brings major acoustic tuning refinements, full **DDR4 Ryzen 3000 / 4000 / 5000 mobile APU** telemetry support, **CapFrameX 1.9.3** passive upscaler & frame-generation multiplier telemetry, and hardened Windows desktop/NAS reliability — verified by **190/190 automated self-tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.

@@ -2,10 +2,10 @@
 
 [![GitHub Stars](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/stars.svg)](https://github.com/kaiserc/MiniFanControl/stargazers)
 [![GitHub Downloads](https://raw.githubusercontent.com/kaiserc/MiniFanControl/badges/downloads.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Release: v1.8.0](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
+[![Release: v1.8.1](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 190/190 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 196/196 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -39,6 +39,16 @@
 **MiniFanControl** is a lightweight, self-contained **Windows (C#/.NET)** fan controller, custom curve editor, and hardware telemetry/OSD suite engineered specifically for **AMD Ryzen Mini PCs** (hands-on verified writable on **GMKtec NucBox K12 (Ryzen 7 H 255 / 8845HS)**, **TOPC TS-12C (Ryzen AI 9 HX 370)**, and **KTHIN K8 (Ryzen AI 9 HX PRO 370)**, plus safe read-only telemetry profiles for the single-fan **ADREAMER AriesBox 10 (Ryzen 7 7840HS)** and **GMKtec NucBox K8 Plus / K11 / EVO-X1** pending physical verification). Direct hardware fan control uses the free, HVCI-safe EV-signed **[PawnIO](https://pawnio.eu)** driver.
 
 Desktop fan utilities typically cannot control Ryzen Mini PCs because they use laptop-style **ITE IT5570E Embedded Controllers** or **ITE IT8613E** LPC Super I/O bridges with dual stacked blowers. MiniFanControl talks natively to both through **HVCI-safe EV-signed [PawnIO](https://pawnio.eu)** while enforcing fail-closed hardware protection.
+
+---
+
+## Choose Your Path
+
+| If you are a… | Start here | Highlights for your setup |
+| :--- | :--- | :--- |
+| **🖥️ Mini PC Owner** *(Ryzen 3000–AI 300, DDR4 or DDR5)* | **Quick Start → 3-Pass Calibration → Auto-Tune** | Quiet blower curves with anti-stall floor protection, **Acoustic Resonance Avoid Bands** (skip cabinet/bearing whine like `42-48%`), per-fan **Soft Max %**, automatic **DDR5 SPD5118 / DDR4 JC42.4** RAM temps, and 1-click **Basic Mode**. |
+| **🗄️ NAS & Workstation Owner** *(3–6 fans, 24/7 headless)* | **Tier 2 Super I/O Pairing → Multi-Fan Curves → Service Mode** | Independent 1–6 fan control (APU, Sys, HDD Bay, Rear Exhaust, SSD, PCIe) driven by **up to 12 NVMe + SATA HDD** temps (USB excluded by default), per-fan acoustic limits, low-RAM **Windows Service (`~1.8–5 MB`)**, and **MQTT / Home Assistant**. |
+| **🎮 Gaming Enthusiast** *(Borderless / Windowed + OLED)* | **OSD Studio → Pick Preset → `Ctrl+Alt+F9`** | Hook-free Digital Foundry frametime/stutter graphs, **OLED Safe + Pixel Shift**, passive **CapFrameX 1.9.3** (`2x`/`3x`/`4x` FG & FSR/DLSS/XeSS versions — Active vs. Detected), live AMD **FSR4/MFG** badges, and automatic **Run History** session reports. |
 
 ---
 
@@ -117,9 +127,9 @@ MiniFanControl is built **fail-closed** from the ground up:
 - **Strict Port, Profile Trust & Physical Memory Allowlists:** Single fail-closed choke point blocks sensitive motherboard/CPU ports (`0x70/71`, `0x92`, `0xCF9`, PIC/PIT), enforces frozen `ProfileTrustLevel` capabilities (external `profiles/*.json` can never self-assert write access), and restricts EC MMIO physical writes exclusively to an application-owned allowlist (`0xFE0B0400`, ≤256 B) on physically verified models.
 - **Out-of-Process Watchdog & ≥90°C Tripwire:** Independent `minifan-helper.exe watchdog` monitors heartbeats from the healthy hardware worker with monotonic `Stopwatch` timing and restores native BIOS Auto (`0x00`) with read-back verification + IPC latch coordination on crash/hang. At ≥90°C, an emergency tripwire forces 100% cooling on verified writable hardware even if a manual curve or runtime failsafe latch is active (unknown and read-only profiles never receive unauthorized hardware writes).
 - **HWiNFO64 / CapFrameX Bus Synchronization:** Coordinates via `Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_PCI`, and `Global\Access_SMBUS.HTP.Method` with least-privilege `AuthenticatedUserSid` DACLs, surfacing a UI warning banner if `Global\` mutex creation degrades to `Local\`.
-- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **190 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
+- **Verifiable Supply Chain & Code Signing Policy:** GitHub Actions CI builds test-free `.NET 4.8` & `.NET 10.0-windows` binaries, runs **196 automated self-tests** in a dedicated test assembly (`Tests/MiniFanControl.Tests.csproj`) with `.NET 10` Cobertura coverage reporting plus a GDI/USER/heap resource soak gate (`minifan-helper.exe soak`) and CodeQL C# analysis, supports Authenticode release signing via [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) (see our [Code Signing & Privacy Policy](SECURITY.md#code-signing-policy)), publishes `SHA256SUMS.txt`, and generates GitHub **Build Provenance Attestations** (`actions/attest-build-provenance`). Verify any downloaded artifact locally with the GitHub CLI:
   ```powershell
-  gh attestation verify MiniFanControl-Setup-v1.8.0.exe --repo kaiserc/MiniFanControl
+  gh attestation verify MiniFanControl-Setup-v1.8.1.exe --repo kaiserc/MiniFanControl
   ```
 
 ---
@@ -143,7 +153,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 .\minifan-helper.exe mqtt-status            # Inspect MQTT & Home Assistant config
 .\minifan-helper.exe mqtt-test              # Test broker connection & HA discovery
 
-# Diagnostics, hardware reports, 190-point self-test suite & resource soak gate
+# Diagnostics, hardware reports, 196-point self-test suite & resource soak gate
 .\minifan-helper.exe dump --json
 .\minifan-helper.exe submit-report
 .\minifan-helper.exe validate-curves
@@ -165,7 +175,7 @@ MiniFanControl is built **fail-closed** from the ground up:
 | Document | Contents |
 | :--- | :--- |
 | [**User & Hardware Tuning Guide (`GUIDE.md`)**](GUIDE.md) | Setup walkthrough, calibration, 4-tier hardware unlock, multi-fan NAS setup, Basic/Advanced mode, curve JSON sharing, OSD Studio (OLED/Edge Strip), session reports, MQTT/Home Assistant, EC register map (`0xFE0B0400`), `minifancontrol.cfg` schema, and FAQ |
-| [**190-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 190 safety, driver, mutex, calibration, multi-fan NAS, Tier 2/3 unlock, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
+| [**196-Point Automated Test Suite (`Tests/README.md`)**](Tests/README.md) | Full catalog of all 196 safety, driver, mutex, calibration, multi-fan NAS, Tier 2/3 unlock, parser, soak, per-game OSD, MQTT, High-DPI, i18n, and service-mode tests |
 | [**Hardware Validation Matrix (`HARDWARE_VALIDATION.md`)**](HARDWARE_VALIDATION.md) | 9-profile register matrix, 4-tier unlock protocol, oscilloscope protocols, and IT8613E PWM polarity specs |
 | [**Public Roadmap (`ROADMAP.md`)**](ROADMAP.md) | Completed milestones, upcoming release priorities, and planned hardware/distribution work |
 | [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) & [**Release Notes (`RELEASE_NOTES.md`)**](RELEASE_NOTES.md) | Release history and architectural hardening log |

@@ -4664,6 +4664,428 @@ namespace MiniFanControl
             Check(crashDiagOk,
                 "Unexpected Previous-Session Exit Marker Lifecycle & Event Log XML Crash Diagnostics",
                 crashDiagDetail);
+
+            // 191. Acoustic Anti-Stall Floor Guard (Soft Max < Calibrated Floor & Avoid Band Overlapping Dead-Zone)
+            bool acousticFloorOk = false;
+            string acousticFloorDetail = "";
+            int origApuFloor191 = FanCurveProfile.ApuMinSpinPct;
+            int origSysFloor191 = FanCurveProfile.SysMinSpinPct;
+            try
+            {
+                // A. ChatGPT regression: calibrated floor 42%, Soft Max 30%, curve requests 75% -> clamped to 42% (never 30%)
+                int softMaxClamped = FanControllerService.ApplyAcousticConstraints(75, 50, 30, null, false, 42);
+                int emergencyStill100 = FanControllerService.ApplyAcousticConstraints(100, 50, 30, null, false, 42);
+                int emergencyFlagBypass = FanControllerService.ApplyAcousticConstraints(75, 50, 30, null, true, 42);
+                int zeroRpmPreserved = FanControllerService.ApplyAcousticConstraints(0, 42, 30, null, false, 42);
+
+                // B. Qwen4Max regression: calibrated floor 35%, avoid band 30-40, curve requests 36% -> jumps to 41% (never 29% dead-zone)
+                AcousticAvoidBand[] overlapBands = FanControllerService.ParseAvoidBands("30-40");
+                int overlapJumpUp = FanControllerService.ApplyAcousticConstraints(36, 35, 100, overlapBands, false, 35);
+                int overlapBothBlocked = FanControllerService.ApplyAcousticConstraints(36, 35, 38, overlapBands, false, 35);
+
+                // C. End-to-end FanControllerService enforcement with calibrated floor 42% and Soft Max 30%
+                FanCurveProfile.ApuMinSpinPct = 42;
+                FanCurveProfile.SysMinSpinPct = 35;
+                DemoBackend demoFloor = new DemoBackend();
+                FanCurveProfile[] builtIns191 = FanCurveProfile.CreateBuiltInProfiles();
+                CurvePoint[] highCurvePts = new CurvePoint[] { new CurvePoint(40, 50), new CurvePoint(65, 75), new CurvePoint(90, 100) };
+                FanCurveProfile highCurve = new FanCurveProfile("FloorGuardCurve", false, -1, highCurvePts, highCurvePts);
+                int appliedNormal = -1;
+                int appliedEmergency = -1;
+                using (FanControllerService svc191 = new FanControllerService(null, demoFloor, builtIns191, true))
+                {
+                    svc191.SetProfileTarget(highCurve, false);
+                    svc191.SetProfileTarget(highCurve, true);
+                    svc191.ApuSoftMaxPct = 30;
+                    svc191.EvaluateAndApplyFanProfiles(65, true);
+                    appliedNormal = svc191.LastAppliedApuPct;
+                    svc191.EvaluateAndApplyFanProfiles(92, true);
+                    appliedEmergency = svc191.LastAppliedApuPct;
+                }
+
+                acousticFloorOk = softMaxClamped == 42 && emergencyStill100 == 100 && emergencyFlagBypass == 75
+                    && zeroRpmPreserved == 0 && overlapJumpUp == 41 && overlapBothBlocked == 35
+                    && appliedNormal == 42 && appliedEmergency == 100;
+                acousticFloorDetail = string.Format("SoftMax42={0}, OverlapJump={1}, BothBlocked={2}, E2E={3}%/Emerg={4}%",
+                    softMaxClamped, overlapJumpUp, overlapBothBlocked, appliedNormal, appliedEmergency);
+            }
+            catch (Exception ex) { acousticFloorDetail = ex.Message; }
+            finally
+            {
+                FanCurveProfile.ApuMinSpinPct = origApuFloor191;
+                FanCurveProfile.SysMinSpinPct = origSysFloor191;
+            }
+            Check(acousticFloorOk,
+                "Acoustic Anti-Stall Floor Guard (Soft Max < Calibrated Floor, Band Dead-Zone Skip & 90C Bypass)",
+                acousticFloorDetail);
+
+            // 192. Acoustic Avoid Bands Combined With Slew-Rate Limiting (Upward & Downward Clean Transitions)
+            bool slewAvoidOk = false;
+            string slewAvoidDetail = "";
+            try
+            {
+                AcousticAvoidBand[] bands192 = FanControllerService.ParseAvoidBands("42-48, 65-70");
+
+                // Upward slew from 35% -> 75% at 3%/s (1000ms ticks): must NEVER output any value in [42..48] or [65..70]
+                int cur = 35;
+                bool upViolated = false;
+                int upSteps = 0;
+                while (cur < 75 && upSteps < 30)
+                {
+                    cur = FanControllerService.ApplySlewRateLimit(cur, 75, 3, 3, 1000, 22, true, bands192);
+                    if ((cur >= 42 && cur <= 48) || (cur >= 65 && cur <= 70)) upViolated = true;
+                    upSteps++;
+                }
+                bool upReached = (cur == 75 && !upViolated);
+
+                // Direct jump across band boundary 40 -> 49 with 3%/s slew must land directly on 49 (never 43 or 46)
+                int directUp = FanControllerService.ApplySlewRateLimit(40, 49, 3, 3, 1000, 22, true, bands192);
+
+                // Downward slew from 75% -> 35% at 3%/s: must NEVER output any value in [42..48] or [65..70]
+                cur = 75;
+                bool downViolated = false;
+                int downSteps = 0;
+                while (cur > 35 && downSteps < 30)
+                {
+                    cur = FanControllerService.ApplySlewRateLimit(cur, 35, 3, 3, 1000, 22, true, bands192);
+                    if ((cur >= 42 && cur <= 48) || (cur >= 65 && cur <= 70)) downViolated = true;
+                    downSteps++;
+                }
+                bool downReached = (cur == 35 && !downViolated);
+
+                // Direct jump down across band 49 -> 41 with 3%/s slew must land directly on 41 (never 46 or 43)
+                int directDown = FanControllerService.ApplySlewRateLimit(49, 41, 3, 3, 1000, 22, true, bands192);
+
+                // End-to-end FanControllerService with slew + avoid bands
+                DemoBackend demoSlew = new DemoBackend();
+                CurvePoint[] rampPts = new CurvePoint[] { new CurvePoint(40, 40), new CurvePoint(70, 55), new CurvePoint(90, 100) };
+                FanCurveProfile rampCurve = new FanCurveProfile("SlewAvoidCurve", false, -1, rampPts, rampPts);
+                bool e2eNoBandHit = true;
+                int e2eAfterJump = -1;
+                using (FanControllerService svc192 = new FanControllerService(null, demoSlew, FanCurveProfile.CreateBuiltInProfiles(), true))
+                {
+                    svc192.SetProfileTarget(rampCurve, false);
+                    svc192.EnableSlewRateLimiting = true;
+                    svc192.SlewRateUpPctPerSec = 3;
+                    svc192.SlewRateDownPctPerSec = 3;
+                    svc192.ApuAvoidBands = bands192;
+                    svc192.EvaluateAndApplyFanProfiles(40, true); // seeds 40%
+                    svc192.BackdateLastSlewWriteTicksForTest(1000);
+                    svc192.EvaluateAndApplyFanProfiles(70, true); // 40 + 3 = 43 -> must skip band to 49
+                    e2eAfterJump = svc192.LastAppliedApuPct;
+                    if (e2eAfterJump >= 42 && e2eAfterJump <= 48) e2eNoBandHit = false;
+                }
+
+                slewAvoidOk = upReached && downReached && directUp == 49 && directDown == 41 && e2eNoBandHit && e2eAfterJump == 49;
+                slewAvoidDetail = string.Format("Up={0}({1} steps), Down={2}({3} steps), DirectUp={4}, DirectDown={5}, E2E={6}%",
+                    upReached, upSteps, downReached, downSteps, directUp, directDown, e2eAfterJump);
+            }
+            catch (Exception ex) { slewAvoidDetail = ex.Message; }
+            Check(slewAvoidOk,
+                "Acoustic Avoid Bands Integrated With Slew-Rate Limiting (Upward & Downward Clean Band Skip)",
+                slewAvoidDetail);
+
+            // 193. Extra NAS Fan (Fan 3-6) Acoustic Limits, AppSettings Round-Trip & HeadlessDaemon Sync
+            bool extraAcousticOk = false;
+            string extraAcousticDetail = "";
+            int origEx3Floor = FanCurveProfile.GetMinSpinPct(3);
+            try
+            {
+                FanCurveProfile.SetMinSpinPct(3, 30);
+                DemoBackend demoNas = new DemoBackend { SimulatedFanCount = 3 };
+                CurvePoint[] nasPts = new CurvePoint[] { new CurvePoint(30, 35), new CurvePoint(45, 46), new CurvePoint(60, 88) };
+                FanCurveProfile nasCurve = new FanCurveProfile("NasAcousticCurve", false, -1, nasPts, nasPts);
+                int fan3Avoided = -1;
+                int fan3Capped = -1;
+                using (FanControllerService svcNas = new FanControllerService(null, demoNas, FanCurveProfile.CreateBuiltInProfiles(), true))
+                {
+                    svcNas.SetExtraFanProfile(3, nasCurve);
+                    svcNas.SetExtraSoftMaxPct(3, 76);
+                    svcNas.SetExtraAvoidBands(3, FanControllerService.ParseAvoidBands("44-50"));
+
+                    FanStatus stMid = demoNas.GetStatus();
+                    stMid.NvmeTemp = 45; stMid.HddTemp = 45; stMid.NvmeSampledUtc = DateTime.UtcNow;
+                    svcNas.SetInitialStatus(stMid);
+                    svcNas.EvaluateAndApplyFanProfiles(50, true); // 46% inside 44-50 (mid 47) -> 43%
+                    fan3Avoided = svcNas.GetLastAppliedFanPct(3);
+
+                    FanStatus stHot = demoNas.GetStatus();
+                    stHot.NvmeTemp = 60; stHot.HddTemp = 60; stHot.NvmeSampledUtc = DateTime.UtcNow;
+                    svcNas.SetInitialStatus(stHot);
+                    svcNas.EvaluateAndApplyFanProfiles(55, true); // 88% capped to 76%
+                    fan3Capped = svcNas.GetLastAppliedFanPct(3);
+                }
+
+                // AppSettings parse + HeadlessDaemon sync
+                AppSettings nasSet = new AppSettings();
+                bool parseNasOk = nasSet.TryParseLines(new string[]
+                {
+                    "ApuSoftMaxPct=84",
+                    "SysSoftMaxPct=78",
+                    "ApuAvoidBands=42-48",
+                    "SysAvoidBands=38-44",
+                    "Fan3SoftMaxPct=76",
+                    "Fan3AvoidBands=44-50",
+                    "Fan4SoftMaxPct=82",
+                    "Fan4AvoidBands=52-58"
+                }, null, null, null);
+
+                bool daemonSyncOk = false;
+                using (FanControllerService svcDaemon = new FanControllerService(null, demoNas, FanCurveProfile.CreateBuiltInProfiles(), true))
+                {
+                    FanCurveProfile[] bIns = HeadlessDaemon.CreateBuiltInProfiles();
+                    FanCurveProfile ap = bIns[0], sp = bIns[0];
+                    HeadlessDaemon.ApplyReloadedSettings(nasSet, 0, bIns, null, svcDaemon, null, null, ref ap, ref sp, null);
+                    daemonSyncOk = svcDaemon.ApuSoftMaxPct == 84 && svcDaemon.SysSoftMaxPct == 78
+                        && FanControllerService.FormatAvoidBands(svcDaemon.ApuAvoidBands) == "42-48"
+                        && FanControllerService.FormatAvoidBands(svcDaemon.SysAvoidBands) == "38-44"
+                        && svcDaemon.GetExtraSoftMaxPct(3) == 76
+                        && FanControllerService.FormatAvoidBands(svcDaemon.GetExtraAvoidBands(3)) == "44-50"
+                        && svcDaemon.GetExtraSoftMaxPct(4) == 82
+                        && FanControllerService.FormatAvoidBands(svcDaemon.GetExtraAvoidBands(4)) == "52-58";
+                }
+
+                extraAcousticOk = fan3Avoided == 43 && fan3Capped == 76 && parseNasOk && daemonSyncOk;
+                extraAcousticDetail = string.Format("Fan3Avoid={0}%, Fan3Cap={1}%, Parse={2}, DaemonSync={3}",
+                    fan3Avoided, fan3Capped, parseNasOk, daemonSyncOk);
+            }
+            catch (Exception ex) { extraAcousticDetail = ex.Message; }
+            finally
+            {
+                FanCurveProfile.SetMinSpinPct(3, origEx3Floor);
+            }
+            Check(extraAcousticOk,
+                "Extra NAS Fan (Fan 3-6) Acoustic Avoid Bands, Soft Max, AppSettings & HeadlessDaemon Sync",
+                extraAcousticDetail);
+
+            // 194. End-to-End DDR4 JC42.4 SMBus Word Byte-Ordering, Boundary Temps & Device-ID Validation
+            bool ddr4E2eOk = false;
+            string ddr4E2eDetail = "";
+            try
+            {
+                // A. Boundary & negative/extended-range JC42.4 decode tests
+                double dMin5, dUnder5, dMax115, dOver115, dNeg10, dFloat;
+                bool bMin5 = Ddr5SpdSensor.DecodeJc424TemperatureExact(0x00, 0x50, out dMin5) && Math.Abs(dMin5 - 5.0) < 0.001;
+                bool bUnder5 = !Ddr5SpdSensor.DecodeJc424TemperatureExact(0x00, 0x4F, out dUnder5);
+                bool bMax115 = Ddr5SpdSensor.DecodeJc424TemperatureExact(0x07, 0x30, out dMax115) && Math.Abs(dMax115 - 115.0) < 0.001;
+                bool bOver115 = !Ddr5SpdSensor.DecodeJc424TemperatureExact(0x07, 0x31, out dOver115);
+                bool bNeg10 = !Ddr5SpdSensor.DecodeJc424TemperatureExact(0x1F, 0x60, out dNeg10);
+                bool bFloat = !Ddr5SpdSensor.DecodeJc424TemperatureExact(0xFF, 0xFF, out dFloat);
+                bool boundsOk = bMin5 && bUnder5 && bMax115 && bOver115 && bNeg10 && bFloat;
+
+                // B. JC42.4 Manufacturer/Device/Capability/Config validation (upstream Linux jc42.c invariants)
+                bool idValidOk = Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0x00B3, 0x2201)     // IDT TSE2004
+                    && Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0x0054, 0x0400)               // Microchip MCP9804
+                    && Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0x104A, 0x2201)               // STMicro STTS2004
+                    && !Ddr5SpdSensor.IsValidJc424Identity(0x806F, 0x0000, 0x00B3, 0x2201)              // Reserved CAP bit set
+                    && !Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x8000, 0x00B3, 0x2201)              // Reserved CONFIG bit set
+                    && !Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0x0000, 0x2201)              // Zero Mfg ID
+                    && !Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0xFFFF, 0x2201)              // Floating Mfg ID
+                    && !Ddr5SpdSensor.IsValidJc424Identity(0x006F, 0x0000, 0x1234, 0x5678);             // Non-JC42 SMBus device
+
+                // C. End-to-end SMBus wire-word simulation:
+                // PIIX4 SMBus Word Data returns (DAT1 << 8) | DAT0.
+                // JC42.4 transmits big-endian on wire (MSB first -> DAT0, LSB second -> DAT1):
+                // - 40.0°C = 0x0280 big-endian -> DAT0=0x02, DAT1=0x80 -> raw SMBus word 0x8002
+                // - 46.5°C = 0x02E8 big-endian -> DAT0=0x02, DAT1=0xE8 -> raw SMBus word 0xE802
+                // - IDT Mfg 0x00B3 -> raw wire word 0xB300; TSE2004 Dev 0x2201 -> raw wire word 0x0122; CAP 0x006F -> 0x6F00
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                Ddr5SpdSensor.ResetBackoffState();
+                PawnIoDriver.SimulatedAvailable = true;
+                PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                {
+                    if (fn == "ioctl_smbus_xfer" && inp.Length >= 4)
+                    {
+                        byte addr = (byte)inp[0];
+                        ulong rw = inp[1];
+                        byte reg = (byte)inp[2];
+                        ulong proto = inp[3];
+                        if (addr == 0x36) return new ulong[] { 0UL }; // EE1004 SPA0/RPA Page 0 recovery
+                        if (rw == 1UL && proto == 3UL)
+                        {
+                            if (addr == 0x18 || addr == 0x19)
+                            {
+                                if (reg == 0x00) return new ulong[] { 0x6F00UL }; // CAP 0x006F
+                                if (reg == 0x01) return new ulong[] { 0x0000UL }; // CONFIG 0x0000
+                                if (reg == 0x06) return new ulong[] { addr == 0x18 ? 0xB300UL : 0x5400UL }; // IDT 0x00B3 / MCP 0x0054
+                                if (reg == 0x07) return new ulong[] { 0x0122UL }; // TSE2004 DevID 0x2201
+                                if (reg == 0x05) return new ulong[] { addr == 0x18 ? 0x8002UL : 0xE802UL }; // 40.0°C & 46.5°C
+                            }
+                            if (addr == 0x1A)
+                            {
+                                // Bogus non-JC42 SMBus device at 0x1A (invalid mfg 0x1234 / dev 0x5678) MUST be ignored
+                                if (reg == 0x00) return new ulong[] { 0x6F00UL };
+                                if (reg == 0x01) return new ulong[] { 0x0000UL };
+                                if (reg == 0x06) return new ulong[] { 0x3412UL };
+                                if (reg == 0x07) return new ulong[] { 0x7856UL };
+                                if (reg == 0x05) return new ulong[] { 0x8005UL }; // 88°C decoy
+                            }
+                        }
+                    }
+                    return null;
+                };
+
+                bool preOk194 = NativeInpOut.PreloadDriverDll();
+                int directTemp40;
+                bool directReadOk = Ddr5SpdSensor.ReadSpdHubTemp(0x0B00, 0x18, out directTemp40) && directTemp40 == 40;
+
+                int d1, d2;
+                bool d1Ok, d2Ok;
+                Ddr5SpdSensor.SampleDualSticks(true, out d1, out d1Ok, out d2, out d2Ok);
+                // Must find ONLY 0x18 (40°C) and 0x19 (46.5 -> 46 or 47°C depending on midpoint rounding: Math.Round(46.5) = 46), ignoring 0x1A decoy (88°C)
+                bool dualDdr4Ok = d1Ok && d2Ok && d1 == 40 && (d2 == 46 || d2 == 47);
+
+                ddr4E2eOk = boundsOk && idValidOk && preOk194 && directReadOk && dualDdr4Ok;
+                ddr4E2eDetail = string.Format("Bounds={0}, IdValid={1}, Direct40={2}({3}C), DualDdr4={4}({5}C/{6}C)",
+                    boundsOk, idValidOk, directReadOk, directTemp40, dualDdr4Ok, d1, d2);
+            }
+            catch (Exception ex) { ddr4E2eDetail = ex.Message; }
+            finally
+            {
+                Ddr5SpdSensor.ResetBackoffState();
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+            }
+            Check(ddr4E2eOk,
+                "End-to-End DDR4 JC42.4 SMBus Wire Word Byte-Ordering (0x8002->40C), Range Bounds & Invalid Device-ID Rejection",
+                ddr4E2eDetail);
+
+            // 195. CapFrameX 1.9.3 Telemetry State Distinction (Detected/Active/Unavailable), Process Termination & Counter Wraparound
+            bool cfxEdgeOk = false;
+            string cfxEdgeDetail = "";
+            try
+            {
+                CapFrameXFrameGenReader.ResetStateForTest();
+
+                // A. Vulkan CFG1 with activity=1 (Detected) vs activity=2 (Active)
+                byte[] vkDet = new byte[CapFrameXFrameGenReader.VK_BLOCK_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_MAGIC), 0, vkDet, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_VERSION), 0, vkDet, 4, 4);
+                Array.Copy(BitConverter.GetBytes(8888), 0, vkDet, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.VK_BLOCK_SIZE), 0, vkDet, 12, 4);
+                Array.Copy(BitConverter.GetBytes(2L), 0, vkDet, CapFrameXFrameGenReader.VK_PUBLICATION_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(60000UL), 0, vkDet, CapFrameXFrameGenReader.VK_HEARTBEAT_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(3u), 0, vkDet, CapFrameXFrameGenReader.VK_TECH_OFFSET, 4);     // FSR
+                Array.Copy(BitConverter.GetBytes(1u), 0, vkDet, CapFrameXFrameGenReader.VK_ACTIVITY_OFFSET, 4); // Detected
+
+                FrameGenTelemetry detTel;
+                bool detOk = CapFrameXFrameGenReader.TryParseVulkanBlock(vkDet, 8888, 60500UL, out detTel)
+                    && detTel.EffectiveState == FrameGenState.Detected
+                    && !detTel.IsActive
+                    && detTel.FormatStateLabel() == "Detected"
+                    && detTel.FormatBadge() == "FSR FG (Detected)";
+
+                // Active state
+                Array.Copy(BitConverter.GetBytes(2u), 0, vkDet, CapFrameXFrameGenReader.VK_ACTIVITY_OFFSET, 4); // Active
+                FrameGenTelemetry actTel;
+                bool actOk = CapFrameXFrameGenReader.TryParseVulkanBlock(vkDet, 8888, 60500UL, out actTel)
+                    && actTel.EffectiveState == FrameGenState.Active
+                    && actTel.IsActive
+                    && actTel.FormatStateLabel() == "Active"
+                    && actTel.FormatBadge() == "FSR FG";
+
+                // Unavailable state (process terminated / missing shared memory)
+                FrameGenTelemetry unavailTel = CapFrameXFrameGenReader.SampleForProcess(0);
+                FrameGenTelemetry deadPidTel = CapFrameXFrameGenReader.SampleForProcess(999999);
+                bool unavailOk = unavailTel.EffectiveState == FrameGenState.Unavailable
+                    && unavailTel.FormatStateLabel() == "Telemetry Unavailable"
+                    && deadPidTel.EffectiveState == FrameGenState.Unavailable
+                    && deadPidTel.FormatBadge() == "";
+
+                // B. Counter reset & ulong.MaxValue wraparound safety (must return 0, never underflow/throw)
+                FrameCountsSample sResetPrev = new FrameCountsSample
+                {
+                    LastUpdateTickMs = 1000UL,
+                    DisplayedFrames = 5000UL,
+                    ProxyPresents = 2500UL,
+                    FsrPreparedFrames = 2500UL,
+                    FsrGeneratedFrames = 2500UL
+                };
+                FrameCountsSample sResetCur = new FrameCountsSample
+                {
+                    LastUpdateTickMs = 2000UL,
+                    DisplayedFrames = 120UL,
+                    ProxyPresents = 60UL,
+                    FsrPreparedFrames = 60UL,
+                    FsrGeneratedFrames = 60UL
+                };
+                int resetFsr = CapFrameXFrameGenReader.ComputeFgMultiplier(sResetPrev, sResetCur, FrameGenTech.Fsr);
+                int resetDlss = CapFrameXFrameGenReader.ComputeFgMultiplier(sResetPrev, sResetCur, FrameGenTech.Dlss);
+
+                FrameCountsSample sWrapPrev = new FrameCountsSample
+                {
+                    LastUpdateTickMs = 3000UL,
+                    DisplayedFrames = ulong.MaxValue - 4UL,
+                    ProxyPresents = ulong.MaxValue - 2UL,
+                    XessFrames = ulong.MaxValue - 2UL
+                };
+                FrameCountsSample sWrapCur = new FrameCountsSample
+                {
+                    LastUpdateTickMs = 4000UL,
+                    DisplayedFrames = 20UL,
+                    ProxyPresents = 10UL,
+                    XessFrames = 10UL
+                };
+                int wrapDlss = CapFrameXFrameGenReader.ComputeFgMultiplier(sWrapPrev, sWrapCur, FrameGenTech.Dlss);
+                int wrapXess = CapFrameXFrameGenReader.ComputeFgMultiplier(sWrapPrev, sWrapCur, FrameGenTech.XeSS);
+                bool counterSafetyOk = resetFsr == 0 && resetDlss == 0 && wrapDlss == 0 && wrapXess == 0;
+
+                cfxEdgeOk = detOk && actOk && unavailOk && counterSafetyOk;
+                cfxEdgeDetail = string.Format("Det={0}('{1}'), Act={2}('{3}'), Unavail={4}, CounterResetWrap={5}",
+                    detOk, detTel.FormatBadge(), actOk, actTel.FormatBadge(), unavailOk, counterSafetyOk);
+            }
+            catch (Exception ex) { cfxEdgeDetail = ex.Message; }
+            finally
+            {
+                CapFrameXFrameGenReader.ResetStateForTest();
+            }
+            Check(cfxEdgeOk,
+                "CapFrameX 1.9.3 Detected/Active/Unavailable States, Process Termination & Frame Counter Reset/Wraparound",
+                cfxEdgeDetail);
+
+            // 196. SessionExitDiagnostics Event Classification (Confirmed Crash vs System Event) & Reliability Edge Cases
+            bool diagClassOk = false;
+            string diagClassDetail = "";
+            try
+            {
+                string appCrashXml = "<Event><System><Provider Name='.NET Runtime'/><EventID>1026</EventID><TimeCreated SystemTime='2026-12-23T16:00:00.000Z'/></System><EventData><Data>Application: MiniFanControl.exe</Data></EventData></Event>";
+                string kp41Xml = "<Event><System><Provider Name='Microsoft-Windows-Kernel-Power'/><EventID>41</EventID><TimeCreated SystemTime='2026-12-23T16:05:00.000Z'/></System></Event>";
+                string dirty6008Xml = "<Event><System><Provider Name='EventLog'/><EventID>6008</EventID><TimeCreated SystemTime='2026-12-23T16:05:00.000Z'/></System></Event>";
+
+                SessionExitEventKind kApp = SessionExitDiagnostics.ClassifyEventXml("Application", appCrashXml);
+                SessionExitEventKind kKp41 = SessionExitDiagnostics.ClassifyEventXml("System", kp41Xml);
+                SessionExitEventKind k6008 = SessionExitDiagnostics.ClassifyEventXml("System", dirty6008Xml);
+
+                string sApp = SessionExitDiagnostics.SummarizeEventXml("Application", appCrashXml);
+                string sKp41 = SessionExitDiagnostics.SummarizeEventXml("System", kp41Xml);
+                string fmtKp41 = SessionExitDiagnostics.FormatUnexpectedExitSummary("1.8.1", new DateTime(2026, 12, 23, 15, 0, 0, DateTimeKind.Utc), sKp41, kKp41);
+                string fmtApp = SessionExitDiagnostics.FormatUnexpectedExitSummary("1.8.1", new DateTime(2026, 12, 23, 15, 0, 0, DateTimeKind.Utc), sApp, kApp);
+
+                bool classifyOk = kApp == SessionExitEventKind.ConfirmedAppCrash
+                    && kKp41 == SessionExitEventKind.DetectedSystemEvent
+                    && k6008 == SessionExitEventKind.DetectedSystemEvent
+                    && sApp.Contains("[Confirmed App Crash]")
+                    && sKp41.Contains("[Detected System Event")
+                    && fmtKp41.Contains("not necessarily app-caused")
+                    && fmtApp.Contains("confirmed MiniFanControl crash");
+
+                // Windows shutdown transition guard + USB removal / stable drive identity consistency
+                bool shutdownBlockedEvenIfServicePaused = !MainForm.ShouldHandoffToServiceOnExit(false, false, true, true, true);
+                bool demoBlocked = !MainForm.ShouldHandoffToServiceOnExit(true, false, false, true, true);
+                bool unitTestBlocked = !MainForm.ShouldHandoffToServiceOnExit(false, true, false, true, true);
+                string stableReenum1 = SystemStorageMemorySensor.ComputeStableDriveId("WD Red Pro 16TB", "WD-ABC123", 1);
+                string stableReenum5 = SystemStorageMemorySensor.ComputeStableDriveId("WD Red Pro 16TB", "WD-ABC123", 5);
+                bool reliabilityEdgeOk = shutdownBlockedEvenIfServicePaused && demoBlocked && unitTestBlocked && stableReenum1 == stableReenum5;
+
+                diagClassOk = classifyOk && reliabilityEdgeOk;
+                diagClassDetail = string.Format("Classify={0}({1}/{2}/{3}), ReliabilityEdge={4}",
+                    classifyOk, kApp, kKp41, k6008, reliabilityEdgeOk);
+            }
+            catch (Exception ex) { diagClassDetail = ex.Message; }
+            Check(diagClassOk,
+                "SessionExitDiagnostics Confirmed Crash vs System Event Classification & Windows Shutdown/Storage Edge Cases",
+                diagClassDetail);
         }
     }
 }

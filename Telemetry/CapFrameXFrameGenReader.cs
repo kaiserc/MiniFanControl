@@ -18,34 +18,70 @@ namespace MiniFanControl
         VulkanLayer = 2
     }
 
+    public enum FrameGenState
+    {
+        Unavailable = 0,
+        Detected = 1,
+        Active = 2
+    }
+
     public struct FrameGenTelemetry
     {
         public bool IsAvailable;
         public bool IsActive;
+        public FrameGenState State;
         public FrameGenTech Technology;
         public FrameGenHostKind Host;
         public int FgMultiplier;      // 0 = unknown, 2 = 2x, 3 = 3x, 4 = 4x (from CapFrameX 1.9.3 CFF1 FrameCounts)
         public string UpscalerLabel;  // e.g. "FSR 3.1.5", "DLSS 3.8", "DLSS 3.8 + RR", "XeSS 2.0"
         public string FgVersion;      // e.g. "3.1.5" (from CapFrameX 1.9.3 CFV1 FidelityFx)
 
+        public FrameGenState EffectiveState
+        {
+            get
+            {
+                if (!IsAvailable) return FrameGenState.Unavailable;
+                if (IsActive || State == FrameGenState.Active) return FrameGenState.Active;
+                if (State == FrameGenState.Detected || !string.IsNullOrEmpty(UpscalerLabel)) return FrameGenState.Detected;
+                return FrameGenState.Unavailable;
+            }
+        }
+
+        public string FormatStateLabel()
+        {
+            switch (EffectiveState)
+            {
+                case FrameGenState.Active: return "Active";
+                case FrameGenState.Detected: return "Detected";
+                default: return "Telemetry Unavailable";
+            }
+        }
+
         public string FormatBadge()
         {
             if (!IsAvailable)
                 return "";
 
-            string fgPart = "";
-            if (IsActive)
+            string techName = "";
+            switch (Technology)
             {
-                switch (Technology)
-                {
-                    case FrameGenTech.Dlss: fgPart = "DLSS FG"; break;
-                    case FrameGenTech.XeSS: fgPart = "XeSS FG"; break;
-                    case FrameGenTech.Fsr:  fgPart = "FSR FG"; break;
-                }
+                case FrameGenTech.Dlss: techName = "DLSS FG"; break;
+                case FrameGenTech.XeSS: techName = "XeSS FG"; break;
+                case FrameGenTech.Fsr:  techName = "FSR FG"; break;
+            }
+
+            string fgPart = "";
+            if (IsActive || State == FrameGenState.Active)
+            {
+                fgPart = techName;
                 if (!string.IsNullOrEmpty(fgPart) && FgMultiplier >= 2 && FgMultiplier <= 4)
                 {
                     fgPart = string.Format("{0} {1}x", fgPart, FgMultiplier);
                 }
+            }
+            else if (State == FrameGenState.Detected && !string.IsNullOrEmpty(techName))
+            {
+                fgPart = techName + " (Detected)";
             }
 
             if (!string.IsNullOrEmpty(UpscalerLabel) && !string.IsNullOrEmpty(fgPart))
@@ -142,10 +178,33 @@ namespace MiniFanControl
         private static FrameCountsSample _prevCounts = default(FrameCountsSample);
         private static bool _hasPrevCounts = false;
 
+        internal static void ResetStateForTest()
+        {
+            lock (_cacheLock)
+            {
+                _cachedPid = 0;
+                _cachedAtUtc = DateTime.MinValue;
+                _cached = default(FrameGenTelemetry);
+                _prevCountsPid = 0;
+                _prevCounts = default(FrameCountsSample);
+                _hasPrevCounts = false;
+            }
+        }
+
         public static FrameGenTelemetry SampleForProcess(int processId)
         {
             if (processId <= 0)
+            {
+                lock (_cacheLock)
+                {
+                    _cachedPid = 0;
+                    _cached = default(FrameGenTelemetry);
+                    _prevCountsPid = 0;
+                    _prevCounts = default(FrameCountsSample);
+                    _hasPrevCounts = false;
+                }
                 return default(FrameGenTelemetry);
+            }
 
             DateTime nowUtc = DateTime.UtcNow;
             lock (_cacheLock)
@@ -210,6 +269,20 @@ namespace MiniFanControl
                 }
                 if (mult >= 2 && result.IsActive)
                     result.FgMultiplier = mult;
+            }
+            else
+            {
+                // Shared-memory channel disappeared (e.g. process terminated or CapFrameX closed):
+                // clear stale previous-frame counts so a recycled PID never computes a bogus delta.
+                lock (_cacheLock)
+                {
+                    if (_prevCountsPid == processId)
+                    {
+                        _prevCountsPid = 0;
+                        _prevCounts = default(FrameCountsSample);
+                        _hasPrevCounts = false;
+                    }
+                }
             }
 
             byte[] ffxBlock = TryReadSharedMemory(channelPrefix + "FidelityFxV1_" + processId, FFX_SIZE, FFX_PUB_OFFSET);
@@ -317,10 +390,15 @@ namespace MiniFanControl
             if (tech > 3 || activity > 2)
                 return false;
 
+            FrameGenState fgState = (tech >= 1 && tech <= 3)
+                ? (activity == 2 ? FrameGenState.Active : (activity == 1 ? FrameGenState.Detected : FrameGenState.Unavailable))
+                : FrameGenState.Unavailable;
+
             result = new FrameGenTelemetry
             {
                 IsAvailable = true,
-                IsActive = (activity == 2 && tech >= 1 && tech <= 3),
+                IsActive = (fgState == FrameGenState.Active),
+                State = fgState,
                 Technology = (FrameGenTech)(int)tech,
                 Host = FrameGenHostKind.VulkanLayer
             };
@@ -349,10 +427,15 @@ namespace MiniFanControl
             if (tech > 3 || activity > 2)
                 return false;
 
+            FrameGenState fgState = (tech >= 1 && tech <= 3)
+                ? (activity == 2 ? FrameGenState.Active : (activity == 1 ? FrameGenState.Detected : FrameGenState.Unavailable))
+                : FrameGenState.Unavailable;
+
             result = new FrameGenTelemetry
             {
                 IsAvailable = true,
-                IsActive = (activity == 2 && tech >= 1 && tech <= 3),
+                IsActive = (fgState == FrameGenState.Active),
+                State = fgState,
                 Technology = (FrameGenTech)tech,
                 Host = FrameGenHostKind.D3DHook
             };

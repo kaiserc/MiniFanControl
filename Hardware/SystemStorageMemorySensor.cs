@@ -450,6 +450,7 @@ namespace MiniFanControl
                         NvmeDiskInfo disk = new NvmeDiskInfo
                         {
                             DiskIndex = 0,
+                            StableDriveId = ComputeStableDriveId(tracker.Model, tracker.Serial, 0),
                             Model = tracker.Model ?? "NVMe SSD",
                             SerialNumber = tracker.Serial ?? "",
                             BusType = tracker.BusType,

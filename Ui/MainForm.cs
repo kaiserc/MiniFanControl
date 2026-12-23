@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.8.0";
+        public const string APP_VERSION         = "1.8.1";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -575,6 +575,11 @@ namespace MiniFanControl
             _controller.SysSoftMaxPct = _settings.SysSoftMaxPct;
             _controller.ApuAvoidBands = FanControllerService.ParseAvoidBands(_settings.ApuAvoidBands);
             _controller.SysAvoidBands = FanControllerService.ParseAvoidBands(_settings.SysAvoidBands);
+            for (int ei = 0; ei < _settings.ExtraSoftMaxPct.Length; ei++)
+            {
+                _controller.SetExtraSoftMaxPct(3 + ei, _settings.ExtraSoftMaxPct[ei]);
+                _controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(_settings.ExtraAvoidBands[ei]));
+            }
             SystemStorageMemorySensor.ExcludeUsbStorage = _settings.ExcludeUsbStorage;
             EnsureProtectedExamplesPresent();
             if (_customProfiles.Count == 0)
@@ -1527,13 +1532,13 @@ namespace MiniFanControl
                 DialogResult confirm = MessageBox.Show(this,
                     string.Format(
                         "Detected standard silicon-documented Super I/O chip: ITE IT{0:X4} @ 0x{1:X4}\n\n" +
-                        "The Safe 3-Second Pairing Test will:\n" +
+                        "The Per-Channel Safe Pairing Test (~2–8 seconds depending on fan count) will:\n" +
                         "1. Scan all active tachometer channels (Ch1..Ch6) non-destructively.\n" +
                         "2. Snapshot your untouched BIOS SmartGuardian / PWM registers.\n" +
-                        "3. Briefly test a single safe PWM nudge (50–85%) on one active channel.\n" +
-                        "4. Immediately restore your BIOS registers and unlock independent multi-channel control if verified.\n\n" +
+                        "3. Independently probe and immediately restore each PWM-capable fan channel.\n" +
+                        "4. Authorize only verified channels while keeping unverified or tach-only channels read-only.\n\n" +
                         "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
-                        "Run Safe Pairing Test now?",
+                        "Run Per-Channel Safe Pairing Test now?",
                         _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
                     "MiniFanControl — Verify & Enable Standard Super I/O Control",
                     MessageBoxButtons.YesNo,
@@ -1542,10 +1547,8 @@ namespace MiniFanControl
                 if (confirm != DialogResult.Yes) return;
             }
 
-            DeviceProfile verifiedProf;
-            string summary;
-            Cursor prevCursor = Cursor;
-            Cursor = Cursors.WaitCursor;
+            DeviceProfile verifiedProf = null;
+            string summary = null;
             bool ok = false;
             bool pausedForPairing = false;
             try
@@ -1556,7 +1559,85 @@ namespace MiniFanControl
                     pausedForPairing = true;
                 }
                 PulseWatchdogHeartbeat();
-                ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary, () => PulseWatchdogHeartbeat());
+
+                if (_isUnitTest)
+                {
+                    ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary, () => PulseWatchdogHeartbeat());
+                }
+                else
+                {
+                    ThemePalette pal = CurrentPalette;
+                    using (Form progDlg = new Form())
+                    {
+                        progDlg.Text = "Safe Super I/O Pairing";
+                        progDlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                        progDlg.ControlBox = false;
+                        progDlg.MaximizeBox = false;
+                        progDlg.MinimizeBox = false;
+                        progDlg.StartPosition = FormStartPosition.CenterParent;
+                        progDlg.ClientSize = new Size(410, 124);
+                        progDlg.BackColor = pal.Bg;
+                        progDlg.ForeColor = pal.Text;
+                        progDlg.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+                        progDlg.HandleCreated += (s, ev) => Win11VisualStyle.ApplyWindowFrame(progDlg, pal.IsDark, pal.Bg, pal.Text, pal.WindowBorder);
+
+                        Label lbl = new Label
+                        {
+                            Text = string.Format("Probing & restoring ITE IT{0:X4} PWM channels safely…\r\nPlease wait (~2–8 seconds; BIOS settings are restored automatically).", _hw.SuperIoChipId),
+                            Location = new Point(18, 18),
+                            Size = new Size(374, 42),
+                            ForeColor = pal.Text,
+                            UseMnemonic = false
+                        };
+                        ProgressBar bar = new ProgressBar
+                        {
+                            Style = ProgressBarStyle.Marquee,
+                            MarqueeAnimationSpeed = 28,
+                            Location = new Point(18, 72),
+                            Size = new Size(374, 22)
+                        };
+                        progDlg.Controls.Add(lbl);
+                        progDlg.Controls.Add(bar);
+
+                        Exception workerEx = null;
+                        progDlg.Shown += (s, ev) =>
+                        {
+                            ThreadPool.QueueUserWorkItem(_ =>
+                            {
+                                DeviceProfile p = null;
+                                string sum = null;
+                                bool res = false;
+                                try
+                                {
+                                    res = _hw.RunSafeSuperIoPairingTest(_sysInfo, out p, out sum, () => PulseWatchdogHeartbeat());
+                                }
+                                catch (Exception ex)
+                                {
+                                    workerEx = ex;
+                                }
+                                finally
+                                {
+                                    verifiedProf = p;
+                                    summary = sum;
+                                    ok = res;
+                                    try
+                                    {
+                                        if (!progDlg.IsDisposed)
+                                            progDlg.BeginInvoke((Action)(() => { if (!progDlg.IsDisposed) progDlg.Close(); }));
+                                    }
+                                    catch { }
+                                }
+                            });
+                        };
+
+                        progDlg.ShowDialog(this);
+                        if (workerEx != null)
+                        {
+                            ok = false;
+                            summary = "Pairing error: " + workerEx.Message;
+                        }
+                    }
+                }
             }
             finally
             {
@@ -1565,7 +1646,6 @@ namespace MiniFanControl
                 {
                     _controller.ResumeFromSuspend(false);
                 }
-                Cursor = prevCursor;
             }
 
             if (ok && verifiedProf != null)
@@ -2175,7 +2255,9 @@ namespace MiniFanControl
                     : (_curveCanvas.EditFanId == 2 ? _settings.SysSoftMaxPct : (_controller != null ? _controller.GetExtraSoftMaxPct(_curveCanvas.EditFanId) : 100));
                 AcousticAvoidBand[] activeAvoid = _curveCanvas.EditFanId == 1
                     ? (_controller != null ? _controller.ApuAvoidBands : null)
-                    : (_curveCanvas.EditFanId == 2 ? (_controller != null ? _controller.SysAvoidBands : null) : null);
+                    : (_curveCanvas.EditFanId == 2
+                        ? (_controller != null ? _controller.SysAvoidBands : null)
+                        : (_controller != null ? _controller.GetExtraAvoidBands(_curveCanvas.EditFanId) : null));
 
                 bool curveChanged =
                     !ReferenceEquals(_curveCanvas.ApuProfile, _apuProfile) ||

@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (190/190 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (196/196 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 190 automated self-tests (standalone Windows build)
+# Run all 196 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 190-Test Catalog
+## Full 196-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -172,7 +172,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 136. **Hybrid Core/Thread Architecture Detection (`Zen5`/`Zen5c` & Intel `P`/`E`) & OSD Badge Rendering**: Verifies `ResolveHybridArchLabels` (`Zen5`/`Zen5c`, `Zen4`/`Zen4c`, `P`/`E`), `FormatCpuUnitLabel` (`C0p`/`C4c`, `T0p`/`T8c`, `C8e`/`T16e`, and non-hybrid `C3`), live `CoreIsPerformance`/`ThreadIsPerformance` topology arrays, and Vertical/Horizontal hybrid OSD rendering.
 137. **K12 BIOS 2.07 / EC v2.02 DMI Match, Smart Fan Table (`0xA0..0xAB`) & Probe Report Header Ordering**: Verifies GMKtec NucBox K12 BIOS 2.07 / EC v2.02 profile matching, Smart Fan Table register bounds, isolated simulated `GetStatus` behavior, and deterministic probe report header ordering.
 
-### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS, Tier 2/3 Unlock & v1.8.0 Features (`#138–#190`)
+### Safety Hardening, Parser Fuzzing, Soak Gate, Stutter Elimination, Multi-Fan NAS, Tier 2/3 Unlock & v1.8.x Features (`#138–#196`)
 138. **Crash Handler Stops & Latches Controller Before Restoring BIOS Auto**: Verifies `EngageCrashFailsafeAndStop` inhibits normal writes, latches read-only, stops the worker thread, restores BIOS Auto, blocks subsequent overwrites, and respects `--demo` mode.
 139. **EC Mutex Contention Fallthrough to Silicon Temp & Sensor Staleness Failsafe**: Verifies `GetStatus()` falls through to fresh SMN/ADL temperatures under `Global\Access_EC` contention while preserving cached EC RPMs, holds speed on transient invalid readings, and restores BIOS Auto on sustained sensor loss.
 140. **Cold-Room `10 °C` Temperature Accepted & Mid-Session Driver Loss Safety Alert**: Verifies the `5 °C` valid sensor floor accepts legitimately cold rooms and confirms mid-session driver loss after active writes raises a safety alert + recovery attempt.
@@ -226,3 +226,9 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 188. **CapFrameX 1.9.3 Passive Shared-Memory Parsers (`CFF1` FrameCounts Multiplier, `CFV1` FidelityFx, `CUU1` UpscalerUse)**: Verifies hook-free binary parsing with seqlock & 3 s heartbeat freshness validation across `CFF1` (`2x`/`3x` FG multiplier computation), `CFV1` (live FSR version `"3.1.5"`), `CUU1` (live `"DLSS 3.8.10 + RR"` / `"XeSS"` DLL versions), and combined badge formatting (`"FSR 3.1.5 • FSR FG 2x"`).
 189. **Smart Game Library Path Detection (Steam/Epic/GOG/Xbox/EA/Ubisoft) & Launcher Exclusion**: Verifies `FpsMonitor.IsGameLibraryPath` recognizes executables across major PC game store libraries while explicitly rejecting store launcher paths (`\Epic Games\Launcher\`) and Windows system binaries.
 190. **Unexpected Previous-Session Exit Marker Lifecycle & Event Log XML Crash Diagnostics**: Verifies `SessionExitDiagnostics` clean-start/dirty-detect/clean-clear marker lifecycle and `SummarizeEventXml` parsing of GPU driver TDR (`EventID 4101`) / crash events.
+191. **Acoustic Anti-Stall Floor Guard (Soft Max < Calibrated Floor, Band Dead-Zone Skip & `≥90 °C` Bypass)**: Verifies `ApplyAcousticConstraints` and `FanControllerService` clamp effective Soft Max to at least the calibrated anti-stall floor (`floor=42%`, `SoftMax=30%`, `curve=75%` → `42%`), jump above bands overlapping the stall dead-zone (`floor=35%`, `band=30-40` → `41%`, never `29%`), hold the floor if both boundaries are blocked, and preserve `0%` zero-RPM and `100%` emergency bypass.
+192. **Acoustic Avoid Bands Integrated With Slew-Rate Limiting (Upward & Downward Clean Band Skip)**: Verifies `ApplySlewRateLimit` and end-to-end `FanControllerService` with slew limiting enabled cleanly step across avoid bands (`42-48, 65-70`) on both ramp-up and ramp-down transitions without ever dwelling at intermediate duties inside any avoid band.
+193. **Extra NAS Fan (Fan 3–6) Acoustic Avoid Bands, Soft Max, `AppSettings` & `HeadlessDaemon` Sync**: Verifies independent Soft Max and Avoid Bands on Fan 3–6 in `FanControllerService`, `Fan3..6SoftMaxPct` / `Fan3..6AvoidBands` config parsing, and full acoustic propagation through `HeadlessDaemon.ApplyReloadedSettings()`.
+194. **End-to-End DDR4 JC42.4 SMBus Wire Word Byte-Ordering (`0x8002 → 40 °C`), Range Bounds & Invalid Device-ID Rejection**: Simulates raw PIIX4 SMBus wire words through `PawnIoDriver` → `Ddr5SpdSensor.ReadSpdHubTemp` & `SampleDualSticks`, proving big-endian JC42.4 wire decoding (`0x8002 → 40 °C`, `0xE802 → 46.5 °C`), verifying `5.0 °C`–`115.0 °C` / negative / bus-float boundaries, and rejecting non-JC42 SMBus devices via `IsValidJc424Identity()` (Linux `jc42.c` CAP/CONFIG reserved bits + manufacturer/device IDs).
+195. **CapFrameX 1.9.3 `Detected`/`Active`/`Unavailable` States, Process Termination & Frame Counter Reset/Wraparound**: Verifies explicit `FrameGenState` (`Detected` / `Active` / `Unavailable`) badge and label formatting, stale counter clearing when shared memory disappears on process termination, and safe `0`-return handling across frame-counter resets and `ulong.MaxValue` wraparound.
+196. **`SessionExitDiagnostics` Confirmed Crash vs. System Event Classification & Windows Shutdown/Storage Edge Cases**: Verifies `ClassifyEventXml()` and `SummarizeEventXml()` clearly label Application EventID `1000`/`1026` matching `MiniFanControl` as `[Confirmed App Crash]` while labeling System EventID `41`/`6008`/`4101` as `[Detected System Event — not necessarily app-caused]`, plus shutdown handoff and drive re-enumeration edge cases.

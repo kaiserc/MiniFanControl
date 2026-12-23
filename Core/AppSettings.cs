@@ -33,6 +33,8 @@ namespace MiniFanControl
         public int SysSoftMaxPct = 100;
         public string ApuAvoidBands = "";
         public string SysAvoidBands = "";
+        public readonly int[] ExtraSoftMaxPct = new int[] { 100, 100, 100, 100 }; // Fan 3..6
+        public readonly string[] ExtraAvoidBands = new string[] { "", "", "", "" }; // Fan 3..6
         public bool EnableSafetyTrayNotifications = true;
         public bool BasicDashboardMode = false;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
@@ -303,6 +305,10 @@ namespace MiniFanControl
             }
             WorkloadRules.Clear();
             WorkloadRules.AddRange(src.WorkloadRules);
+            for (int ei = 0; ei < ExtraSoftMaxPct.Length && ei < src.ExtraSoftMaxPct.Length; ei++)
+                ExtraSoftMaxPct[ei] = src.ExtraSoftMaxPct[ei];
+            for (int ei = 0; ei < ExtraAvoidBands.Length && ei < src.ExtraAvoidBands.Length; ei++)
+                ExtraAvoidBands[ei] = src.ExtraAvoidBands[ei] ?? "";
 
             FieldInfo[] osdFields = typeof(OsdOverlayConfig).GetFields(BindingFlags.Public | BindingFlags.Instance);
             for (int i = 0; i < osdFields.Length; i++)
@@ -538,6 +544,16 @@ namespace MiniFanControl
                 else if (k == "SysSoftMaxPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { SysSoftMaxPct = Math.Max(30, Math.Min(100, intVal)); validEntries++; }
                 else if (k == "ApuAvoidBands") { ApuAvoidBands = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v)); validEntries++; }
                 else if (k == "SysAvoidBands") { SysAvoidBands = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v)); validEntries++; }
+                else if (k.Length == 14 && k.StartsWith("Fan", StringComparison.Ordinal) && k.EndsWith("SoftMaxPct", StringComparison.Ordinal) && k[3] >= '3' && k[3] <= '6' && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal))
+                {
+                    ExtraSoftMaxPct[k[3] - '3'] = Math.Max(30, Math.Min(100, intVal));
+                    validEntries++;
+                }
+                else if (k.Length == 14 && k.StartsWith("Fan", StringComparison.Ordinal) && k.EndsWith("AvoidBands", StringComparison.Ordinal) && k[3] >= '3' && k[3] <= '6')
+                {
+                    ExtraAvoidBands[k[3] - '3'] = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v));
+                    validEntries++;
+                }
                 else if (k == "EnableSafetyTrayNotifications") { EnableSafetyTrayNotifications = ParseBool(v); validEntries++; }
                 else if (k == "BasicDashboardMode") { BasicDashboardMode = ParseBool(v); validEntries++; }
                 else if (k == "WorkloadRule")
@@ -845,6 +861,14 @@ namespace MiniFanControl
                 if (SysSoftMaxPct < 100) lines.Add("SysSoftMaxPct=" + SysSoftMaxPct.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(ApuAvoidBands)) lines.Add("ApuAvoidBands=" + ApuAvoidBands);
                 if (!string.IsNullOrEmpty(SysAvoidBands)) lines.Add("SysAvoidBands=" + SysAvoidBands);
+                for (int ei = 0; ei < ExtraSoftMaxPct.Length; ei++)
+                {
+                    int fanId = 3 + ei;
+                    if (ExtraSoftMaxPct[ei] >= 30 && ExtraSoftMaxPct[ei] < 100)
+                        lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}SoftMaxPct={1}", fanId, ExtraSoftMaxPct[ei]));
+                    if (!string.IsNullOrEmpty(ExtraAvoidBands[ei]))
+                        lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}AvoidBands={1}", fanId, ExtraAvoidBands[ei]));
+                }
                 lines.Add("EnableSafetyTrayNotifications=" + (EnableSafetyTrayNotifications ? "1" : "0"));
                 lines.Add("BasicDashboardMode=" + (BasicDashboardMode ? "1" : "0"));
                 for (int ri = 0; ri < WorkloadRules.Count; ri++)

@@ -549,10 +549,13 @@ namespace MiniFanControl
                     }
                 }
 
-                // Safety Zone 4: Per-Fan Soft Max Ceiling (bypassed at >=90°C emergency tripwire)
+                // Safety Zone 4: Per-Fan Soft Max Ceiling (clamped >= calibrated anti-stall floor; bypassed at >=90°C emergency tripwire)
                 if (ActiveSoftMaxPct >= 30 && ActiveSoftMaxPct < 100)
                 {
-                    float yCap = plot.Bottom - (ActiveSoftMaxPct / 100f) * plot.Height;
+                    int effectiveSoftMax = (minFloorBand >= 14 && minFloorBand <= 50)
+                        ? Math.Max(ActiveSoftMaxPct, minFloorBand)
+                        : ActiveSoftMaxPct;
+                    float yCap = plot.Bottom - (effectiveSoftMax / 100f) * plot.Height;
                     using (Pen capPen = new Pen(Color.FromArgb(IsDarkMode ? 150 : 135, 0x38, 0xBD, 0xF8), 1.2f))
                     {
                         capPen.DashStyle = DashStyle.DashDot;
@@ -560,7 +563,10 @@ namespace MiniFanControl
                     }
                     using (SolidBrush cTxt = new SolidBrush(Color.FromArgb(IsDarkMode ? 195 : 175, 0x02, 0x84, 0xC7)))
                     {
-                        g.DrawString(string.Format("Soft Max {0}% (90°C exempt)", ActiveSoftMaxPct), AxisFont, cTxt, plot.Left + 4, Math.Max(plot.Top + 2, yCap - 13));
+                        string capLabel = (effectiveSoftMax > ActiveSoftMaxPct)
+                            ? string.Format("Soft Max {0}% (floor-clamped, 90°C exempt)", effectiveSoftMax)
+                            : string.Format("Soft Max {0}% (90°C exempt)", effectiveSoftMax);
+                        g.DrawString(capLabel, AxisFont, cTxt, plot.Left + 4, Math.Max(plot.Top + 2, yCap - 13));
                     }
                 }
             }

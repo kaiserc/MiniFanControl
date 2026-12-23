@@ -18,10 +18,11 @@ Welcome to the comprehensive user guide and hardware tuning reference for **Mini
    - [Combined Live Telemetry Graph & Metric Spotlighting](#combined-live-telemetry-graph--metric-spotlighting)
    - [Manual Fan Override & Fan Sliders](#manual-fan-override--fan-sliders)
    - [Options Grid & System Tray Badges](#options-grid--system-tray-badges)
-4. [Fan Calibration & Motor Stall Protection](#4-fan-calibration--motor-stall-protection)
+4. [Fan Calibration, Acoustic Tuning & Motor Stall Protection](#4-fan-calibration--motor-stall-protection)
    - [Why Calibration is Essential](#why-calibration-is-essential)
    - [Running Calibration](#running-calibration)
    - [1-Fan vs 2-Fan Automatic Detection](#1-fan-vs-2-fan-automatic-detection)
+   - [Acoustic Tuning: Soft Max %, Resonance Avoid Bands & Curve Axis-Lock](#acoustic-tuning-soft-max--resonance-avoid-bands--curve-axis-lock)
 5. [CapFrameX-Style OSD Overlay & OSD Studio](#5-capframex-style-osd-overlay--osd-studio)
    - [OSD Studio Tab Overview](#osd-studio-tab-overview)
    - [Display Modes (Graph, Sparklines, Text)](#display-modes-graph-sparklines-text)
@@ -345,6 +346,21 @@ During calibration, if the secondary fan tachometer register remains at 0 RPM ac
 - Widens the primary APU fan gauge box to span the full right side of the status card.
 - Streamlines the OSD overlay to display only Fan 1.
 
+### Acoustic Tuning: Soft Max %, Resonance Avoid Bands & Curve Axis-Lock
+Mini PC radial blowers and compact NAS enclosures frequently exhibit narrow **acoustic resonance bands** (for example `42-48%` or `65-70%`) where bearing hum or chassis vibration sounds noticeably louder than adjacent fan speeds. Open **Tools & Drivers ▾ → 🎛 Acoustic Limits (Max % & Resonance Avoid Bands)...** to tune noise independently for APU, Sys, and extra NAS fans (Fan 3–6):
+
+- **Acoustic Resonance Avoid Bands** (e.g., `42-48, 65-70`):
+  - The controller steps cleanly around configured bands with **directional midpoint hysteresis** so fans never oscillate between band edges.
+  - When **Smooth Acoustic Slew-Rate Limiting** is also enabled, slew stepping jumps cleanly across avoid bands on both ramp-up and ramp-down so fans never dwell at intermediate resonant duties.
+  - If an avoid band overlaps your calibrated anti-stall floor (e.g., `30-40` with a `35%` floor), MiniFanControl never drops into the stall dead-zone — it steps cleanly above the band instead.
+- **Per-Fan Soft Max `%` Ceiling** (`30–100%`):
+  - Caps normal fan curve peaks quietly without rebuilding your curves — automatically clamped to **never drop below your calibrated anti-stall floor**.
+  - Persisted cleanly in `minifancontrol.cfg` (`ApuSoftMaxPct`, `SysSoftMaxPct`, `ApuAvoidBands`, `SysAvoidBands`, `Fan3..6SoftMaxPct`, `Fan3..6AvoidBands`) and hot-reloaded automatically by `MiniFanControlService`.
+- **Unconditional Safety Bypass**: The **`≥ 90 °C` emergency 100% thermal tripwire** and **runtime fan-stall kick-start recovery** ALWAYS bypass both Soft Max `%` and Avoid Bands.
+- **Axis-Lock Curve Dragging**: While editing any fan curve on the canvas, hold **`Ctrl`** to lock Temperature (vertical `%` tuning), **`Alt`** to lock Fan `%` (horizontal `°C` tuning), or **`Shift`** to snap to clean `5°C / 5%` increments.
+
+> **DDR4 Ryzen 3000 / 4000 / 5000 Note**: On older DDR4 Mini PCs without DDR5 SPD5118 hubs, MiniFanControl automatically recovers EE1004 SPD Page 0 and falls back to read-only **JEDEC JC42.4 TSOD** sensors (`0x18..0x1F`) validated against upstream Linux `jc42.c` capability/manufacturer/device IDs, alongside cold-room `≥ 5 °C` SMN temperature decoding.
+
 ---
 
 ## 5. CapFrameX-Style OSD Overlay & OSD Studio
@@ -531,7 +547,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 190-point automated hardware safety & curve verification suite
+# Execute the 196-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -663,8 +679,8 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `SlewRateUpPctPerSec` / `SlewRateDownPctPerSec` | Integer | `15` / `8` | Max PWM ramp-up (`3..50`) and ramp-down (`2..50`) rate in %/sec when slew-rate limiting is enabled |
 | `SysIncludeDdrTemp` | Integer | `1` | Enabled by default (`1`): couples Sys Fan to real measured DDR4 JC42.4 / DDR5 SPD5118 & NVMe temps (`max(RAM 1/2, NVMe 1/2)`, with 30 s freshness TTL and ≥85°C APU chassis assist) |
 | `ExcludeUsbStorage` | Integer | `1` | Enabled by default (`1`): skips external USB HDD/SSD enclosures during SMART storage temperature polling to prevent spin-up wakeups |
-| `ApuSoftMaxPct` / `SysSoftMaxPct` | Integer | `100` | Per-fan soft maximum duty ceiling (`30..100%`) for normal curves (`≥ 90°C` emergency 100% override & stall kick-start always exempt) |
-| `ApuAvoidBands` / `SysAvoidBands` | String | `""` | Comma-separated acoustic resonance avoid bands (e.g. `42-48, 65-70`) skipped with directional hysteresis (`≥ 90°C` tripwire always exempt) |
+| `ApuSoftMaxPct` / `SysSoftMaxPct` / `Fan3..6SoftMaxPct` | Integer | `100` | Per-fan soft maximum duty ceiling (`30..100%`, automatically clamped `>=` calibrated anti-stall floor; `≥ 90°C` emergency 100% override & stall kick-start always exempt; synced to `MiniFanControlService`) |
+| `ApuAvoidBands` / `SysAvoidBands` / `Fan3..6AvoidBands` | String | `""` | Comma-separated acoustic resonance avoid bands (e.g. `42-48, 65-70`) skipped cleanly with directional hysteresis, floor-aware dead-zone skip, and slew-rate band jumping (`≥ 90°C` tripwire always exempt) |
 | `EnableSafetyTrayNotifications` | Integer | `1` | Rate-limited system tray safety alerts for tripwire, failsafe latch, sensor loss, fan stall & calibration when minimized |
 | `ConfigSchemaVersion` | Integer | `2` | Written automatically by `Save()`; custom curves persist as strict versioned `CustomProfileJson=` entries with automatic `.bak` corruption recovery |
 | `AllowLegacyWinRing0` | Integer | `0` | Explicit security opt-in (`1`) to permit legacy WinRing0 fallback (blocked by default due to CVE-2020-14979) |

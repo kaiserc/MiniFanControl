@@ -6,8 +6,8 @@ Security updates and hardware-safety fixes are provided for the current release 
 
 | Version | Supported |
 | :--- | :---: |
-| `1.7.x` (Latest) | :white_check_mark: |
-| `< 1.7.0` | :x: |
+| `1.8.x` (Latest) | :white_check_mark: |
+| `< 1.8.0` | :x: |
 
 ---
 
@@ -36,7 +36,7 @@ MiniFanControl operates close to hardware and follows a **fail-closed, least-pri
 - **Fail-Closed Hardware Writes:** If hardware detection, `EcBusMutex` acquisition (`Global\Access_EC`, `Global\Access_ISABUS.HTP.Method`, `Global\Access_SMBUS.HTP.Method`), port validation, or register read-back fails, writes are aborted and the system falls back to safe read-only monitoring or BIOS Auto.
 - **Tiered Profile Trust Levels, Silicon-Verified Super I/O & Port Whitelists:** Writes to unverified platforms, unknown/blocklisted motherboard DMI strings, or unwhitelisted I/O ports are rejected directly inside `NativeInpOut.IsPortWhitelisted()`. Hardware profiles enforce immutable `ProfileTrustLevel` capabilities (`BuiltInVerified`, `VerifiedStandardSuperIo`, `UserAuthorizedExternal`, `CommunityExternal`, `UserCreated`, `Unknown`):
   - External JSON profiles in `profiles/` and user-created scan profiles (`custom-profile.json`) **cannot** self-assert `isVerified: true` / `isReadOnly: false` or expand the EC MMIO physical-memory allowlist (`0xFE0B0400`, 256 B) — they start strictly read-only until either promoted into `BuiltInVerified` or explicitly unlocked by the local user via interactive confirmation bound to `(ProfileId + Content SHA-256 + Local DMI)` in `HardwareUnlockStore` (any edit to the JSON file or transfer to another machine automatically revokes write access).
-  - Silicon-standardized ITE IT86xx/IT87xx Super I/O chips (e.g., IT8613E on 3-fan NAS Mini PCs) support non-destructive read-only multi-channel discovery and an interactive 3-second Safe Pairing Test (BIOS SmartGuardian snapshot + single-channel PWM verification + immediate BIOS restore) to unlock independent multi-channel control (`VerifiedStandardSuperIo`), while unknown proprietary ECs remain strictly fail-closed read-only.
+  - Silicon-standardized ITE IT86xx/IT87xx Super I/O chips (e.g., IT8613E on 3–6 fan NAS Mini PCs) support non-destructive read-only multi-channel discovery and an interactive Per-Channel Safe Pairing Test (BIOS SmartGuardian/manual snapshot + independent per-channel PWM probe & verified BIOS restore, bound to `DMI + ChipID + BaseAddr`) to unlock only verified writable channels (`VerifiedStandardSuperIo`), while unverified/tach-only headers and unknown proprietary ECs remain strictly fail-closed read-only.
 - **EV-Signed PawnIO Priority-0 & SHA256-Pinned Fallbacks:** Priority 0 uses official HVCI-compatible **PawnIO** (`PawnIOLib.dll`, preferring `%ProgramFiles%\PawnIO` and enforcing Windows Authenticode verification via `WinVerifyTrust` under a `FileShare.Read` lock) with signed `LpcIO` / `LpcACPIEC` modules. When PawnIO is unavailable, `NativeInpOut.PreloadDriverDll()` verifies the SHA256 digest of `inpoutx64.dll` (or optional `WinRing0x64.dll`) while holding a `FileShare.Read` handle to prevent DLL planting / TOCTOU swaps. On Windows 11 systems with Memory Integrity (HVCI) enabled and no PawnIO installed, MiniFanControl automatically operates in safe read-only telemetry mode via standard Windows APIs, native DXGI/DxgKrnl ETW, and WHQL AMD ADL (`atiadlxx.dll`) with all hardware writes locked. Release checksums are published in `SHA256SUMS.txt`.
 - **Out-of-Process Watchdog:** `WatchdogSupervisor` monitors heartbeat health and restores BIOS fan control if the main UI/controller exits unexpectedly.
 

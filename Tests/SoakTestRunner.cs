@@ -65,6 +65,10 @@ namespace MiniFanControl
                 svc.SysProfile = customCurve;
                 svc.EnableSlewRateLimiting = true;
                 svc.SysIncludeDdrTemp = true;
+                svc.ApuSoftMaxPct = 85;
+                svc.SysSoftMaxPct = 80;
+                svc.ApuAvoidBands = FanControllerService.ParseAvoidBands("42-48, 65-70");
+                svc.SysAvoidBands = FanControllerService.ParseAvoidBands("38-44");
                 perfCanvas.Size = new Size(760, 320);
 
                 // Warm-up passes so JIT, font caches, and static buffers settle before baseline capture

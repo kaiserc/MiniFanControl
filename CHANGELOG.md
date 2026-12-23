@@ -6,6 +6,26 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-23
+
+### 🛡️ Acoustic Anti-Stall Floor Guard, Slew + Avoid-Band Integration, DDR4 JC42.4 Validation & 196/196 Suite
+- **Acoustic Constraints Strictly Respect Calibrated Anti-Stall Floor (`Core/FanControllerService.cs`, `Ui/MainForm.MenusAndTray.cs`, `Ui/FanCurveCanvas.cs`, Test #191)**:
+  - Fixed a safety-invariant gap identified in v1.8.0 reviews where `SoftMaxPct` (as low as `30%`) or an avoid band's `below = MinPct - 1` boundary could command a running fan below its calibrated anti-stall floor (up to `50%`), risking stall/kick oscillation.
+  - `ApplyAcousticConstraints()` now takes `minSpinFloor`, clamping the effective Soft Max ceiling to `>= floor` and making avoid-band lower boundaries floor-aware (jumping cleanly above a band that overlaps the dead-zone, or holding `floor` if both sides are constrained). The `Acoustic Limits` dialog enforces calibrated floor minimums on each spinner, and `FanCurveCanvas` renders the effective floor-clamped line accurately. Emergency `≥ 90 °C` 100% override and stall recovery remain unconditionally exempt.
+- **Slew-Rate Limiting Integrated With Acoustic Avoid Bands (`Core/FanControllerService.cs`, Test #192)**:
+  - Fixed an interaction where enabling Smooth Acoustic Slew-Rate Limiting after `ApplyAcousticConstraints` could step through intermediate duties inside a configured resonance avoid band (e.g., `43%`, `46%` inside `42-48%`). `ApplySlewRateLimit()` now skips cleanly across avoid bands on both ramp-up and ramp-down transitions without dwelling inside them.
+- **Full NAS Extra-Fan (Fan 3–6) Acoustic Config & `HeadlessDaemon` Sync (`Core/FanControllerService.cs`, `Core/AppSettings.cs`, `Core/HeadlessDaemon.cs`, `Ui/MainForm*.cs`, Test #193)**:
+  - Added per-channel Avoid Bands (`GetExtraAvoidBands` / `SetExtraAvoidBands`), config persistence (`Fan3..6SoftMaxPct` & `Fan3..6AvoidBands`), dynamic NAS rows inside `ShowAcousticLimitsDialog()`, curve-canvas visualization for Fan 3–6, and full startup + live hot-reload synchronization in `HeadlessDaemon` (`MiniFanControlService`).
+- **DDR4 JC42.4 Identity Validation, SMBus Wire-Order Clarity & End-to-End Integration Test (`Hardware/Ddr5SpdSensor.cs`, Test #194)**:
+  - Added `Ddr5SpdSensor.IsValidJc424Identity()` aligned with upstream Linux `drivers/hwmon/jc42.c` (`(cap & 0xFF00) == 0`, `(config & 0xF800) == 0`, known JEDEC manufacturer/device IDs + forward-compatible TSE2004 `0x22xx`) so unrelated SMBus devices at `0x18..0x1F` are rejected during discovery.
+  - Renamed SMBus word helper parameters to `(data0, data1)` documenting wire arrival order (`DAT0 = word & 0xFF` first byte on wire = MSB for big-endian JC42.4, LSB for little-endian SPD5118) and added an end-to-end simulated PIIX4 SMBus wire-word test (`0x8002 → 40 °C`, `0xE802 → 46.5 °C`, decoy rejection, and `5–115 °C` / negative range bounds).
+- **CapFrameX 1.9.3 `Detected` / `Active` / `Unavailable` States & Diagnostic Event Classification (`Telemetry/CapFrameXFrameGenReader.cs`, `Hardware/HardwareBackend.cs`, `Core/SessionExitDiagnostics.cs`, Tests #195–#196)**:
+  - Added explicit `FrameGenState` (`Unavailable`, `Detected`, `Active`) distinguishing detected-but-inactive FG runtimes (`"FSR FG (Detected)"`) from actively generating pipelines (`"FSR FG 2x"`), cleared stale `FrameCounts` state when shared memory disappears on process termination, and verified frame-counter reset and `ulong.MaxValue` wraparound safety.
+  - Added `SessionExitEventKind` (`ConfirmedAppCrash` vs `DetectedSystemEvent` vs `UnclassifiedDirtyExit`) and `ClassifyEventXml()` in `SessionExitDiagnostics` so System EventID `41` (`Kernel-Power`), `6008`, and `4101` (`TDR`) are explicitly tagged `[Detected System Event — not necessarily app-caused]`, distinct from `[Confirmed App Crash]` (`EventID 1000/1026` matching `MiniFanControl`).
+- **Non-Blocking Multi-Channel Super I/O Pairing Progress Dialog, Documentation & 196/196 Suite (`Ui/MainForm.cs`, `Tests/SoakTestRunner.cs`, `README.md`, `GUIDE.md`, `Tests/README.md`)**:
+  - Moved `RunSafeSuperIoPairingTest()` onto a background thread behind a themed marquee progress dialog so 6-channel pairing (~6–8 s) keeps the UI responsive while pulsing watchdog heartbeats.
+  - Added a **"Choose Your Path"** 3-user-journey guide (Mini PC, NAS/Workstation, Gaming) to `README.md`, a dedicated **Acoustic Tuning** section to `GUIDE.md`, acoustic soak coverage in `SoakTestRunner`, and expanded the automated test suite from 190 to **196/196 passing tests**.
+
 ## [1.8.0] - 2026-12-23
 
 ### 🚀 Acoustic Resonance Avoid Bands, DDR4 Ryzen 3000–5000 Support, CapFrameX 1.9.3 Telemetry & Windows Reliability

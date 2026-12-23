@@ -1478,7 +1478,7 @@ namespace MiniFanControl
                 RamUsedGb = mem.IsAvailable ? mem.UsedGb : 0.0,
                 RamTotalGb = mem.IsAvailable ? mem.TotalGb : 0.0,
                 RamLoadPct = mem.IsAvailable ? mem.LoadPct : 0,
-                RadeonFeaturesAvailable = rad.IsAvailable || cfxFg.IsActive,
+                RadeonFeaturesAvailable = rad.IsAvailable || cfxFg.IsActive || cfxFg.EffectiveState == FrameGenState.Detected || !string.IsNullOrEmpty(cfxFg.UpscalerLabel),
                 RadeonAdrenalinInstalled = rad.AdrenalinInstalled,
                 RadeonFeaturesSummary = MergeFeatureAndFrameGenSummary(rad.Summary, cfxFg.FormatBadge()),
                 RadeonSoftwareVer = rad.SoftwareVersion,

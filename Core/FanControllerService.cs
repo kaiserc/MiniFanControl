@@ -103,6 +103,7 @@ namespace MiniFanControl
         private readonly System.Collections.Generic.Dictionary<int, int> _extraSoftMaxPct = new System.Collections.Generic.Dictionary<int, int>();
         private AcousticAvoidBand[] _apuAvoidBands = new AcousticAvoidBand[0];
         private AcousticAvoidBand[] _sysAvoidBands = new AcousticAvoidBand[0];
+        private readonly System.Collections.Generic.Dictionary<int, AcousticAvoidBand[]> _extraAvoidBands = new System.Collections.Generic.Dictionary<int, AcousticAvoidBand[]>();
 
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
@@ -397,6 +398,22 @@ namespace MiniFanControl
             lock (_stateLock) { _extraSoftMaxPct[fanId] = Math.Max(30, Math.Min(100, pct)); }
         }
 
+        public AcousticAvoidBand[] GetExtraAvoidBands(int fanId)
+        {
+            if (fanId < 3 || fanId > 6) return new AcousticAvoidBand[0];
+            lock (_stateLock)
+            {
+                AcousticAvoidBand[] bands;
+                return (_extraAvoidBands.TryGetValue(fanId, out bands) && bands != null) ? bands : new AcousticAvoidBand[0];
+            }
+        }
+
+        public void SetExtraAvoidBands(int fanId, AcousticAvoidBand[] bands)
+        {
+            if (fanId < 3 || fanId > 6) return;
+            lock (_stateLock) { _extraAvoidBands[fanId] = bands ?? new AcousticAvoidBand[0]; }
+        }
+
         /// <summary>
         /// Parses comma-separated acoustic resonance avoid bands such as "42-48, 65-70".
         /// Clamps bands to [10..95%] so 0% (off) and 100% (max emergency cooling) are never blocked.
@@ -436,16 +453,29 @@ namespace MiniFanControl
 
         /// <summary>
         /// Applies per-fan soft maximum ceiling and acoustic resonance avoid-band hysteresis to a
-        /// normal curve target percentage. Strictly bypassed whenever emergencyExempt is true
-        /// (&gt;= 90 °C emergency tripwire or stall kick-start) or when targetPct is 0% or 100%.
+        /// normal curve target percentage while strictly preserving the calibrated anti-stall spin floor.
+        /// Strictly bypassed whenever emergencyExempt is true (&gt;= 90 °C emergency tripwire or stall
+        /// kick-start) or when targetPct is 0% (off) or 100% (max cooling).
         /// </summary>
         public static int ApplyAcousticConstraints(int targetPct, int previousPct, int softMaxPct, AcousticAvoidBand[] avoidBands, bool emergencyExempt)
+        {
+            return ApplyAcousticConstraints(targetPct, previousPct, softMaxPct, avoidBands, emergencyExempt, 0);
+        }
+
+        public static int ApplyAcousticConstraints(int targetPct, int previousPct, int softMaxPct, AcousticAvoidBand[] avoidBands, bool emergencyExempt, int minSpinFloor)
         {
             if (emergencyExempt || targetPct <= 0 || targetPct >= 100)
                 return targetPct;
 
+            int floor = (minSpinFloor >= 14 && minSpinFloor <= 50) ? minSpinFloor : 0;
             int cap = (softMaxPct >= 30 && softMaxPct < 100) ? softMaxPct : 100;
+            // Safety invariant: Soft Max can never pull a running fan below its calibrated anti-stall floor.
+            if (floor > 0 && cap < floor)
+                cap = floor;
+
             int result = Math.Min(targetPct, cap);
+            if (floor > 0 && result < floor)
+                result = floor;
 
             if (avoidBands != null && avoidBands.Length > 0)
             {
@@ -457,29 +487,48 @@ namespace MiniFanControl
                     {
                         int below = Math.Max(0, b.MinPct - 1);
                         int above = Math.Min(cap, b.MaxPct + 1);
+                        // Below boundary is valid only when it stays at or above the anti-stall floor
+                        // (never command the 1%..floor-1% stall dead-zone or slip to 0/1% manual).
+                        bool canGoBelow = (floor > 0) ? (below >= floor) : (below >= 1);
                         bool canGoAbove = (above > b.MaxPct && above <= cap);
                         int mid = (b.MinPct + b.MaxPct) / 2;
 
-                        if (previousPct >= 0 && previousPct < b.MinPct)
+                        if (!canGoBelow && canGoAbove)
+                        {
+                            result = above;
+                        }
+                        else if (canGoBelow && !canGoAbove)
+                        {
+                            result = below;
+                        }
+                        else if (!canGoBelow && !canGoAbove)
+                        {
+                            // Both boundaries blocked (e.g., floor sits inside band and cap <= band.MaxPct):
+                            // never stall the fan; hold at the calibrated anti-stall floor.
+                            result = (floor > 0) ? floor : Math.Max(1, result);
+                        }
+                        else if (previousPct >= 0 && previousPct < b.MinPct)
                         {
                             // Ramping up: hold below the resonant band until demand crosses midpoint, then jump over
-                            result = (result > mid && canGoAbove) ? above : below;
+                            result = (result > mid) ? above : below;
                         }
                         else if (previousPct > b.MaxPct)
                         {
                             // Ramping down: hold above the resonant band until demand drops below midpoint, then drop under
-                            result = (result < mid || !canGoAbove) ? below : above;
+                            result = (result < mid) ? below : above;
                         }
                         else
                         {
                             // First sample or starting inside band: snap to the nearest clean boundary
-                            result = (result >= mid && canGoAbove) ? above : below;
+                            result = (result >= mid) ? above : below;
                         }
                         break;
                     }
                 }
             }
 
+            if (floor > 0 && result < floor)
+                result = floor;
             return Math.Max(0, Math.Min(cap, result));
         }
 
@@ -565,9 +614,15 @@ namespace MiniFanControl
 
         /// <summary>
         /// Acoustic slew-rate limiter (tripwire-exempt): smooths abrupt PWM jumps on transient load spikes
-        /// while respecting the calibrated motor stall dead-zone (never lingers between 1% and minSpinFloor-1%).
+        /// while respecting the calibrated motor stall dead-zone (never lingers between 1% and minSpinFloor-1%)
+        /// and stepping cleanly across configured acoustic resonance avoid bands without dwelling inside them.
         /// </summary>
         public static int ApplySlewRateLimit(int currentPct, int targetPct, int maxUpPctPerSec, int maxDownPctPerSec, int intervalMs, int minSpinFloor, bool isSuperIo)
+        {
+            return ApplySlewRateLimit(currentPct, targetPct, maxUpPctPerSec, maxDownPctPerSec, intervalMs, minSpinFloor, isSuperIo, null);
+        }
+
+        public static int ApplySlewRateLimit(int currentPct, int targetPct, int maxUpPctPerSec, int maxDownPctPerSec, int intervalMs, int minSpinFloor, bool isSuperIo, AcousticAvoidBand[] avoidBands)
         {
             if (currentPct < 0) return targetPct;
             if (targetPct == currentPct) return targetPct;
@@ -578,18 +633,64 @@ namespace MiniFanControl
             int floor = (minSpinFloor >= 14 && minSpinFloor <= 50) ? minSpinFloor : FanCurveProfile.MIN_SPIN_PCT;
             int stopPct = isSuperIo ? 0 : 1;
 
+            int next;
             if (targetPct > currentPct)
             {
                 if (currentPct <= stopPct && targetPct >= floor)
                 {
                     // Jump out of Zero-RPM cleanly to at least calibrated spin floor (avoid motor stall zone)
-                    return Math.Min(targetPct, Math.Max(floor, currentPct + stepUp));
+                    next = Math.Min(targetPct, Math.Max(floor, currentPct + stepUp));
                 }
-                return Math.Min(targetPct, currentPct + stepUp);
+                else
+                {
+                    next = Math.Min(targetPct, currentPct + stepUp);
+                }
+
+                // Skip cleanly across any acoustic resonance avoid band that lies between currentPct and targetPct
+                if (avoidBands != null && avoidBands.Length > 0)
+                {
+                    for (int pass = 0; pass < avoidBands.Length; pass++)
+                    {
+                        bool adjusted = false;
+                        for (int i = 0; i < avoidBands.Length; i++)
+                        {
+                            AcousticAvoidBand b = avoidBands[i];
+                            if (b.MinPct < 10 || b.MaxPct > 95 || b.MinPct >= b.MaxPct) continue;
+                            if (next >= b.MinPct && next <= b.MaxPct && targetPct > b.MaxPct)
+                            {
+                                next = Math.Min(targetPct, b.MaxPct + 1);
+                                adjusted = true;
+                            }
+                        }
+                        if (!adjusted) break;
+                    }
+                }
+                return next;
             }
             else
             {
-                int next = Math.Max(targetPct, currentPct - stepDown);
+                next = Math.Max(targetPct, currentPct - stepDown);
+
+                // Skip cleanly across any acoustic resonance avoid band on ramp-down
+                if (avoidBands != null && avoidBands.Length > 0)
+                {
+                    for (int pass = 0; pass < avoidBands.Length; pass++)
+                    {
+                        bool adjusted = false;
+                        for (int i = 0; i < avoidBands.Length; i++)
+                        {
+                            AcousticAvoidBand b = avoidBands[i];
+                            if (b.MinPct < 10 || b.MaxPct > 95 || b.MinPct >= b.MaxPct) continue;
+                            if (next >= b.MinPct && next <= b.MaxPct && targetPct < b.MinPct)
+                            {
+                                next = Math.Max(targetPct, b.MinPct - 1);
+                                adjusted = true;
+                            }
+                        }
+                        if (!adjusted) break;
+                    }
+                }
+
                 if (targetPct <= stopPct && next < floor)
                 {
                     // Stepping down into Zero-RPM: drop cleanly to stopPct instead of stalling in dead-zone
@@ -1564,13 +1665,13 @@ namespace MiniFanControl
                         }
                         else
                         {
-                            targetApu = ApplyAcousticConstraints(targetApu, lastApuPct, apuSoftMax, apuAvoidBands, apuEmergencyOrStall);
+                            targetApu = ApplyAcousticConstraints(targetApu, lastApuPct, apuSoftMax, apuAvoidBands, apuEmergencyOrStall, FanCurveProfile.ApuMinSpinPct);
                         }
                         int regPct = targetApu <= 0 ? (isSuperIo ? 0 : 1) : targetApu;
                         if (slewEnabled && !apuStalled && !sysStalled && lastApuPct >= 0)
                         {
                             int apuSlewElapsedMs = ComputeSlewElapsedMs(lastApuWriteTicks, pollMs);
-                            regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, apuSlewElapsedMs, FanCurveProfile.ApuMinSpinPct, isSuperIo);
+                            regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, apuSlewElapsedMs, FanCurveProfile.ApuMinSpinPct, isSuperIo, apuAvoidBands);
                         }
                         // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
                         // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
@@ -1641,13 +1742,13 @@ namespace MiniFanControl
                         }
                         else
                         {
-                            targetSys = ApplyAcousticConstraints(targetSys, lastSysPct, sysSoftMax, sysAvoidBands, sysEmergencyOrStall);
+                            targetSys = ApplyAcousticConstraints(targetSys, lastSysPct, sysSoftMax, sysAvoidBands, sysEmergencyOrStall, FanCurveProfile.SysMinSpinPct);
                         }
                         int regPct = targetSys <= 0 ? (isSuperIo ? 0 : 1) : targetSys;
                         if (slewEnabled && !sysStalled && !apuStalled && lastSysPct >= 0)
                         {
                             int sysSlewElapsedMs = ComputeSlewElapsedMs(lastSysWriteTicks, pollMs);
-                            regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, sysSlewElapsedMs, FanCurveProfile.SysMinSpinPct, isSuperIo);
+                            regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, sysSlewElapsedMs, FanCurveProfile.SysMinSpinPct, isSuperIo, sysAvoidBands);
                         }
                         // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
                         bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
@@ -1736,15 +1837,17 @@ namespace MiniFanControl
 
                         bool withinChHyst = (lastChTemp > 0 && chTemp < lastChTemp && (lastChTemp - chTemp) < SafetyPolicy.CooldownHysteresisC);
                         int targetCh = chStalled ? 100 : chProf.EvaluateFan(ch.FanId, chTemp);
+                        int chFloor = FanCurveProfile.GetMinSpinPct(ch.FanId);
+                        AcousticAvoidBand[] chAvoidBands = GetExtraAvoidBands(ch.FanId);
                         if (!chStalled)
                         {
-                            targetCh = ApplyAcousticConstraints(targetCh, lastChPct, GetExtraSoftMaxPct(ch.FanId), null, false);
+                            targetCh = ApplyAcousticConstraints(targetCh, lastChPct, GetExtraSoftMaxPct(ch.FanId), chAvoidBands, false, chFloor);
                         }
                         int regChPct = targetCh <= 0 ? (isSuperIo ? 0 : 1) : targetCh;
                         if (slewEnabled && !chStalled && lastChPct >= 0)
                         {
                             int chElapsedMs = ComputeSlewElapsedMs(lastChTicks, pollMs);
-                            regChPct = ApplySlewRateLimit(lastChPct, regChPct, slewUp, slewDown, chElapsedMs, FanCurveProfile.GetMinSpinPct(ch.FanId), isSuperIo);
+                            regChPct = ApplySlewRateLimit(lastChPct, regChPct, slewUp, slewDown, chElapsedMs, chFloor, isSuperIo, chAvoidBands);
                         }
 
                         if (lastChPct < 0 || (chStalled && lastChPct != 100) || (!withinChHyst && Math.Abs(regChPct - lastChPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regChPct == 100 && lastChPct != 100))
