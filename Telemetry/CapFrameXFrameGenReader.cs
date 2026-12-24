@@ -536,6 +536,34 @@ namespace MiniFanControl
             return !string.IsNullOrEmpty(upscalerVersion) || !string.IsNullOrEmpty(frameGenVersion);
         }
 
+        internal static string SanitizeFfxVersionString(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0) return "";
+            char first = trimmed[0];
+            bool startsAlnum = (first >= '0' && first <= '9')
+                || (first >= 'A' && first <= 'Z')
+                || (first >= 'a' && first <= 'z');
+            if (!startsAlnum) return "";
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(24);
+            for (int i = 0; i < trimmed.Length && sb.Length < 24; i++)
+            {
+                char c = trimmed[i];
+                bool allowed = (c >= '0' && c <= '9')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= 'a' && c <= 'z')
+                    || c == '.' || c == '_' || c == '-' || c == '+' || c == ' ';
+                if (!allowed)
+                    break;
+                if (c == ' ' && sb.Length > 0 && sb[sb.Length - 1] == ' ')
+                    continue;
+                sb.Append(c);
+            }
+            return sb.ToString().Trim();
+        }
+
         private static string ReadFfxEffectVersion(byte[] block, int effectOffset, ulong nowTickMs)
         {
             ulong tick = BitConverter.ToUInt64(block, effectOffset);
@@ -551,7 +579,7 @@ namespace MiniFanControl
                 len++;
             if (len == 0) return "";
             string raw = System.Text.Encoding.ASCII.GetString(block, nameStart, len).Trim();
-            return raw;
+            return SanitizeFfxVersionString(raw);
         }
 
         internal static bool TryParseUpscalerUseBlock(byte[] block, int expectedPid, ulong nowTickMs, out string label)

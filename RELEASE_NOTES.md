@@ -1,3 +1,24 @@
+# Release Notes: MiniFanControl v1.8.2 (Security Hardening: ProgramData ACL & Owner Boundary, SMBIOS-Gated DDR4 SMBus Guard, Fail-Closed Unlock Parsing & 200/200 Suite)
+
+**MiniFanControl v1.8.2** is a focused security hardening release addressing four source-audit findings across the `v1.7.5`–`v1.8.1` releases: it locks down the shared `%ProgramData%\MiniFanControl` directory ACL and ownership boundary, eliminates unsolicited periodic DDR4 SMBus `0x36` writes on non-DDR4 platforms, closes a fail-open `WritableChannels` parsing edge case in `HardwareUnlockStore`, sanitizes untrusted shared-memory telemetry and CSV/crash-marker strings, updates CI release/signing actions (PR #13), and expands the automated suite to **200/200 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.
+
+## 🔒 Security & Privilege-Boundary Fixes
+- **Shared `%ProgramData%\MiniFanControl` Directory ACL Hardening, Randomized Atomic Writes & Owner Verification (`Core/AppPaths.cs`, `Core/AppSettings.cs`, `Core/HardwareUnlockStore.cs`, `installer.iss`, Test #197)**:
+  - Restricts NTFS permissions on the `%ProgramData%\MiniFanControl` directory itself (`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, plus an installer `[Dirs]` rule) so unprivileged local users cannot inherit `CreateFiles` rights to pre-create `minifancontrol.cfg`, `.tmp` files, or `hardware-unlocks.cfg`.
+  - Switches `AppSettings.WriteAllLinesAtomic()` to randomized temp filenames (`Path.GetRandomFileName()`), sets `Administrators`/`SYSTEM` ownership on shared `%ProgramData%` files, fails closed (`UnauthorizedAccessException`) if ACL hardening fails on any `%ProgramData%` file, and refuses to load `%ProgramData%` configs (primary or `.bak`) or unlock stores owned by non-admin principals or writable by `Users`/`Everyone`/`Authenticated Users`.
+- **SMBIOS-Gated One-Shot DDR4 SMBus Page-0 Write Guard (`Hardware/Ddr5SpdSensor.cs`, Test #198)**:
+  - Reorders `DiscoverSpd5118Addresses()` to scan `0x18..0x1F` JC42.4 TSOD sensors strictly read-only *before* attempting EE1004 Page-0 recovery (`0x36` write), parses SMBIOS Type-17 `MemoryType` (`0x1A` = DDR4) so non-DDR4 platforms (DDR5, soldered LPDDR5/LPDDR5X) never receive SMBus writes to `0x36`, and latches Page-0 recovery one-shot per process so it never repeats every 30 s.
+- **Fail-Closed `HardwareUnlockStore` `WritableChannels` Parsing (`Core/HardwareUnlockStore.cs`, Test #199)**:
+  - Rejects v1.7.5+ 7-field `SIO|` records whose `WritableChannels` field is empty or contains only invalid tokens instead of degrading to `null` (which falls back to all chip PWM channels writable).
+- **Untrusted Shared-Memory `CFV1`, CSV & Session Marker Sanitization (`Telemetry/CapFrameXFrameGenReader.cs`, `Core/SessionTelemetryLogger.cs`, `Core/SessionExitDiagnostics.cs`, Test #200)**:
+  - Enforces a strict version-string allowlist (`SanitizeFfxVersionString()`) on untrusted same-session `Local\CfxOsd*FidelityFxV1_*` shared-memory blocks, strips `\r`/`\n`/control characters in `SessionTelemetryLogger.FormatCsvRow()`, caps `session-active.marker` reads at 4 KB with newline stripping, and dynamically grows `EvtRender` buffers up to 64 KB on `ERROR_INSUFFICIENT_BUFFER` so verbose `.NET Runtime` EventID 1026 crash XMLs are not truncated.
+
+## ⚙️ CI & Documentation
+- Merged [PR #13](https://github.com/kaiserc/MiniFanControl/pull/13) bumping `signpath/github-action-submit-signing-request` (`v3.2` → `v3.3`) and `softprops/action-gh-release` (`v3.0.6` → `v3.1.0`).
+- Updated `SECURITY.md`, `README.md`, `GUIDE.md`, `ROADMAP.md`, `CHANGELOG.md`, and `Tests/README.md` with **200/200 passing tests**.
+
+---
+
 # Release Notes: MiniFanControl v1.8.1 (Acoustic Anti-Stall Floor Guard, Slew + Avoid-Band Integration, NAS Fan 3–6 Acoustic Limits, DDR4 JC42.4 Validation & 196/196 Suite)
 
 **MiniFanControl v1.8.1** is a focused safety and engineering hardening release addressing every finding from independent v1.8.0 code reviews: it closes the acoustic anti-stall floor gap, integrates resonance avoid-band skipping directly into slew-rate limiting, expands acoustic limits across Fan 3–6 NAS channels and `MiniFanControlService`, hardens DDR4 JC42.4 device-ID validation with end-to-end SMBus wire-word testing, distinguishes CapFrameX `Detected` vs. `Active` states and confirmed crashes vs. system events in diagnostics, and expands the automated suite to **196/196 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.

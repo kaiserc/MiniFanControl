@@ -334,25 +334,33 @@ namespace MiniFanControl
                 bool primaryUsable = false;
                 if (File.Exists(path))
                 {
-                    try
+                    string trustErr;
+                    if (IsInSharedProgramData(path) && !AppPaths.IsFileTrustedForSharedProgramData(path, out trustErr))
                     {
-                        string[] lines = File.ReadAllLines(path);
-                        AppSettings staged = new AppSettings();
-                        List<FanCurveProfile> stagedCustoms = new List<FanCurveProfile>();
-                        if (!IsCorruptConfigContent(lines) && staged.TryParseLines(lines, sysInfo, hw, stagedCustoms))
-                        {
-                            CopyParsedStateFrom(staged);
-                            if (customProfiles != null && stagedCustoms.Count > 0)
-                            {
-                                MergeStagedCustomProfiles(customProfiles, stagedCustoms);
-                            }
-                            primaryUsable = true;
-                        }
+                        WatchdogSupervisor.LogWatchdogEvent("[SECURITY] Refused to load untrusted shared ProgramData config '" + path + "': " + (trustErr ?? "untrusted owner/ACL"));
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        WatchdogSupervisor.LogWatchdogEvent("Primary settings read failed: " + ex.Message);
-                        primaryUsable = false;
+                        try
+                        {
+                            string[] lines = File.ReadAllLines(path);
+                            AppSettings staged = new AppSettings();
+                            List<FanCurveProfile> stagedCustoms = new List<FanCurveProfile>();
+                            if (!IsCorruptConfigContent(lines) && staged.TryParseLines(lines, sysInfo, hw, stagedCustoms))
+                            {
+                                CopyParsedStateFrom(staged);
+                                if (customProfiles != null && stagedCustoms.Count > 0)
+                                {
+                                    MergeStagedCustomProfiles(customProfiles, stagedCustoms);
+                                }
+                                primaryUsable = true;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            WatchdogSupervisor.LogWatchdogEvent("Primary settings read failed: " + ex.Message);
+                            primaryUsable = false;
+                        }
                     }
                 }
 
@@ -372,32 +380,40 @@ namespace MiniFanControl
                     string bakPath = path + ".bak";
                     if (File.Exists(bakPath))
                     {
-                        try
+                        string bakTrustErr;
+                        if (IsInSharedProgramData(bakPath) && !AppPaths.IsFileTrustedForSharedProgramData(bakPath, out bakTrustErr))
                         {
-                            string[] bakLines = File.ReadAllLines(bakPath);
-                            AppSettings bakStaged = new AppSettings();
-                            List<FanCurveProfile> bakCustoms = new List<FanCurveProfile>();
-                            if (!IsCorruptConfigContent(bakLines) && bakStaged.TryParseLines(bakLines, sysInfo, hw, bakCustoms))
+                            WatchdogSupervisor.LogWatchdogEvent("[SECURITY] Refused to load untrusted shared ProgramData backup config '" + bakPath + "': " + (bakTrustErr ?? "untrusted owner/ACL"));
+                        }
+                        else
+                        {
+                            try
                             {
-                                CopyParsedStateFrom(bakStaged);
-                                if (customProfiles != null && bakCustoms.Count > 0)
+                                string[] bakLines = File.ReadAllLines(bakPath);
+                                AppSettings bakStaged = new AppSettings();
+                                List<FanCurveProfile> bakCustoms = new List<FanCurveProfile>();
+                                if (!IsCorruptConfigContent(bakLines) && bakStaged.TryParseLines(bakLines, sysInfo, hw, bakCustoms))
                                 {
-                                    MergeStagedCustomProfiles(customProfiles, bakCustoms);
+                                    CopyParsedStateFrom(bakStaged);
+                                    if (customProfiles != null && bakCustoms.Count > 0)
+                                    {
+                                        MergeStagedCustomProfiles(customProfiles, bakCustoms);
+                                    }
+                                    LoadedFromBackup = true;
+                                    WatchdogSupervisor.LogWatchdogEvent("Primary config missing or corrupt; recovered settings from backup: " + bakPath);
                                 }
-                                LoadedFromBackup = true;
-                                WatchdogSupervisor.LogWatchdogEvent("Primary config missing or corrupt; recovered settings from backup: " + bakPath);
+                                else
+                                {
+                                    if (hw != null) { hw.Profile = origHwProfile; hw.AccessMethod = origHwMethod; }
+                                    if (sysInfo != null) { sysInfo.MatchedProfile = origSysProfile; }
+                                }
                             }
-                            else
+                            catch (Exception bakEx)
                             {
                                 if (hw != null) { hw.Profile = origHwProfile; hw.AccessMethod = origHwMethod; }
                                 if (sysInfo != null) { sysInfo.MatchedProfile = origSysProfile; }
+                                WatchdogSupervisor.LogWatchdogEvent("Backup settings read failed: " + bakEx.Message);
                             }
-                        }
-                        catch (Exception bakEx)
-                        {
-                            if (hw != null) { hw.Profile = origHwProfile; hw.AccessMethod = origHwMethod; }
-                            if (sysInfo != null) { sysInfo.MatchedProfile = origSysProfile; }
-                            WatchdogSupervisor.LogWatchdogEvent("Backup settings read failed: " + bakEx.Message);
                         }
                     }
                 }
@@ -680,9 +696,13 @@ namespace MiniFanControl
             return false;
         }
 
-        private static bool IsInSharedProgramData(string path)
+        /// <summary>Optional test-only seam to simulate paths inside %ProgramData%\MiniFanControl deterministically.</summary>
+        internal static Func<string, bool> TestIsInSharedProgramDataOverride = null;
+
+        internal static bool IsInSharedProgramData(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
+            if (TestIsInSharedProgramDataOverride != null) return TestIsInSharedProgramDataOverride(path);
             try
             {
                 string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
@@ -748,6 +768,27 @@ namespace MiniFanControl
 #else
                 File.SetAccessControl(filePath, sec);
 #endif
+                // For shared %ProgramData% files, ensure owner is SYSTEM or Built-in Administrators so
+                // ownership verification passes even on hosts where Admin default-owner GPO is Object Creator.
+                if (IsInSharedProgramData(filePath))
+                {
+                    try
+                    {
+                        WindowsIdentity curId = WindowsIdentity.GetCurrent();
+                        bool isSystem = (curId != null && curId.User != null && curId.User.Equals(sysSid));
+                        if (!isSystem)
+                        {
+                            FileSecurity ownerSec = new FileSecurity();
+                            ownerSec.SetOwner(adminSid);
+#if NET8_0_OR_GREATER
+                            FileSystemAclExtensions.SetAccessControl(new FileInfo(filePath), ownerSec);
+#else
+                            File.SetAccessControl(filePath, ownerSec);
+#endif
+                        }
+                    }
+                    catch { }
+                }
                 return true;
             }
             catch (Exception ex)
@@ -760,13 +801,24 @@ namespace MiniFanControl
         public static void WriteAllLinesAtomic(string path, string[] lines)
         {
             string dir = Path.GetDirectoryName(path);
+            bool inSharedProgramData = IsInSharedProgramData(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             {
                 Directory.CreateDirectory(dir);
             }
+            if (inSharedProgramData && !string.IsNullOrEmpty(dir))
+            {
+                string dirErr;
+                if (!AppPaths.TryHardenSharedDirectoryAcl(dir, out dirErr))
+                {
+                    string msg = "Failed to restrict NTFS ACL on shared ProgramData directory '" + dir + "': " + (dirErr ?? "unknown error");
+                    WatchdogSupervisor.LogWatchdogEvent("[SECURITY] " + msg);
+                    throw new UnauthorizedAccessException("Refused to write shared ProgramData file without restricted directory NTFS ACLs (" + (dirErr ?? "unknown error") + ").");
+                }
+            }
             bool hasSecret = ContainsProtectedSecret(lines);
-            bool shouldHardenAcl = hasSecret || IsInSharedProgramData(path);
-            string tmpPath = path + ".tmp";
+            bool shouldHardenAcl = hasSecret || inSharedProgramData;
+            string tmpPath = path + "." + Path.GetRandomFileName() + ".tmp";
             string bakPath = path + ".bak";
             File.WriteAllLines(tmpPath, lines);
             if (shouldHardenAcl)
@@ -776,11 +828,8 @@ namespace MiniFanControl
                 {
                     string msg = "Failed to restrict NTFS ACL on config file '" + path + "': " + (aclErr ?? "unknown error");
                     WatchdogSupervisor.LogWatchdogEvent("[SECURITY] " + msg);
-                    if (hasSecret)
-                    {
-                        try { File.Delete(tmpPath); } catch { }
-                        throw new UnauthorizedAccessException("Refused to save protected MQTT credentials without restricted NTFS ACLs (" + (aclErr ?? "unknown error") + ").");
-                    }
+                    try { File.Delete(tmpPath); } catch { }
+                    throw new UnauthorizedAccessException("Refused to save protected config without restricted NTFS ACLs (" + (aclErr ?? "unknown error") + ").");
                 }
             }
             if (File.Exists(path))
@@ -806,10 +855,7 @@ namespace MiniFanControl
                 {
                     string msg = "Failed to restrict NTFS ACL on saved config '" + path + "': " + (finalErr ?? "unknown error");
                     WatchdogSupervisor.LogWatchdogEvent("[SECURITY] " + msg);
-                    if (hasSecret)
-                    {
-                        throw new UnauthorizedAccessException("Saved config could not be secured with restricted NTFS ACLs (" + (finalErr ?? "unknown error") + ").");
-                    }
+                    throw new UnauthorizedAccessException("Saved config could not be secured with restricted NTFS ACLs (" + (finalErr ?? "unknown error") + ").");
                 }
                 if (File.Exists(bakPath))
                 {

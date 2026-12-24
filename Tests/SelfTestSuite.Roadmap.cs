@@ -5086,6 +5086,292 @@ namespace MiniFanControl
             Check(diagClassOk,
                 "SessionExitDiagnostics Confirmed Crash vs System Event Classification & Windows Shutdown/Storage Edge Cases",
                 diagClassDetail);
+
+            // 197. Shared ProgramData Directory ACL Hardening, Fail-Closed Atomic Writes & Untrusted Owner Refusal
+            bool sharedAclOk = false;
+            string sharedAclDetail = "";
+            string tempSharedDir = Path.Combine(Path.GetTempPath(), "MiniFanControl_SharedAcl_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempSharedDir);
+
+                // A. TryHardenSharedDirectoryAcl must disable inheritance and strip BUILTIN\Users
+                string dirAclErr;
+                bool dirSetOk = AppPaths.TryHardenSharedDirectoryAcl(tempSharedDir, out dirAclErr);
+                bool dirProtOk = false;
+                bool dirNoUsersOk = false;
+                try
+                {
+#if NET8_0_OR_GREATER
+                    System.Security.AccessControl.DirectorySecurity dSec = System.IO.FileSystemAclExtensions.GetAccessControl(new DirectoryInfo(tempSharedDir));
+#else
+                    System.Security.AccessControl.DirectorySecurity dSec = Directory.GetAccessControl(tempSharedDir);
+#endif
+                    dirProtOk = dSec.AreAccessRulesProtected;
+                    bool hasUsers = false;
+                    var uSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                    foreach (System.Security.AccessControl.FileSystemAccessRule rule in dSec.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)))
+                    {
+                        if (rule.IdentityReference.Equals(uSid) && rule.AccessControlType == System.Security.AccessControl.AccessControlType.Allow)
+                            hasUsers = true;
+                    }
+                    dirNoUsersOk = !hasUsers;
+                }
+                finally
+                {
+                    // Restore inheritance on temp test directory so non-admin test runners can delete it cleanly
+                    try
+                    {
+                        var restoreSec = new System.Security.AccessControl.DirectorySecurity();
+                        restoreSec.SetAccessRuleProtection(false, false);
+#if NET8_0_OR_GREATER
+                        System.IO.FileSystemAclExtensions.SetAccessControl(new DirectoryInfo(tempSharedDir), restoreSec);
+#else
+                        Directory.SetAccessControl(tempSharedDir, restoreSec);
+#endif
+                    }
+                    catch { }
+                }
+
+                // B. WriteAllLinesAtomic in shared ProgramData must fail closed on directory/file ACL failure (even without MQTT secrets)
+                string sharedCfg = Path.Combine(tempSharedDir, "minifancontrol.cfg");
+                bool dirFailBlocked = false;
+                bool fileFailBlocked = false;
+                try
+                {
+                    AppSettings.TestIsInSharedProgramDataOverride = p => !string.IsNullOrEmpty(p) && p.StartsWith(tempSharedDir, StringComparison.OrdinalIgnoreCase);
+                    AppPaths.TestSharedDirAclHardenerOverride = d => false;
+                    try
+                    {
+                        AppSettings.WriteAllLinesAtomic(sharedCfg, new string[] { "ApuSoftMaxPct=80" });
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        dirFailBlocked = !File.Exists(sharedCfg);
+                    }
+
+                    AppPaths.TestSharedDirAclHardenerOverride = d => true;
+                    AppSettings.TestAclHardenerOverride = f => false;
+                    try
+                    {
+                        AppSettings.WriteAllLinesAtomic(sharedCfg, new string[] { "ApuSoftMaxPct=80" });
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        string[] leftovers = Directory.GetFiles(tempSharedDir, "*.tmp");
+                        fileFailBlocked = !File.Exists(sharedCfg) && leftovers.Length == 0;
+                    }
+
+                    // C. Untrusted shared ProgramData config & hardware-unlocks.cfg must be refused fail-closed on load
+                    AppSettings.TestAclHardenerOverride = null;
+                    File.WriteAllLines(sharedCfg, new string[] { "HardwareProfile=gmktec-k12", "ApuSoftMaxPct=30" });
+                    string sharedUnlock = Path.Combine(tempSharedDir, "hardware-unlocks.cfg");
+                    SystemHardwareInfo aclSys = new SystemHardwareInfo { Manufacturer = "ACME", ProductName = "BOX", BaseBoard = "B1" };
+                    string aclFp = HardwareUnlockStore.ComputeDmiFingerprint(aclSys);
+                    File.WriteAllLines(sharedUnlock, new string[] { "SIO|" + aclFp + "|8613|0A30|1,2|2026-12-24T00:00:00Z|1,2" });
+
+                    AppPaths.TestTrustedSharedFileOverride = f => false;
+                    AppSettings untrustedLoaded = new AppSettings();
+                    HardwareBackend hwGuard = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                    untrustedLoaded.LoadFromPath(sharedCfg, aclSys, hwGuard, null, false);
+                    bool cfgRefused = untrustedLoaded.ApuSoftMaxPct == 100 && hwGuard.Profile.IsReadOnly;
+
+                    HardwareUnlockStore.SetStorePathForTest(sharedUnlock);
+                    bool unlockRefused = HardwareUnlockStore.FindAuthorizedSuperIo(aclSys, 0x8613, 0x0A30) == null;
+
+                    sharedAclOk = dirSetOk && dirProtOk && dirNoUsersOk && dirFailBlocked && fileFailBlocked && cfgRefused && unlockRefused;
+                    sharedAclDetail = string.Format("DirAcl={0}/{1}/{2}, WriteFailClosed={3}/{4}, LoadRefused={5}/{6}",
+                        dirSetOk, dirProtOk, dirNoUsersOk, dirFailBlocked, fileFailBlocked, cfgRefused, unlockRefused);
+                }
+                finally
+                {
+                    AppSettings.TestIsInSharedProgramDataOverride = null;
+                    AppSettings.TestAclHardenerOverride = null;
+                    AppPaths.TestSharedDirAclHardenerOverride = null;
+                    AppPaths.TestTrustedSharedFileOverride = null;
+                    HardwareUnlockStore.ResetForTest();
+                }
+            }
+            catch (Exception ex) { sharedAclDetail = ex.Message; }
+            finally
+            {
+                try { if (Directory.Exists(tempSharedDir)) Directory.Delete(tempSharedDir, true); } catch { }
+            }
+            Check(sharedAclOk,
+                "Shared ProgramData Directory ACL Hardening, Fail-Closed Atomic Writes & Untrusted Owner Refusal",
+                sharedAclDetail);
+
+            // 198. DDR4 SMBus Page-0 Write Gate (SMBIOS Type-17 DDR4 Check, Read-Only Scan First & One-Shot Latch)
+            bool smbusWriteGateOk = false;
+            string smbusWriteGateDetail = "";
+            try
+            {
+                // A. SMBIOS Type 17 parser: DDR4 (0x1A) vs DDR5 (0x22) / LPDDR5 (0x23) vs empty slot
+                byte[] smbiosDdr4 = new byte[8 + 0x15 + 2];
+                smbiosDdr4[8] = 17; smbiosDdr4[9] = 0x15;
+                smbiosDdr4[8 + 0x0C] = 0x00; smbiosDdr4[8 + 0x0D] = 0x40; // 16384 MB populated
+                smbiosDdr4[8 + 0x12] = 0x1A; // DDR4
+                int cntDdr4; bool isDdr4;
+                Ddr5SpdSensor.ParseSmbiosType17Info(smbiosDdr4, smbiosDdr4.Length, out cntDdr4, out isDdr4);
+
+                byte[] smbiosLpddr5 = new byte[8 + 0x15 + 2];
+                smbiosLpddr5[8] = 17; smbiosLpddr5[9] = 0x15;
+                smbiosLpddr5[8 + 0x0C] = 0x00; smbiosLpddr5[8 + 0x0D] = 0x80; // 32768 MB populated
+                smbiosLpddr5[8 + 0x12] = 0x23; // LPDDR5
+                int cntLp5; bool isLp5Ddr4;
+                Ddr5SpdSensor.ParseSmbiosType17Info(smbiosLpddr5, smbiosLpddr5.Length, out cntLp5, out isLp5Ddr4);
+                bool smbiosParseOk = cntDdr4 == 1 && isDdr4 && cntLp5 == 1 && !isLp5Ddr4;
+
+                // B. Non-DDR4 (LPDDR5X) platform with zero DIMM sensors MUST emit ZERO writes to 0x36
+                int write0x36CountNonDdr4 = 0;
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                Ddr5SpdSensor.ResetBackoffState();
+                Ddr5SpdSensor.SimulatedSmbiosHasDdr4ForTest = false;
+                PawnIoDriver.SimulatedAvailable = true;
+                PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                {
+                    if (fn == "ioctl_smbus_xfer" && inp.Length >= 4 && inp[0] == 0x36UL && inp[1] == 0UL)
+                        write0x36CountNonDdr4++;
+                    return null;
+                };
+                NativeInpOut.PreloadDriverDll();
+                int s1, s2; bool s1Ok, s2Ok;
+                Ddr5SpdSensor.SampleDualSticks(true, out s1, out s1Ok, out s2, out s2Ok);
+                bool noWriteOnLpddr5 = (write0x36CountNonDdr4 == 0);
+
+                // C. DDR4 platform with no sensors found may attempt 0x36 Page-0 recovery AT MOST ONCE (one-shot)
+                int write0x36CountDdr4 = 0;
+                Ddr5SpdSensor.ResetBackoffState();
+                Ddr5SpdSensor.SimulatedSmbiosHasDdr4ForTest = true;
+                PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                {
+                    if (fn == "ioctl_smbus_xfer" && inp.Length >= 4 && inp[0] == 0x36UL && inp[1] == 0UL)
+                    {
+                        write0x36CountDdr4++;
+                        return new ulong[] { 0UL };
+                    }
+                    return null;
+                };
+                Ddr5SpdSensor.SampleDualSticks(true, out s1, out s1Ok, out s2, out s2Ok);
+                // Force a second direct discovery attempt -> one-shot latch must prevent repeat 0x36 writes
+                Ddr5SpdSensor.DiscoverSpd5118Addresses(0x0B00, true);
+                bool oneShotDdr4Ok = (write0x36CountDdr4 == 1);
+
+                smbusWriteGateOk = smbiosParseOk && noWriteOnLpddr5 && oneShotDdr4Ok;
+                smbusWriteGateDetail = string.Format("Smbios={0}, NonDdr4Writes={1}, Ddr4OneShotWrites={2}",
+                    smbiosParseOk, write0x36CountNonDdr4, write0x36CountDdr4);
+            }
+            catch (Exception ex) { smbusWriteGateDetail = ex.Message; }
+            finally
+            {
+                Ddr5SpdSensor.ResetBackoffState();
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+            }
+            Check(smbusWriteGateOk,
+                "DDR4 SMBus Page-0 Write Gate (SMBIOS Type-17 DDR4 Check, Read-Only First & One-Shot Latch)",
+                smbusWriteGateDetail);
+
+            // 199. HardwareUnlockStore Fail-Closed Parsing of Malformed/Empty WritableChannels Field
+            bool unlockParseOk = false;
+            string unlockParseDetail = "";
+            string tempUnlockParseFile = Path.Combine(Path.GetTempPath(), "MiniFanControl_UnlockParse_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                SystemHardwareInfo uSys = new SystemHardwareInfo { Manufacturer = "TESTCORP", ProductName = "NAS-4", BaseBoard = "NAS-4B" };
+                string uFp = HardwareUnlockStore.ComputeDmiFingerprint(uSys);
+
+                // A. 7-field record with empty or invalid WritableChannels MUST fail closed (rejected, never null/all-writable)
+                File.WriteAllLines(tempUnlockParseFile, new string[]
+                {
+                    "SIO|" + uFp + "|8613|0A30|1,2,3,4|2026-12-24T00:00:00Z|",
+                    "SIO|" + uFp + "|8625|0A30|1,2,3|2026-12-24T00:00:00Z|bad,99,-1"
+                });
+                HardwareUnlockStore.SetStorePathForTest(tempUnlockParseFile);
+                bool emptyField7Rejected = HardwareUnlockStore.FindAuthorizedSuperIo(uSys, 0x8613, 0x0A30) == null;
+                bool badField7Rejected = HardwareUnlockStore.FindAuthorizedSuperIo(uSys, 0x8625, 0x0A30) == null;
+
+                // B. Valid 7-field subset preserves exact writable channels; legacy 6-field still loads
+                File.WriteAllLines(tempUnlockParseFile, new string[]
+                {
+                    "SIO|" + uFp + "|8613|0A30|1,2,3,4|2026-12-24T00:00:00Z|2,3",
+                    "SIO|" + uFp + "|8728|0290|1,2|2026-12-24T00:00:00Z"
+                });
+                HardwareUnlockStore.SetStorePathForTest(tempUnlockParseFile);
+                SuperIoUnlockRecord rec7 = HardwareUnlockStore.FindAuthorizedSuperIo(uSys, 0x8613, 0x0A30);
+                SuperIoUnlockRecord rec6 = HardwareUnlockStore.FindAuthorizedSuperIo(uSys, 0x8728, 0x0290);
+                bool valid7Ok = rec7 != null && rec7.WritableChannels != null && rec7.WritableChannels.Length == 2
+                    && rec7.WritableChannels[0] == 2 && rec7.WritableChannels[1] == 3;
+                bool legacy6Ok = rec6 != null && rec6.WritableChannels == null;
+
+                unlockParseOk = emptyField7Rejected && badField7Rejected && valid7Ok && legacy6Ok;
+                unlockParseDetail = string.Format("Empty7Rej={0}, Bad7Rej={1}, Valid7={2}, Legacy6={3}",
+                    emptyField7Rejected, badField7Rejected, valid7Ok, legacy6Ok);
+            }
+            catch (Exception ex) { unlockParseDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempUnlockParseFile)) File.Delete(tempUnlockParseFile); } catch { }
+            }
+            Check(unlockParseOk,
+                "HardwareUnlockStore Fail-Closed Parsing of Malformed or Empty v1.7.5+ WritableChannels Field",
+                unlockParseDetail);
+
+            // 200. Untrusted Shared-Memory CFV1 Sanitization, CSV Control/Newline Stripping & Session Marker Hardening
+            bool sanitizeOk = false;
+            string sanitizeDetail = "";
+            string tempBadMarker = Path.Combine(Path.GetTempPath(), "MiniFanControl_BadMarker_" + Guid.NewGuid().ToString("N") + ".marker");
+            try
+            {
+                // A. CapFrameX CFV1 FidelityFx block with newline/quote/control/formula payload
+                byte[] badCfv1 = new byte[CapFrameXFrameGenReader.FFX_SIZE];
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_MAGIC), 0, badCfv1, 0, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_VERSION), 0, badCfv1, 4, 4);
+                Array.Copy(BitConverter.GetBytes(5555), 0, badCfv1, 8, 4);
+                Array.Copy(BitConverter.GetBytes(CapFrameXFrameGenReader.FFX_SIZE), 0, badCfv1, 12, 4);
+                Array.Copy(BitConverter.GetBytes(2L), 0, badCfv1, CapFrameXFrameGenReader.FFX_PUB_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(80000UL), 0, badCfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET, 8);
+                Array.Copy(BitConverter.GetBytes(1u), 0, badCfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET + 16, 4);
+                byte[] payload = System.Text.Encoding.ASCII.GetBytes("3.1.5\"\r\n=cmd|'calc'!A0");
+                Array.Copy(payload, 0, badCfv1, CapFrameXFrameGenReader.FFX_EFFECTS_OFFSET + CapFrameXFrameGenReader.FFX_NAME_OFFSET, payload.Length);
+                string upVer, fgVer;
+                CapFrameXFrameGenReader.TryParseFidelityFxBlock(badCfv1, 5555, 80500UL, out upVer, out fgVer);
+                bool cfvCleanOk = !string.IsNullOrEmpty(upVer) && !upVer.Contains("\r") && !upVer.Contains("\n")
+                    && !upVer.Contains("\"") && !upVer.Contains("=") && !upVer.Contains("'");
+                bool formulaStartBlocked = string.IsNullOrEmpty(CapFrameXFrameGenReader.SanitizeFfxVersionString("=cmd|calc"));
+
+                // B. SessionTelemetryLogger.FormatCsvRow strips \r, \n, and control chars across Mode/Process/Features
+                FanStatus dirtySt = new FanStatus
+                {
+                    Mode = "Custom\r\nInjected",
+                    RtssProcessName = "game\x07\n.exe",
+                    RadeonFeaturesSummary = "FSR 3.1\"\r\n=1+1"
+                };
+                string csvLine = SessionTelemetryLogger.FormatCsvRow(new DateTime(2026, 12, 24, 10, 0, 0, DateTimeKind.Utc), dirtySt);
+                bool csvSingleLineOk = !csvLine.Contains("\r") && !csvLine.Contains("\n") && !csvLine.Contains("\x07");
+
+                // C. SessionExitDiagnostics rejects oversized markers (>4 KB) and strips newlines from marker version
+                File.WriteAllText(tempBadMarker, new string('A', 5000), System.Text.Encoding.UTF8);
+                string bigSum;
+                bool bigRejected = !SessionExitDiagnostics.CheckPreviousUnexpectedExit(out bigSum, tempBadMarker, false);
+                string parsedVer; DateTime parsedTs;
+                SessionExitDiagnostics.ParseMarkerPayload("1.8.1\r\nFAKE_LOG|2026-12-24T10:00:00Z", out parsedVer, out parsedTs);
+                bool markerCleanOk = !parsedVer.Contains("\r") && !parsedVer.Contains("\n") && parsedVer.StartsWith("1.8.1");
+
+                sanitizeOk = cfvCleanOk && formulaStartBlocked && csvSingleLineOk && bigRejected && markerCleanOk;
+                sanitizeDetail = string.Format("Cfv='{0}'({1}/{2}), CsvSingleLine={3}, Marker={4}/{5}",
+                    upVer, cfvCleanOk, formulaStartBlocked, csvSingleLineOk, bigRejected, markerCleanOk);
+            }
+            catch (Exception ex) { sanitizeDetail = ex.Message; }
+            finally
+            {
+                try { if (File.Exists(tempBadMarker)) File.Delete(tempBadMarker); } catch { }
+            }
+            Check(sanitizeOk,
+                "Untrusted Shared-Memory CFV1 Sanitization, CSV Control/Newline Stripping & Session Marker Hardening",
+                sanitizeDetail);
         }
     }
 }

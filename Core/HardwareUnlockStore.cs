@@ -130,6 +130,12 @@ namespace MiniFanControl
             {
                 string path = GetStorePath();
                 if (!File.Exists(path)) return;
+                string trustErr;
+                if (AppSettings.IsInSharedProgramData(path) && !AppPaths.IsFileTrustedForSharedProgramData(path, out trustErr))
+                {
+                    WatchdogSupervisor.LogWatchdogEvent("[SECURITY] Refused to load untrusted shared ProgramData unlock store '" + path + "': " + (trustErr ?? "untrusted owner/ACL"));
+                    return;
+                }
                 string[] lines = File.ReadAllLines(path, Encoding.UTF8);
                 for (int i = 0; i < lines.Length; i++)
                 {
@@ -158,18 +164,24 @@ namespace MiniFanControl
                                 if (chans.Count > 0)
                                 {
                                     int[] writableChans = null;
-                                    if (parts.Length >= 7 && !string.IsNullOrWhiteSpace(parts[6]))
+                                    if (parts.Length >= 7)
                                     {
                                         List<int> wList = new List<int>();
-                                        foreach (string tok in parts[6].Split(','))
+                                        if (!string.IsNullOrWhiteSpace(parts[6]))
                                         {
-                                            int wch;
-                                            if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out wch) && wch >= 1 && wch <= 6)
+                                            foreach (string tok in parts[6].Split(','))
                                             {
-                                                if (!wList.Contains(wch)) wList.Add(wch);
+                                                int wch;
+                                                if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out wch) && wch >= 1 && wch <= 6)
+                                                {
+                                                    if (!wList.Contains(wch)) wList.Add(wch);
+                                                }
                                             }
                                         }
-                                        if (wList.Count > 0) writableChans = wList.ToArray();
+                                        // Fail closed: a v1.7.5+ 7-field record with empty or invalid WritableChannels
+                                        // must never degrade to null (which implies all chip PWM channels writable).
+                                        if (wList.Count == 0) continue;
+                                        writableChans = wList.ToArray();
                                     }
                                     _sioUnlocks.Add(new SuperIoUnlockRecord
                                     {

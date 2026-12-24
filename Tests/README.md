@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (196/196 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (200/200 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 196 automated self-tests (standalone Windows build)
+# Run all 200 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 196-Test Catalog
+## Full 200-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -232,3 +232,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 194. **End-to-End DDR4 JC42.4 SMBus Wire Word Byte-Ordering (`0x8002 → 40 °C`), Range Bounds & Invalid Device-ID Rejection**: Simulates raw PIIX4 SMBus wire words through `PawnIoDriver` → `Ddr5SpdSensor.ReadSpdHubTemp` & `SampleDualSticks`, proving big-endian JC42.4 wire decoding (`0x8002 → 40 °C`, `0xE802 → 46.5 °C`), verifying `5.0 °C`–`115.0 °C` / negative / bus-float boundaries, and rejecting non-JC42 SMBus devices via `IsValidJc424Identity()` (Linux `jc42.c` CAP/CONFIG reserved bits + manufacturer/device IDs).
 195. **CapFrameX 1.9.3 `Detected`/`Active`/`Unavailable` States, Process Termination & Frame Counter Reset/Wraparound**: Verifies explicit `FrameGenState` (`Detected` / `Active` / `Unavailable`) badge and label formatting, stale counter clearing when shared memory disappears on process termination, and safe `0`-return handling across frame-counter resets and `ulong.MaxValue` wraparound.
 196. **`SessionExitDiagnostics` Confirmed Crash vs. System Event Classification & Windows Shutdown/Storage Edge Cases**: Verifies `ClassifyEventXml()` and `SummarizeEventXml()` clearly label Application EventID `1000`/`1026` matching `MiniFanControl` as `[Confirmed App Crash]` while labeling System EventID `41`/`6008`/`4101` as `[Detected System Event — not necessarily app-caused]`, plus shutdown handoff and drive re-enumeration edge cases.
+197. **Shared `%ProgramData%` Directory ACL Hardening, Fail-Closed Atomic Writes & Untrusted Owner Refusal**: Verifies `AppPaths.TryHardenSharedDirectoryAcl()` disables inheritance and strips `BUILTIN\Users` on `%ProgramData%\MiniFanControl`, confirms `AppSettings.WriteAllLinesAtomic()` uses randomized temp files and throws fail-closed on ACL hardening failure for shared `%ProgramData%` files (even without MQTT secrets), and verifies `AppSettings.LoadFromPath()` and `HardwareUnlockStore` refuse untrusted shared `%ProgramData%` files.
+198. **DDR4 SMBus Page-0 Write Gate (SMBIOS Type-17 DDR4 Check, Read-Only Scan First & One-Shot Latch)**: Verifies `Ddr5SpdSensor.ParseSmbiosType17Info()` distinguishes DDR4 (`0x1A`) from DDR5/LPDDR5 (`0x22`/`0x23`), confirms zero SMBus `0x36` writes occur on non-DDR4 platforms, and verifies DDR4 Page-0 recovery runs at most once per session after read-only JC42.4 discovery finds nothing.
+199. **`HardwareUnlockStore` Fail-Closed Parsing of Malformed or Empty v1.7.5+ `WritableChannels` Field**: Verifies 7-field `SIO|` records with empty or invalid `WritableChannels` tokens are rejected fail-closed instead of degrading to `null` (all chip PWM channels writable), while valid 7-field channel subsets and legacy 6-field records continue to load cleanly.
+200. **Untrusted Shared-Memory `CFV1` Sanitization, CSV Control/Newline Stripping & Session Marker Hardening**: Verifies `CapFrameXFrameGenReader.SanitizeFfxVersionString()` strips control/newline/delimiter characters and rejects formula-prefix strings from untrusted `Local\` shared memory, confirms `SessionTelemetryLogger.FormatCsvRow()` strips `\r`/`\n`/control chars, and verifies `SessionExitDiagnostics` rejects oversized (>4 KB) markers and strips newlines from marker versions.

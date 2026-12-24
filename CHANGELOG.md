@@ -6,6 +6,21 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-24
+
+### 🔒 Security Hardening & 200/200 Verification Suite
+- **Shared `%ProgramData%\MiniFanControl` Directory ACL Hardening, Randomized Atomic Temp Files & Owner Verification (`Core/AppPaths.cs`, `Core/AppSettings.cs`, `Core/HardwareUnlockStore.cs`, `installer.iss`, Test #197)**:
+  - Restricted NTFS permissions on the shared `%ProgramData%\MiniFanControl` directory itself (`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`) and added an installer `[Dirs]` rule so unprivileged local users cannot inherit `CreateFiles` permissions to pre-create `minifancontrol.cfg`, `.tmp`, or `hardware-unlocks.cfg`.
+  - Updated `AppSettings.WriteAllLinesAtomic()` to use randomized temporary filenames (`Path.GetRandomFileName()`), enforce `SYSTEM`/`Administrators` ownership on shared `%ProgramData%` files, and fail closed (`UnauthorizedAccessException`) on ACL hardening failure for all shared `%ProgramData%` files (not only MQTT secrets).
+  - Verified `LocalSystem`/`Administrators` ownership and absence of unprivileged write ACEs before loading shared `%ProgramData%` configs (primary and `.bak`) or `hardware-unlocks.cfg`.
+- **SMBIOS-Gated One-Shot DDR4 SMBus Page-0 Write Guard (`Hardware/Ddr5SpdSensor.cs`, Test #198)**:
+  - Reordered `DiscoverSpd5118Addresses()` to scan `0x18..0x1F` JC42.4 sensors read-only *before* attempting EE1004 Page-0 recovery (`0x36` write), parsed SMBIOS Type-17 `MemoryType` (`0x1A` = DDR4) so non-DDR4 platforms (DDR5, LPDDR5/LPDDR5X) never receive SMBus writes to `0x36`, and added a one-shot per-session recovery latch so DDR4 Page-0 recovery never repeats every 30 s.
+- **Fail-Closed `HardwareUnlockStore` `WritableChannels` Parsing (`Core/HardwareUnlockStore.cs`, Test #199)**:
+  - Rejected v1.7.5+ 7-field `SIO|` records whose `WritableChannels` field is empty or contains only invalid tokens instead of degrading to `null` (which falls back to all chip PWM channels writable).
+- **Shared-Memory `CFV1`, CSV Log & Session Marker Hardening (`Telemetry/CapFrameXFrameGenReader.cs`, `Core/SessionTelemetryLogger.cs`, `Core/SessionExitDiagnostics.cs`, Test #200)**:
+  - Added strict version-string sanitization (`SanitizeFfxVersionString()`) for untrusted same-session `Local\CfxOsd*FidelityFxV1_*` shared-memory blocks, stripped `\r`/`\n`/control characters in `SessionTelemetryLogger.FormatCsvRow()`, capped `session-active.marker` reads at 4 KB with newline stripping, and dynamically resized `EvtRender` buffers up to 64 KB on `ERROR_INSUFFICIENT_BUFFER` for large `.NET Runtime` EventID 1026 crash XMLs.
+  - Expanded the automated verification suite from 196 to **200/200 passing tests**.
+
 ## [1.8.1] - 2026-12-23
 
 ### 🛡️ Acoustic Anti-Stall Floor Guard, Slew + Avoid-Band Integration, DDR4 JC42.4 Validation & 196/196 Suite

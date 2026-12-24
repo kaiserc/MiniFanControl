@@ -254,7 +254,7 @@ The top status card features high-density live hardware telemetry gauge boxes:
 #### Secondary Hardware Telemetry Sub-Row
 Directly below the primary gauge boxes, MiniFanControl renders a high-density hardware telemetry line:
 - **DDR5 Dual Data Rate RAM Speed**: Formats memory transfer rate at true dual data rate ($2 \times \text{MCLK} = 5600\text{ MT/s}$ / DDR5-5600) rather than confusing raw half-clock frequency ($2800\text{ MHz}$).
-- **Dual Stacked SODIMM Temperature Monitoring (`DdrTemp1` vs `DdrTemp2`)**: Because Mini PCs stack SO-DIMM modules on top of each other, the inner stick often runs $6^\circ\text{C}$ to $12^\circ\text{C}$ hotter due to trapped heat pocketing (e.g. `36°C / 42°C` or `41°C / 48°C`). MiniFanControl monitors both sticks individually via JEDEC **DDR5 SPD5118** (`0x50..0x57`) or **DDR4 JC42.4 TSOD** (`0x18..0x1F`, with EE1004 Page-0 recovery for Ryzen 3000/4000/5000 Mini PCs) sensors over AMD SMBus, falls back gracefully if only a single stick is populated, and proactively couples the secondary chassis fan curve to whichever module is running hotter.
+- **Dual Stacked SODIMM Temperature Monitoring (`DdrTemp1` vs `DdrTemp2`)**: Because Mini PCs stack SO-DIMM modules on top of each other, the inner stick often runs $6^\circ\text{C}$ to $12^\circ\text{C}$ hotter due to trapped heat pocketing (e.g. `36°C / 42°C` or `41°C / 48°C`). MiniFanControl monitors both sticks individually via JEDEC **DDR5 SPD5118** (`0x50..0x57`) or **DDR4 JC42.4 TSOD** (`0x18..0x1F`, scanned read-only first with SMBIOS-gated one-shot EE1004 Page-0 recovery for DDR4 Ryzen 3000/4000/5000 Mini PCs) sensors over AMD SMBus, falls back gracefully if only a single stick is populated, and proactively couples the secondary chassis fan curve to whichever module is running hotter.
 - **Chassis / Motherboard Ambient Temperature**: Mapped to Super I/O IT8613 Channel 6 (Register `0x2E`), measuring the internal chassis thermal envelope ($41^\circ\text{C}$ to $49^\circ\text{C}$).
 - **Multi-Drive NVMe Telemetry & R/W Throughput**: Live SMART drive temperature, drive health (e.g. `92% Health`), and real-time disk Read/Write transfer rates (MB/s).
 - **VRM Power Stage Current & Peaks**: Live VRM current draw ($A$) and MOSFET peak thermal tracking (`VRM MAX`).
@@ -359,7 +359,7 @@ Mini PC radial blowers and compact NAS enclosures frequently exhibit narrow **ac
 - **Unconditional Safety Bypass**: The **`≥ 90 °C` emergency 100% thermal tripwire** and **runtime fan-stall kick-start recovery** ALWAYS bypass both Soft Max `%` and Avoid Bands.
 - **Axis-Lock Curve Dragging**: While editing any fan curve on the canvas, hold **`Ctrl`** to lock Temperature (vertical `%` tuning), **`Alt`** to lock Fan `%` (horizontal `°C` tuning), or **`Shift`** to snap to clean `5°C / 5%` increments.
 
-> **DDR4 Ryzen 3000 / 4000 / 5000 Note**: On older DDR4 Mini PCs without DDR5 SPD5118 hubs, MiniFanControl automatically recovers EE1004 SPD Page 0 and falls back to read-only **JEDEC JC42.4 TSOD** sensors (`0x18..0x1F`) validated against upstream Linux `jc42.c` capability/manufacturer/device IDs, alongside cold-room `≥ 5 °C` SMN temperature decoding.
+> **DDR4 Ryzen 3000 / 4000 / 5000 Note**: On older DDR4 Mini PCs without DDR5 SPD5118 hubs, MiniFanControl scans read-only **JEDEC JC42.4 TSOD** sensors (`0x18..0x1F`, validated against upstream Linux `jc42.c` capability/manufacturer/device IDs) first, and only runs one-shot EE1004 SPD Page-0 recovery when SMBIOS Type 17 confirms DDR4 memory and initial read-only discovery finds nothing, alongside cold-room `≥ 5 °C` SMN temperature decoding.
 
 ---
 
@@ -547,7 +547,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 196-point automated hardware safety & curve verification suite
+# Execute the 200-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -661,7 +661,7 @@ MiniFanControl includes a complete synthetic hardware simulation engine:
 
 ## 12. Configuration File Schema (`minifancontrol.cfg`)
 
-MiniFanControl atomically persists user preferences, calibrated fan thresholds, and OSD Studio settings to `minifancontrol.cfg` (or `%ProgramData%\MiniFanControl\minifancontrol.cfg` when running in Background Service Mode).
+MiniFanControl atomically persists user preferences, calibrated fan thresholds, and OSD Studio settings via randomized temporary files to `minifancontrol.cfg` (or `%ProgramData%\MiniFanControl\minifancontrol.cfg` when running in Background Service Mode, where the directory and files are restricted strictly to `SYSTEM` and `Administrators` with ownership verification on load).
 
 ### General & Hardware Settings
 | Key | Type | Default | Description |

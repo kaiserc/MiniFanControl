@@ -2,7 +2,7 @@
 ; Native EC Fan Control & Thermal Monitor for AMD Ryzen Mini PCs
 
 #define MyAppName "MiniFanControl"
-#define MyAppVersion "1.8.1"
+#define MyAppVersion "1.8.2"
 #define MyAppPublisher "Christian Kaiser"
 #define MyAppExeName "MiniFanControl.exe"
 #define MyAppHelperExe "minifan-helper.exe"
@@ -53,6 +53,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "startupicon"; Description: "Start MiniFanControl GUI automatically on Windows login"; GroupDescription: "Windows Integration:"
 Name: "servicemode"; Description: "Install Background Service Mode (Zero-UI fan control at boot before login)"; GroupDescription: "Windows Integration:"; Flags: unchecked
+
+[Dirs]
+Name: "{commonappdata}\{#MyAppName}"; Permissions: admins-full system-full
 
 [Files]
 Source: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion

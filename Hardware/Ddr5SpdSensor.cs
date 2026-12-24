@@ -28,6 +28,9 @@ namespace MiniFanControl
         private static ushort _amdSmbusBase = 0;
         private static bool _smbusBaseProbed = false;
         private static int _cachedDdrStickCount = 0;
+        private static bool? _cachedSmbiosHasDdr4 = null;
+        private static bool _ddr4Page0RecoveryAttempted = false;
+        internal static bool? SimulatedSmbiosHasDdr4ForTest = null;
 
         private static readonly RefreshThrottle _spdDiscoveryThrottle = new RefreshThrottle(TimeSpan.FromSeconds(30), TimeSpan.Zero);
         private static readonly RefreshThrottle _spdThrottleStick0 = new RefreshThrottle(TimeSpan.FromMilliseconds(1500), TimeSpan.Zero);
@@ -55,6 +58,9 @@ namespace MiniFanControl
                 _smbusBaseProbed = false;
                 _amdSmbusBase = 0;
                 _discoveredAddrs = null;
+                _cachedSmbiosHasDdr4 = null;
+                _ddr4Page0RecoveryAttempted = false;
+                SimulatedSmbiosHasDdr4ForTest = null;
                 _cachedSpd1 = 0;
                 _cachedSpd2 = 0;
                 _cachedSpd1Ok = false;
@@ -535,7 +541,7 @@ namespace MiniFanControl
             }
         }
 
-        private static byte[] DiscoverSpd5118Addresses(ushort smbusBase, bool usePawnIo)
+        internal static byte[] DiscoverSpd5118Addresses(ushort smbusBase, bool usePawnIo)
         {
             List<byte> found = new List<byte>(4);
             // 1. Scan full JEDEC DDR5 SPD5118 7-bit address range (0x50..0x57) verifying MR0=0x51, MR1=0x18
@@ -548,17 +554,40 @@ namespace MiniFanControl
             }
             if (found.Count > 0) return found.ToArray();
 
-            // 2. DDR4 fallback (Ryzen 3000/4000/5000 Mini PCs): recover EE1004 SPD Page 0 if left on Page 1,
-            // then scan JEDEC JC42.4 TSOD addresses (0x18..0x1F).
-            if (usePawnIo)
-            {
-                TryRecoverDdr4SpdPage0();
-            }
+            // 2. DDR4 fallback (Ryzen 3000/4000/5000 Mini PCs): scan JEDEC JC42.4 TSOD addresses (0x18..0x1F)
+            // strictly read-only FIRST so boards with responsive TSODs (or LPDDR5/LPDDR5X without DIMM sensors)
+            // never receive unsolicited SMBus write transactions.
             for (byte addr = 0x18; addr <= 0x1F; addr++)
             {
                 if (IsJc424Device(smbusBase, usePawnIo, addr))
                 {
                     found.Add(addr);
+                }
+            }
+            if (found.Count > 0) return found.ToArray();
+
+            // 3. One-shot EE1004 SPD Page 0 recovery (0x36 write) ONLY when SMBIOS Type 17 confirms DDR4
+            // memory is installed AND initial read-only discovery found nothing. Never repeats every 30s.
+            bool shouldAttemptRecovery = false;
+            if (usePawnIo && DetectSmbiosHasDdr4())
+            {
+                lock (_spdStateLock)
+                {
+                    if (!_ddr4Page0RecoveryAttempted)
+                    {
+                        _ddr4Page0RecoveryAttempted = true;
+                        shouldAttemptRecovery = true;
+                    }
+                }
+            }
+            if (shouldAttemptRecovery && TryRecoverDdr4SpdPage0())
+            {
+                for (byte addr = 0x18; addr <= 0x1F; addr++)
+                {
+                    if (IsJc424Device(smbusBase, usePawnIo, addr))
+                    {
+                        found.Add(addr);
+                    }
                 }
             }
             return found.ToArray();
@@ -801,40 +830,72 @@ namespace MiniFanControl
             }
         }
 
+        internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4)
+        {
+            populatedStickCount = 0;
+            hasDdr4 = false;
+            if (buf == null || read < 8 || buf.Length < read) return;
+
+            int offset = 8;
+            while (offset + 4 < read)
+            {
+                byte type = buf[offset];
+                byte len = buf[offset + 1];
+                if (len < 4) break;
+
+                if (type == 17 && offset + len <= read && offset + 0x0E <= read)
+                {
+                    ushort memSize = (ushort)(buf[offset + 0x0C] | (buf[offset + 0x0D] << 8));
+                    if (memSize > 0 && memSize != 0xFFFF)
+                    {
+                        populatedStickCount++;
+                        // SMBIOS Type 17 Memory Type at offset 0x12: 0x1A = DDR4 (0x22=DDR5, 0x23/0x24=LPDDR5/5X, 0x1E=LPDDR4)
+                        if (len > 0x12 && offset + 0x13 <= read && buf[offset + 0x12] == 0x1A)
+                        {
+                            hasDdr4 = true;
+                        }
+                    }
+                }
+
+                offset += len;
+                while (offset + 1 < read && !(buf[offset] == 0 && buf[offset + 1] == 0))
+                    offset++;
+                offset += 2;
+            }
+        }
+
+        internal static bool DetectSmbiosHasDdr4()
+        {
+            if (SimulatedSmbiosHasDdr4ForTest.HasValue)
+                return SimulatedSmbiosHasDdr4ForTest.Value;
+            if (_cachedSmbiosHasDdr4.HasValue)
+                return _cachedSmbiosHasDdr4.Value;
+
+            DetectPhysicalMemoryStickCountFromSmbios();
+            return _cachedSmbiosHasDdr4 ?? false;
+        }
+
         private static int DetectPhysicalMemoryStickCountFromSmbios()
         {
             try
             {
                 uint sig = 0x52534D42; // 'RSMB'
                 uint size = GetSystemFirmwareTable(sig, 0, IntPtr.Zero, 0);
-                if (size == 0 || size > 65536) return 0;
+                if (size == 0 || size > 65536)
+                {
+                    _cachedSmbiosHasDdr4 = false;
+                    return 0;
+                }
 
                 byte[] buf = new byte[size];
                 GCHandle h = GCHandle.Alloc(buf, GCHandleType.Pinned);
                 try
                 {
                     uint read = GetSystemFirmwareTable(sig, 0, h.AddrOfPinnedObject(), size);
-                    if (read < 8) return 0;
-
-                    int offset = 8;
-                    int count = 0;
-                    while (offset + 4 < read)
-                    {
-                        byte type = buf[offset];
-                        byte len = buf[offset + 1];
-                        if (len < 4) break;
-
-                        if (type == 17 && offset + len <= read && offset + 0x0E <= read)
-                        {
-                            ushort memSize = (ushort)(buf[offset + 0x0C] | (buf[offset + 0x0D] << 8));
-                            if (memSize > 0 && memSize != 0xFFFF) count++;
-                        }
-
-                        offset += len;
-                        while (offset + 1 < read && !(buf[offset] == 0 && buf[offset + 1] == 0))
-                            offset++;
-                        offset += 2;
-                    }
+                    int count;
+                    bool hasDdr4;
+                    ParseSmbiosType17Info(buf, (int)read, out count, out hasDdr4);
+                    _cachedSmbiosHasDdr4 = hasDdr4;
                     return count;
                 }
                 finally
@@ -844,6 +905,7 @@ namespace MiniFanControl
             }
             catch
             {
+                _cachedSmbiosHasDdr4 = false;
                 return 0;
             }
         }

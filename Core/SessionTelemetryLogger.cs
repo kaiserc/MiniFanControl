@@ -260,11 +260,39 @@ namespace MiniFanControl
         public const string CsvHeader =
             "TimestampUtc,CPU_Temp_C,iGPU_Temp_C,DDR_Temp_C,NVMe_Temp_C,Ambient_Temp_C,APU_Power_W,Fan1_RPM,Fan2_RPM,Fan1_PWM_Pct,Fan2_PWM_Pct,Mode,CPU_Load_Pct,GPU_Load_Pct,FPS,Frametime_Ms,P1Low_FPS,P01Low_FPS,DisplayLatency_Ms,Process,Features";
 
+        internal static string SanitizeCsvField(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            StringBuilder sb = new StringBuilder(value.Length);
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '\r' || c == '\n' || c == '\t')
+                {
+                    if (sb.Length > 0 && sb[sb.Length - 1] != ' ')
+                        sb.Append(' ');
+                }
+                else if (c < 0x20 || c == 0x7F)
+                {
+                    continue;
+                }
+                else if (c == '"')
+                {
+                    sb.Append('\'');
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
         public static string FormatCsvRow(DateTime timestampUtc, FanStatus st)
         {
-            string mode = (st.Mode ?? "Auto").Replace("\"", "'");
-            string proc = (st.RtssProcessName ?? "").Replace("\"", "'");
-            string feats = (st.RadeonFeaturesSummary ?? "").Replace("\"", "'");
+            string mode = SanitizeCsvField(st.Mode ?? "Auto");
+            string proc = SanitizeCsvField(st.RtssProcessName ?? "");
+            string feats = SanitizeCsvField(st.RadeonFeaturesSummary ?? "");
             return string.Format(CultureInfo.InvariantCulture,
                 "{0:yyyy-MM-ddTHH:mm:ss.fffZ},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},\"{11}\",{12},{13},{14},{15:0.00},{16},{17},{18:0.00},\"{19}\",\"{20}\"",
                 timestampUtc,

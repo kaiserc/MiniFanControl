@@ -83,6 +83,10 @@ namespace MiniFanControl
                 if (!File.Exists(path))
                     return false;
 
+                FileInfo fi = new FileInfo(path);
+                if (fi.Length > 4096)
+                    return false;
+
                 string raw = File.ReadAllText(path, Encoding.UTF8).Trim();
                 string prevVersion = "unknown";
                 DateTime prevStartUtc = DateTime.UtcNow.AddHours(-1);
@@ -103,6 +107,20 @@ namespace MiniFanControl
             }
         }
 
+        private static string SanitizeMarkerVersion(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "unknown";
+            StringBuilder sb = new StringBuilder(32);
+            for (int i = 0; i < raw.Length && sb.Length < 32; i++)
+            {
+                char c = raw[i];
+                if (c >= 0x20 && c < 0x7F && c != '\r' && c != '\n')
+                    sb.Append(c);
+            }
+            string clean = sb.ToString().Trim();
+            return clean.Length > 0 ? clean : "unknown";
+        }
+
         internal static void ParseMarkerPayload(string raw, out string version, out DateTime startedUtc)
         {
             version = "unknown";
@@ -111,7 +129,7 @@ namespace MiniFanControl
             int sep = raw.IndexOf('|');
             if (sep > 0)
             {
-                version = raw.Substring(0, sep).Trim();
+                version = SanitizeMarkerVersion(raw.Substring(0, sep));
                 string ts = raw.Substring(sep + 1).Trim();
                 DateTime parsed;
                 if (DateTime.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out parsed))
@@ -119,7 +137,7 @@ namespace MiniFanControl
             }
             else
             {
-                version = raw.Trim();
+                version = SanitizeMarkerVersion(raw);
             }
         }
 
@@ -236,11 +254,21 @@ namespace MiniFanControl
         {
             try
             {
+                const int ERROR_INSUFFICIENT_BUFFER = 122;
+                const int MAX_XML_BYTES = 65536;
                 int bufUsed, propCount;
                 StringBuilder sb = new StringBuilder(4096);
                 if (EvtRender(IntPtr.Zero, hEvent, EVT_RENDER_EVENT_XML, sb.Capacity * 2, sb, out bufUsed, out propCount))
                 {
                     return sb.ToString();
+                }
+                if (Marshal.GetLastWin32Error() == ERROR_INSUFFICIENT_BUFFER && bufUsed > 0 && bufUsed <= MAX_XML_BYTES)
+                {
+                    StringBuilder grown = new StringBuilder((bufUsed / 2) + 2);
+                    if (EvtRender(IntPtr.Zero, hEvent, EVT_RENDER_EVENT_XML, grown.Capacity * 2, grown, out bufUsed, out propCount))
+                    {
+                        return grown.ToString();
+                    }
                 }
             }
             catch { }
