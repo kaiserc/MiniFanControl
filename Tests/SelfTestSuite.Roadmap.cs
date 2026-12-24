@@ -5372,6 +5372,133 @@ namespace MiniFanControl
             Check(sanitizeOk,
                 "Untrusted Shared-Memory CFV1 Sanitization, CSV Control/Newline Stripping & Session Marker Hardening",
                 sanitizeDetail);
+
+            // 201. Desktop/Read-Only Live Per-Core Boost Clocks (PawnIO Read-Only APERF/MPERF & Native Windows PDH Fallback)
+            bool boostClkOk = false;
+            string boostClkDetail = "";
+            bool origProbeFlag = CpuCoreSensor.EnablePerCoreClockProbing;
+            bool origThreadFlag = CpuCoreSensor.ProbePerThreadClocks;
+            try
+            {
+                // A. ComputeActiveClockFromPerfPercent math (e.g. 9800X3D 4700 MHz base * 111.17% = 5225 MHz)
+                int boost9800 = CpuCoreSensor.ComputeActiveClockFromPerfPercent(111.17, 4700);
+                int idle9800 = CpuCoreSensor.ComputeActiveClockFromPerfPercent(60.0, 4700);
+                int badZero = CpuCoreSensor.ComputeActiveClockFromPerfPercent(0.0, 4700);
+                int badNeg = CpuCoreSensor.ComputeActiveClockFromPerfPercent(-10.0, 4700);
+                int badNan = CpuCoreSensor.ComputeActiveClockFromPerfPercent(double.NaN, 4700);
+                int badInf = CpuCoreSensor.ComputeActiveClockFromPerfPercent(double.PositiveInfinity, 4700);
+                int badHuge = CpuCoreSensor.ComputeActiveClockFromPerfPercent(500.0, 4700);
+                bool perfMathOk = boost9800 == 5225 && idle9800 == 2820
+                    && badZero == 0 && badNeg == 0 && badNan == 0 && badInf == 0 && badHuge == 0;
+
+                // B. Simulated read-only PawnIO APERF/MPERF boost clocks (independent of writable profile)
+                CpuCoreSensor.ResetState();
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                int msrSamplePhase = 0;
+                PawnIoDriver.SimulatedAvailable = true;
+                PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                {
+                    if (fn == "ioctl_read_msr" && inp.Length >= 1)
+                    {
+                        uint msr = (uint)inp[0];
+                        if (msr == 0xC00000E7U) // MPERF
+                            return new ulong[] { msrSamplePhase == 0 ? 1000000UL : 2000000UL };
+                        if (msr == 0xC00000E8U) // APERF (1.12x boost over P0 nominal)
+                            return new ulong[] { msrSamplePhase == 0 ? 1000000UL : 2120000UL };
+                    }
+                    return null;
+                };
+                NativeInpOut.PreloadDriverDll();
+                CpuCoreSensor.EnablePerCoreClockProbing = true;
+                CpuCoreSensor.ProbePerThreadClocks = false;
+                CpuCoreSensor.Sample(0, true, false); // baseline
+                msrSamplePhase = 1;
+                CpuCoreTelemetry msrTel = CpuCoreSensor.Sample(0, true, false);
+                bool msrBoostOk = msrTel.IsAvailable && msrTel.HasLiveClocks
+                    && msrTel.CoreClocksMhz != null && msrTel.CoreClocksMhz.Length > 0 && msrTel.CoreClocksMhz[0] > 0;
+
+                // C. Zero-driver PDH fallback lifecycle (graceful when PDH unavailable in restricted containers, live when available)
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+                CpuCoreSensor.ResetState();
+                CpuCoreSensor.EnablePerCoreClockProbing = true;
+                CpuCoreSensor.ProbePerThreadClocks = true;
+                CpuCoreSensor.Sample(0, false, true);
+                Thread.Sleep(120);
+                CpuCoreTelemetry pdhTel = CpuCoreSensor.Sample(0, false, true);
+                bool pdhOk = pdhTel.IsAvailable
+                    && pdhTel.ThreadClocksMhz != null && pdhTel.ThreadClocksMhz.Length == pdhTel.ThreadCount
+                    && pdhTel.ThreadClocksMhz[0] > 0;
+                CpuCoreSensor.Shutdown();
+
+                boostClkOk = perfMathOk && msrBoostOk && pdhOk;
+                boostClkDetail = string.Format("PerfMath={0}(5225={1}/2820={2}), MsrBoost={3}({4}MHz), PdhFallback={5}(Live={6},T0={7}MHz)",
+                    perfMathOk, boost9800, idle9800, msrBoostOk,
+                    (msrTel.CoreClocksMhz != null && msrTel.CoreClocksMhz.Length > 0 ? msrTel.CoreClocksMhz[0] : 0),
+                    pdhOk, pdhTel.HasLiveClocks,
+                    (pdhTel.ThreadClocksMhz != null && pdhTel.ThreadClocksMhz.Length > 0 ? pdhTel.ThreadClocksMhz[0] : 0));
+            }
+            catch (Exception ex) { boostClkDetail = ex.Message; }
+            finally
+            {
+                CpuCoreSensor.EnablePerCoreClockProbing = origProbeFlag;
+                CpuCoreSensor.ProbePerThreadClocks = origThreadFlag;
+                CpuCoreSensor.ResetState();
+                NativeInpOut.Shutdown();
+                PawnIoDriver.Shutdown();
+            }
+            Check(boostClkOk,
+                "Desktop/Read-Only Live Per-Core Boost Clocks (PawnIO Read-Only APERF/MPERF & Native Windows PDH Fallback)",
+                boostClkDetail);
+
+            // 202. Vertical OSD FPS Session Avg Column Layout (No Right-Edge Clipping When ShowPeaks Is Disabled)
+            bool fpsAvgLayoutOk = false;
+            string fpsAvgLayoutDetail = "";
+            try
+            {
+                // Reproduces 125% Lg vertical OSD with ShowPeaks=false and ShowFpsAvg=true ("Avg: 68" measured 58 px)
+                float sc = 1.25f;
+                float overlayW = 425f;
+                float rightMargin = 14f * sc;
+                float measuredAvgW = 58f;
+                float pkLeft, valRight;
+                CapFrameXOverlayForm.ComputeVertRowColumnLayout(overlayW, rightMargin, sc, false, 0, true, measuredAvgW, out pkLeft, out valRight);
+                bool fitsInsideRightEdge = (pkLeft + (2f * sc) + measuredAvgW) <= (overlayW - rightMargin + 0.5f);
+                bool valClearOfAvg = valRight < pkLeft;
+
+                // Regular row with ShowPeaks=false and no peak text still uses full width up to rightMargin
+                float pkLeftNoPk, valRightNoPk;
+                CapFrameXOverlayForm.ComputeVertRowColumnLayout(overlayW, rightMargin, sc, false, 0, false, 0f, out pkLeftNoPk, out valRightNoPk);
+                bool fullWidthWhenEmpty = Math.Abs(valRightNoPk - (overlayW - rightMargin)) < 0.01f;
+
+                // When ShowPeaks=true with an extra-wide peak label, column expands so it never clips
+                float pkLeftWide, valRightWide;
+                CapFrameXOverlayForm.ComputeVertRowColumnLayout(overlayW, rightMargin, sc, true, 0, true, 120f, out pkLeftWide, out valRightWide);
+                bool widePeakFits = (pkLeftWide + (2f * sc) + 120f) <= (overlayW - rightMargin + 0.5f) && valRightWide < pkLeftWide;
+
+                // Read-Only OSD fan capability gating:
+                // - Unverified desktop (Read-Only, 0 RPM, 0 extra fans) -> all fan options disabled
+                // - Read-Only Super I/O board with live RPMs -> APU/Sys stay enabled while Extra stays disabled if 0 extra fans
+                // - Writable 3-fan NAS -> all fan options enabled
+                bool roApu, roSys, roEx;
+                MainForm.ComputeOsdFanCapabilities(false, true, true, 0, 0, 0, out roApu, out roSys, out roEx);
+                bool roLiveApu, roLiveSys, roLiveEx;
+                MainForm.ComputeOsdFanCapabilities(false, true, true, 1650, 1400, 0, out roLiveApu, out roLiveSys, out roLiveEx);
+                bool nasApu, nasSys, nasEx;
+                MainForm.ComputeOsdFanCapabilities(false, false, true, 1800, 1500, 2, out nasApu, out nasSys, out nasEx);
+                bool roFanGateOk = !roApu && !roSys && !roEx
+                    && roLiveApu && roLiveSys && !roLiveEx
+                    && nasApu && nasSys && nasEx;
+
+                fpsAvgLayoutOk = fitsInsideRightEdge && valClearOfAvg && fullWidthWhenEmpty && widePeakFits && roFanGateOk;
+                fpsAvgLayoutDetail = string.Format("NoPeaksAvgLeft={0:0.0}/ValRight={1:0.0} (Fits={2}), EmptyFullW={3}, WidePeakFits={4}, RoFanGate={5}",
+                    pkLeft, valRight, fitsInsideRightEdge && valClearOfAvg, fullWidthWhenEmpty, widePeakFits, roFanGateOk);
+            }
+            catch (Exception ex) { fpsAvgLayoutDetail = ex.Message; }
+            Check(fpsAvgLayoutOk,
+                "Vertical OSD FPS Session Avg Anti-Clipping Layout & Read-Only Mode OSD Fan Option Gating",
+                fpsAvgLayoutDetail);
         }
     }
 }

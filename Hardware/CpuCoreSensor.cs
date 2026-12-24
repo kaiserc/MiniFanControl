@@ -8,6 +8,7 @@ namespace MiniFanControl
     public struct CpuCoreTelemetry
     {
         public bool IsAvailable;
+        public bool HasLiveClocks;        // True when clocks come from live hardware APERF/MPERF (PawnIO MSR or Windows PDH % Processor Performance)
         public int CoreCount;
         public int ThreadCount;
         public bool IsHybridCpu;          // True when cores span multiple Windows EfficiencyClass tiers (e.g. Zen5+Zen5c, Intel P+E)
@@ -27,9 +28,12 @@ namespace MiniFanControl
     /// Native low-overhead per-core & per-thread CPU telemetry sensor.
     /// - Topology: kernel32!GetLogicalProcessorInformationEx(RelationProcessorCore)
     /// - Utilization: ntdll!NtQuerySystemInformation(SystemProcessorPerformanceInformation = 8)
-    /// - Active Boost Clocks: Tier 0 HVCI-safe PawnIO AMDFamily17.bin APERF/MPERF (0xC00000E8/0xC00000E7)
-    ///   when active-core/thread OSD view is enabled, with powrprof!CallNtPowerInformation fallback.
-    /// Zero WMI, zero PDH/PerformanceCounter dependencies, HVCI-safe.
+    /// - Active Boost Clocks:
+    ///   - Tier 0: HVCI-safe read-only PawnIO AMDFamily17.bin APERF/MPERF (0xC00000E8/0xC00000E7)
+    ///   - Tier 1: Zero-driver native Win32 pdh.dll (\Processor Information(g,t)\% Processor Performance * MaxMhz),
+    ///     kernel-computed from hardware APERF/MPERF on both AMD &amp; Intel (works in Read-Only mode without PawnIO)
+    ///   - Tier 2: powrprof!CallNtPowerInformation fallback
+    /// Zero WMI, zero NuGet dependencies, HVCI-safe.
     /// </summary>
     public static class CpuCoreSensor
     {
@@ -39,6 +43,34 @@ namespace MiniFanControl
 
         private const uint MSR_MPERF_RO = 0xC00000E7U;
         private const uint MSR_APERF_RO = 0xC00000E8U;
+
+        private const uint PDH_FMT_DOUBLE = 0x00000200U;
+        private const uint PDH_CSTATUS_VALID_DATA = 0x00000000U;
+        private const uint PDH_CSTATUS_NEW_DATA = 0x00000001U;
+
+        [StructLayout(LayoutKind.Explicit, Size = 16)]
+        private struct PDH_FMT_COUNTERVALUE_DOUBLE
+        {
+            [FieldOffset(0)]
+            public uint CStatus;
+            [FieldOffset(8)]
+            public double DoubleValue;
+        }
+
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+        private static extern uint PdhOpenQueryW(string szDataSource, IntPtr dwUserData, out IntPtr phQuery);
+
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+        private static extern uint PdhAddEnglishCounterW(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+
+        [DllImport("pdh.dll")]
+        private static extern uint PdhCollectQueryData(IntPtr hQuery);
+
+        [DllImport("pdh.dll")]
+        private static extern uint PdhGetFormattedCounterValue(IntPtr hCounter, uint dwFormat, out uint lpdwType, out PDH_FMT_COUNTERVALUE_DOUBLE pValue);
+
+        [DllImport("pdh.dll")]
+        private static extern uint PdhCloseQuery(IntPtr hQuery);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION
@@ -114,6 +146,7 @@ namespace MiniFanControl
             public bool[] CoreIsPerformance;
             public bool[] ThreadIsPerformance;
             public ushort[] ThreadGroup;
+            public int[] ThreadInGroupIndex;
             public ulong[] ThreadMask;
         }
 
@@ -186,6 +219,10 @@ namespace MiniFanControl
         private static int[] _lastThreadLoads;
         private static int[] _lastCoreLoads;
         private static int[] _lastCoreClocks;
+        private static IntPtr _pdhQuery = IntPtr.Zero;
+        private static IntPtr[] _pdhPerfCounters = null;
+        private static bool _pdhInitFailed = false;
+        private static bool _pdhSeeded = false;
 
         /// <summary>
         /// Controls whether per-core/per-thread PawnIO APERF/MPERF MSR clock probing is active.
@@ -208,10 +245,12 @@ namespace MiniFanControl
             List<int[]> cores = new List<int[]>(logicalCount);
             List<byte> coreEffClasses = new List<byte>(logicalCount);
             ushort[] grp = new ushort[logicalCount];
+            int[] inGrpIdx = new int[logicalCount];
             ulong[] masks = new ulong[logicalCount];
             for (int t = 0; t < logicalCount; t++)
             {
                 grp[t] = 0;
+                inGrpIdx[t] = t;
                 masks[t] = 1UL << (t % 64);
             }
 
@@ -254,6 +293,7 @@ namespace MiniFanControl
                                                 {
                                                     coreThreads.Add(logicalIdx);
                                                     grp[logicalIdx] = groupIdx;
+                                                    inGrpIdx[logicalIdx] = bit;
                                                     masks[logicalIdx] = 1UL << bit;
                                                 }
                                             }
@@ -334,6 +374,7 @@ namespace MiniFanControl
                 CoreIsPerformance = coreIsPerf,
                 ThreadIsPerformance = threadIsPerf,
                 ThreadGroup = grp,
+                ThreadInGroupIndex = inGrpIdx,
                 ThreadMask = masks
             };
 
@@ -350,6 +391,26 @@ namespace MiniFanControl
             return _topology;
         }
 
+        private static void ClosePdhNoLock()
+        {
+            if (_pdhQuery != IntPtr.Zero)
+            {
+                try { PdhCloseQuery(_pdhQuery); } catch { }
+                _pdhQuery = IntPtr.Zero;
+            }
+            _pdhPerfCounters = null;
+            _pdhSeeded = false;
+        }
+
+        public static void Shutdown()
+        {
+            lock (_lock)
+            {
+                ClosePdhNoLock();
+                _pdhInitFailed = false;
+            }
+        }
+
         public static void ResetState()
         {
             lock (_lock)
@@ -360,7 +421,91 @@ namespace MiniFanControl
                 if (_lastThreadLoads != null) Array.Clear(_lastThreadLoads, 0, _lastThreadLoads.Length);
                 if (_lastCoreLoads != null) Array.Clear(_lastCoreLoads, 0, _lastCoreLoads.Length);
                 if (_lastCoreClocks != null) Array.Clear(_lastCoreClocks, 0, _lastCoreClocks.Length);
+                ClosePdhNoLock();
+                _pdhInitFailed = false;
             }
+        }
+
+        /// <summary>
+        /// Computes active boost clock (MHz) from Windows' kernel-reported "% Processor Performance"
+        /// counter (which is 100 * dAPERF / dMPERF) and nominal P0 base frequency (MaxMhz).
+        /// </summary>
+        public static int ComputeActiveClockFromPerfPercent(double perfPercent, int nominalP0Mhz)
+        {
+            if (nominalP0Mhz <= 0 || double.IsNaN(perfPercent) || double.IsInfinity(perfPercent) || perfPercent <= 0.0)
+                return 0;
+            double mhz = nominalP0Mhz * (perfPercent / 100.0);
+            if (mhz >= 400.0 && mhz <= 7500.0)
+                return (int)Math.Round(mhz);
+            return 0;
+        }
+
+        private static bool TrySampleClocksViaPdhNoLock(CoreTopology topo, int[] osMaxMhz)
+        {
+            if (_pdhInitFailed || topo == null || osMaxMhz == null) return false;
+            int nThreads = topo.ThreadCount;
+            if (_pdhQuery == IntPtr.Zero)
+            {
+                IntPtr q;
+                if (PdhOpenQueryW(null, IntPtr.Zero, out q) != 0 || q == IntPtr.Zero)
+                {
+                    _pdhInitFailed = true;
+                    return false;
+                }
+                IntPtr[] counters = new IntPtr[nThreads];
+                int added = 0;
+                for (int t = 0; t < nThreads; t++)
+                {
+                    string path = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "\\Processor Information({0},{1})\\% Processor Performance",
+                        topo.ThreadGroup[t], topo.ThreadInGroupIndex[t]);
+                    IntPtr hC;
+                    if (PdhAddEnglishCounterW(q, path, IntPtr.Zero, out hC) == 0 && hC != IntPtr.Zero)
+                    {
+                        counters[t] = hC;
+                        added++;
+                    }
+                }
+                if (added == 0)
+                {
+                    try { PdhCloseQuery(q); } catch { }
+                    _pdhInitFailed = true;
+                    return false;
+                }
+                _pdhQuery = q;
+                _pdhPerfCounters = counters;
+                _pdhSeeded = false;
+            }
+
+            if (PdhCollectQueryData(_pdhQuery) != 0)
+                return false;
+
+            if (!_pdhSeeded)
+            {
+                _pdhSeeded = true;
+                return false;
+            }
+
+            bool anyValid = false;
+            for (int t = 0; t < nThreads && t < _pdhPerfCounters.Length; t++)
+            {
+                IntPtr hC = _pdhPerfCounters[t];
+                if (hC == IntPtr.Zero) continue;
+                uint cType;
+                PDH_FMT_COUNTERVALUE_DOUBLE val;
+                if (PdhGetFormattedCounterValue(hC, PDH_FMT_DOUBLE, out cType, out val) == 0
+                    && (val.CStatus == PDH_CSTATUS_VALID_DATA || val.CStatus == PDH_CSTATUS_NEW_DATA))
+                {
+                    int nom = osMaxMhz[t] > 0 ? osMaxMhz[t] : 2000;
+                    int mhz = ComputeActiveClockFromPerfPercent(val.DoubleValue, nom);
+                    if (mhz > 0)
+                    {
+                        _lastThreadClocks[t] = mhz;
+                        anyValid = true;
+                    }
+                }
+            }
+            return anyValid;
         }
 
         /// <summary>
@@ -418,7 +563,7 @@ namespace MiniFanControl
             }
         }
 
-        public static CpuCoreTelemetry Sample(int packageClockMhz = 0, bool allowMsrClockProbe = false)
+        public static CpuCoreTelemetry Sample(int packageClockMhz = 0, bool allowMsrClockProbe = false, bool allowPdhClockProbe = true)
         {
             lock (_lock)
             {
@@ -494,12 +639,14 @@ namespace MiniFanControl
                     Marshal.FreeHGlobal(ppiBuf);
                 }
 
-                // 3. Tier-0 HVCI-safe PawnIO AMDFamily17 APERF/MPERF active boost clock per core/thread
+                // 3. Tier-0 HVCI-safe read-only PawnIO AMDFamily17 APERF/MPERF active boost clock per core/thread
                 bool usePawnMsr = allowMsrClockProbe
                     && EnablePerCoreClockProbing
                     && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
                     && PawnIoDriver.HasAmdSmnModule;
 
+                bool msrAnyReadOk = false;
+                bool liveClocksUpdated = false;
                 if (usePawnMsr)
                 {
                     if (ProbePerThreadClocks)
@@ -509,11 +656,16 @@ namespace MiniFanControl
                             ulong aperf, mperf;
                             if (TryReadThreadAperfMperf(topo, t, out aperf, out mperf))
                             {
+                                msrAnyReadOk = true;
                                 if (_hasPrevPerfMsr[t])
                                 {
                                     int nom = osMaxMhz[t] > 0 ? osMaxMhz[t] : 2000;
                                     int mhz = ComputeActiveClockFromAperfMperf(_prevAperf[t], aperf, _prevMperf[t], mperf, nom);
-                                    if (mhz > 0) _lastThreadClocks[t] = mhz;
+                                    if (mhz > 0)
+                                    {
+                                        _lastThreadClocks[t] = mhz;
+                                        liveClocksUpdated = true;
+                                    }
                                 }
                                 _prevAperf[t] = aperf;
                                 _prevMperf[t] = mperf;
@@ -531,6 +683,7 @@ namespace MiniFanControl
                             ulong aperf, mperf;
                             if (TryReadThreadAperfMperf(topo, t0, out aperf, out mperf))
                             {
+                                msrAnyReadOk = true;
                                 if (_hasPrevPerfMsr[t0])
                                 {
                                     int nom = osMaxMhz[t0] > 0 ? osMaxMhz[t0] : 2000;
@@ -539,6 +692,7 @@ namespace MiniFanControl
                                     {
                                         for (int k = 0; k < threads.Length; k++)
                                             _lastThreadClocks[threads[k]] = mhz;
+                                        liveClocksUpdated = true;
                                     }
                                 }
                                 _prevAperf[t0] = aperf;
@@ -546,6 +700,18 @@ namespace MiniFanControl
                                 _hasPrevPerfMsr[t0] = true;
                             }
                         }
+                    }
+                }
+
+                // 3b. Tier-1 zero-driver native Windows PDH fallback (\Processor Information(g,t)\% Processor Performance)
+                // Provides live kernel-measured APERF/MPERF boost clocks on AMD AM5 & Intel desktops even without PawnIO
+                // or on read-only desktop motherboards where CallNtPowerInformation only reports static base clock.
+                bool needPdh = allowPdhClockProbe && !msrAnyReadOk && (EnablePerCoreClockProbing || packageClockMhz <= 0);
+                if (needPdh)
+                {
+                    if (TrySampleClocksViaPdhNoLock(topo, osMaxMhz))
+                    {
+                        liveClocksUpdated = true;
                     }
                 }
 
@@ -557,12 +723,17 @@ namespace MiniFanControl
                 int[] threadClocks = new int[nThreads];
                 int[] threadCoreMap = new int[nThreads];
 
+                bool hasAnyMeasuredClock = liveClocksUpdated;
                 for (int t = 0; t < nThreads; t++)
                 {
                     threadLoads[t] = _lastThreadLoads[t];
                     threadCoreMap[t] = topo.ThreadToCore[t];
                     int clk = _lastThreadClocks[t];
-                    if (clk <= 0)
+                    if (clk > 0)
+                    {
+                        hasAnyMeasuredClock = true;
+                    }
+                    else
                     {
                         // If OS CurrentMhz is dynamically scaling (differs from MaxMhz), use it; else prefer live package clock
                         if (osCurMhz[t] > 0 && osCurMhz[t] != osMaxMhz[t])
@@ -596,6 +767,7 @@ namespace MiniFanControl
                 return new CpuCoreTelemetry
                 {
                     IsAvailable = timesOk || nCores > 0,
+                    HasLiveClocks = hasAnyMeasuredClock,
                     CoreCount = nCores,
                     ThreadCount = nThreads,
                     IsHybridCpu = topo.IsHybridCpu,

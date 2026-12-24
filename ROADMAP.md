@@ -4,9 +4,9 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ---
 
-## Shipped Foundations (`v1.0.0` → `v1.8.1`)
+## Shipped Foundations (`v1.0.0` → `v1.8.3`)
 
-Everything below is already live in release code and covered by **200/200 automated self-tests**:
+Everything below is already live in release code and covered by **202/202 automated self-tests**:
 
 - **4-Tier Hardware Trust Model & Multi-Fan NAS Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -18,11 +18,11 @@ Everything below is already live in release code and covered by **200/200 automa
   - Dual/multi-fan curves (1–6 fans) with 4°C asymmetric cooldown hysteresis, **Acoustic Slew-Rate Limiting** (integrated cleanly with avoid-band skipping), **Acoustic Resonance Avoid Bands** (directional hysteresis + floor-aware dead-zone skip), **Per-Fan Soft Max `%` Ceilings** (APU, Sys, and Fan 3–6 NAS channels, clamped `≥` calibrated anti-stall floor; `≥ 90°C` emergency 100% tripwire & stall kick-start always exempt; synced to `MiniFanControlService`), and **Curve Editor Axis-Lock dragging** (`Ctrl` °C-lock, `Alt` %-lock, `Shift` 5× snap).
   - Decoupled modeless 3-pass stall-floor calibration with idle load advisory, sustained runtime fan-stall escalation, sensor-staleness failsafe, out-of-process watchdog supervisor, crash-handler latch & shutdown write-inhibit, OS shutdown service-handoff guard, `WM_TASKBARCREATED` tray icon recovery, previous-session Event Log diagnostics (`SessionExitDiagnostics` distinguishing confirmed app crashes vs. system events), non-blocking Super I/O pairing progress UI, Modern Standby (S0ix) self-healing, and full 4-bus `Global\Access_*` HWiNFO64/CapFrameX mutex coexistence.
 - **Deep Silicon, DDR4/DDR5 & 12-Drive Storage Telemetry:**
-  - Direct AMD SMN `Tctl/Tdie` (Ryzen 3000 through Ryzen AI 300, including cold-room `CUR_TEMP_RANGE_SEL` Bit 19 & APU generation detection), `APERF/MPERF` hybrid Zen5/Zen5c & Intel P/E core clocks, HVCI-safe **DDR5 SPD5118 & DDR4 JC42.4 TSOD** dual-DIMM temps (with read-only scan first, SMBIOS-gated one-shot EE1004 Page-0 recovery & upstream Linux `jc42.c` capability/mfg/device ID validation), WHQL AMD ADL2 iGPU/PPT/NPU, NVIDIA NVML, and **12-drive NVMe + SATA HDD** SMART polling with **USB drive exclusion** and stable `Serial|Model` drive identity.
+  - Direct AMD SMN `Tctl/Tdie` (Ryzen 3000 through Ryzen AI 300 & AM5 Ryzen 9000, including cold-room `CUR_TEMP_RANGE_SEL` Bit 19 & APU generation detection), read-only PawnIO `APERF/MPERF` + zero-driver native Windows PDH (`% Processor Performance`) live per-core/per-thread boost clocks (AM5/9800X3D, hybrid Zen5/Zen5c & Intel P/E), HVCI-safe **DDR5 SPD5118 & DDR4 JC42.4 TSOD** dual-DIMM temps (with read-only scan first, SMBIOS-gated one-shot EE1004 Page-0 recovery & upstream Linux `jc42.c` capability/mfg/device ID validation), WHQL AMD ADL2 iGPU/PPT/NPU, NVIDIA NVML, and **12-drive NVMe + SATA HDD** SMART polling with **USB drive exclusion** and stable `Serial|Model` drive identity.
   - Hook-free **AMD `HKIDs` FSR4/MLFG/MFG/RR/NRC** & passive **CapFrameX 1.9.3** (`CFF1`/`CFV1`/`CUU1` live `2x`/`3x`/`4x` FG multipliers, `Detected`/`Active`/`Unavailable` state distinction, & FSR/DLSS/XeSS DLL versions), **Smart Game Library detection** + 12 s sticky anti-flapping, Gaming & Thermal Session Reports (`.txt`/`.json`), Run History, and rotating CSV/JSONL disk logging.
 - **UI, OSD, Service Mode, MQTT & Supply Chain:**
-  - **Basic / Advanced Dashboard Mode**, **1-Click Versioned Curve JSON Import/Export** (`profiles/curves/`), native **`PerMonitorV2` High-DPI Scaling**, 6 themes (incl. Xmas Edition), **6 validated translation packs** (`lang/*.json`), hook-free **Digital Foundry OSD** with **`OLED Safe`** preset + 60 s orbital pixel shift, Edge Strip layout, Run History mini-table, and **Per-Game OSD Presets**.
-  - Zero-UI **`MiniFanControlService`** (~1.8–5 MB RAM, GUI ↔ Service handoff, headless AI/LLM switching), zero-dependency **MQTT 3.1.1 & Home Assistant Auto-Discovery** (TLS 1.2/1.3, fail-closed DPAPI secret ACLs, QoS 1 `PUBACK` probe, `telemetry_stale` & discovery cleanup).
+  - **Basic / Advanced Dashboard Mode**, **1-Click Versioned Curve JSON Import/Export** (`profiles/curves/`), native **`PerMonitorV2` High-DPI Scaling**, 6 themes (incl. Xmas Edition), **6 validated translation packs** (`lang/*.json`), hook-free **Digital Foundry OSD** with **`OLED Safe`** preset + 60 s orbital pixel shift, Edge Strip layout, anti-clipping `FPS Session Avg` layout, Read-Only OSD fan option gating, Run History mini-table, and **Per-Game OSD Presets**.
+  - Zero-UI **`MiniFanControlService`** (~1.8–5 MB RAM, GUI ↔ Service handoff, headless AI/LLM switching, hardened `%ProgramData%\MiniFanControl` directory/file ACLs & ownership verification), zero-dependency **MQTT 3.1.1 & Home Assistant Auto-Discovery** (TLS 1.2/1.3, fail-closed DPAPI secret ACLs, QoS 1 `PUBACK` probe, `telemetry_stale` & discovery cleanup).
   - EV-signed **PawnIO** Priority-0 driver (`2.1.0+` FACEIT-compatible tip), SHA256-pinned modules, SLSA Build Provenance Attestations, CodeQL analysis, `.NET 10` Cobertura coverage reporting, resource soak gate, and zero-warning `.NET 4.8` + `.NET 10.0-windows` CI builds.
 
 ---
@@ -40,8 +40,12 @@ Everything below is already live in release code and covered by **200/200 automa
 
 ---
 
-## Mid-Term (`v1.9` — Trust Scale, Architecture & Test Ergonomics)
+## Mid-Term (`v1.9` — Desktop AM5 Nuvoton Support, Trust Scale & Architecture)
 
+- [ ] **Desktop AM5 / Nuvoton Super I/O Expansion (`NCT6687D` / `NCT6687D-R` & `NCT6798D` / `NCT6799D`):** Broaden MiniFanControl from Mini PCs & Gigabyte ITE boards to cover ~90–95% of AM5 / AM4 / Intel desktops (MSI X870E/B850/X670/B650, ASUS, ASRock) via HVCI-safe PawnIO `LpcIO.bin`:
+  - **Phase 1 (Read-Only):** Nuvoton `0x87, 0x87` Super I/O discovery and live multi-header CPU/Pump/Sys Fan RPM telemetry (bench-validated on MSI MAG X870E TOMAHAWK WIFI `NCT6687D-R`).
+  - **Phase 2 (Tier 2 Per-Channel Safe Pairing):** Opt-in Nuvoton EC-page/bank PWM control with mandatory read-back and verified BIOS SmartFan restoration (keeping AIO pump and unverified headers safely read-only).
+  - **Phase 3 (Optional dGPU Fan Curves):** Native AMD ADL2 & NVIDIA NVML discrete GPU fan control alongside motherboard headers.
 - [ ] **Cryptographically Signed Community Profiles:** Support maintainer-signed community hardware profiles with provenance verification alongside the existing local `SHA-256 + DMI` consent model.
 - [ ] **`MainForm` Presenter Decomposition:** Extract remaining UI orchestration logic from `MainForm` partials behind a clean, unit-testable presenter layer to improve long-term maintainability.
 - [ ] **Standard `dotnet test` Adapter & CI Coverage Ratchet:** Add per-test isolation and IDE test discovery alongside `minifan-helper.exe test`, and graduate `.NET 10` Cobertura reporting from report-only to a coverage ratchet.
@@ -51,7 +55,7 @@ Everything below is already live in release code and covered by **200/200 automa
 
 ## Long-Term (`v2.0` — Broader Hardware & NAS Ecosystem)
 
-- [ ] **Additional Super I/O Families:** Extend Tier 2 per-channel Safe Pairing support to **Nuvoton `NCT67xx`** and additional desktop/Mini-ITX controllers once safe register layouts and restoration paths are validated.
+- [ ] **Additional Desktop & USB Fan Controllers:** Extend Tier 2 support beyond ITE and Nuvoton to Fintek Super I/O chips and standalone USB fan controllers once safe register protocols and restoration paths are validated.
 - [ ] **NAS Thermal Zone Grouping & Efficiency Hints:** Add aggregate storage thermal sources (e.g., `Bay Average` alongside `StorageMax`) and optional acoustics-vs-power efficiency hints when tuning lower fan curves.
 - [ ] **Public Hardware Validation Portal / Verified Community Gallery:** Publish a browsable hardware validation index listing tested motherboards, BIOS revisions, controller chips, pairing status, and physical bench evidence.
 

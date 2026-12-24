@@ -768,6 +768,10 @@ namespace MiniFanControl
                 {
                     baseW = Math.Max(baseW, 340);
                 }
+                if (!graphsOnly && ShowFps && ShowFpsAvg && (ShowLatency || ShowFrametimeMs))
+                {
+                    baseW = Math.Max(baseW, 330);
+                }
                 if (hasRadeonTags)
                 {
                     int neededW = 20;

@@ -1,3 +1,20 @@
+# Release Notes: MiniFanControl v1.8.3 (Live Desktop & Read-Only Per-Core CPU Boost Clocks for AMD AM5 / Ryzen 9800X3D & Intel, Zero-Driver PDH Fallback, OSD Avg Anti-Clipping & 202/202 Suite)
+
+**MiniFanControl v1.8.3** fixes per-core and per-thread CPU clock readouts staying stuck at static nominal base clock (e.g. `4700M` on AMD Ryzen 7 9800X3D / AM5 X870E desktop PCs running in Safe Read-Only mode or with an NVIDIA GPU), fixes `FPS Session Avg` right-edge clipping on the vertical OSD when peak trackers are turned off, and expands the automated suite to **202/202 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.
+
+## ⚡ Live Desktop & Read-Only CPU Boost Clocks
+- **Read-Only PawnIO `APERF`/`MPERF` Enabled on All AMD CPUs (`Hardware/HardwareBackend.cs`, `Hardware/CpuCoreSensor.cs`, Test #201)**:
+  - Decouples strictly read-only architectural `APERF`/`MPERF` MSR reads (`0xC00000E8` / `0xC00000E7`) from writable-profile `CanRunActiveSiliconProbes` gating so verified and read-only desktop AMD systems (such as AM5 X870E + Ryzen 7 9800X3D) report live hardware boost frequencies whenever PawnIO `AMDFamily17.bin` is loaded — with zero writes and zero SMU/EC/PCI probing.
+- **Zero-Driver Native Windows `pdh.dll` Tier-1 Fallback (`Hardware/CpuCoreSensor.cs`, `Ui/MainForm.cs`, Test #201)**:
+  - Adds a zero-dependency, HVCI-safe, locale-independent (`PdhAddEnglishCounterW`) fallback reading Windows' kernel-measured `\Processor Information(group,thread)\% Processor Performance × MaxMhz` so live per-core and per-thread boost clocks (e.g. `5212–5231 MHz` on Ryzen 7 9800X3D) work automatically on **both AMD and Intel desktops/laptops** even without PawnIO installed, with clean handle teardown via `CpuCoreSensor.Shutdown()` on exit.
+- **Live Top-Level `CpuClockMhz` on NVIDIA Desktop Systems (`Hardware/HardwareBackend.cs`)**:
+  - Populates `FanStatus.CpuClockMhz` from peak live core boost clock when AMD ADL2 iGPU telemetry is absent (such as NVIDIA desktop GPUs paired with Ryzen/Intel CPUs), restoring live MHz readouts on both the OSD `CPU` header row and the main dashboard CPU tile.
+- **Vertical OSD `FPS Session Avg` Right-Edge Anti-Clipping & Read-Only Fan Gating (`Telemetry/CapFrameXOverlayForm.Paint.cs`, `Telemetry/CapFrameXOverlayForm.cs`, `Telemetry/CapFrameXOverlayForm.ContextMenu.cs`, `Ui/OsdStudioControl.cs`, `Ui/MainForm.OsdStudio.cs`, Test #202)**:
+  - Reserves measured right-column width in `DrawVertRowAtY` whenever a row displays a right-side badge (`Avg: XX`, `RTSS Idle`) even when `Peak / Min / Avg Trackers` (`ShowPeaks`) is disabled, preventing `Avg: XX` from clipping off the right edge of the vertical overlay.
+  - Disables unavailable fan checkboxes (`APU Fan RPM`, `Sys Fan RPM`, `Extra NAS Fans`, and `Fan / Thermal Mode`) in OSD Studio and the overlay right-click menu when running in Safe Read-Only mode with no fan RPM sensors.
+
+---
+
 # Release Notes: MiniFanControl v1.8.2 (Security Hardening: ProgramData ACL & Owner Boundary, SMBIOS-Gated DDR4 SMBus Guard, Fail-Closed Unlock Parsing & 200/200 Suite)
 
 **MiniFanControl v1.8.2** is a focused security hardening release addressing four source-audit findings across the `v1.7.5`–`v1.8.1` releases: it locks down the shared `%ProgramData%\MiniFanControl` directory ACL and ownership boundary, eliminates unsolicited periodic DDR4 SMBus `0x36` writes on non-DDR4 platforms, closes a fail-open `WritableChannels` parsing edge case in `HardwareUnlockStore`, sanitizes untrusted shared-memory telemetry and CSV/crash-marker strings, updates CI release/signing actions (PR #13), and expands the automated suite to **200/200 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.

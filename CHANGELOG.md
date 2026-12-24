@@ -6,6 +6,17 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-24
+
+### ⚡ Live Desktop & Read-Only CPU Boost Clocks (AM5 / 9800X3D & Intel)
+- **Read-Only PawnIO `APERF`/`MPERF` & Zero-Driver Native Windows PDH Boost Clocks (`Hardware/CpuCoreSensor.cs`, `Hardware/HardwareBackend.cs`, `Ui/MainForm.cs`, Test #201)**:
+  - Fixed per-core/per-thread CPU clocks staying stuck at static nominal base clock (e.g., `4700M` on AMD Ryzen 7 9800X3D / X870E desktops in Read-Only mode) by decoupling strictly read-only architectural `APERF`/`MPERF` MSR reads (`0xC00000E8`/`0xC00000E7`) from writable-profile `CanRunActiveSiliconProbes` gating.
+  - Added a zero-driver native Win32 `pdh.dll` (`PdhAddEnglishCounterW` on `\Processor Information(group,thread)\% Processor Performance × MaxMhz`) Tier-1 fallback so live kernel-measured hardware boost clocks work out of the box on AMD AM5 and Intel desktops/laptops even without PawnIO installed, and populated top-level `CpuClockMhz` from peak live core boost clock when AMD ADL2 iGPU telemetry is absent (e.g., NVIDIA desktop GPUs).
+  - Expanded automated regression suite to **202/202 passing tests**.
+- **Vertical OSD `FPS Session Avg` Anti-Clipping & Read-Only Mode OSD Fan Gating (`Telemetry/CapFrameXOverlayForm.Paint.cs`, `Telemetry/CapFrameXOverlayForm.cs`, `Telemetry/CapFrameXOverlayForm.ContextMenu.cs`, `Ui/OsdStudioControl.cs`, `Ui/MainForm.OsdStudio.cs`, Test #202)**:
+  - Fixed `Avg: XX` on the vertical OSD `FPS` row clipping off the right edge when `Peak / Min / Avg Trackers` (`ShowPeaks`) was disabled while `FPS Session Avg` (`ShowFpsAvg`) remained enabled: `DrawVertRowAtY` now reserves measured right-column width (`ComputeVertRowColumnLayout()`) whenever a row displays a right-side badge (`Avg: XX` / `RTSS Idle`), keeping it cleanly aligned inside the right margin without overlapping frametime/latency text.
+  - Disabled unavailable OSD fan toggles (`APU Fan RPM`, `Sys Fan RPM`, `Extra NAS Fans (3–6)`, and `Fan / Thermal Mode`) in both OSD Studio and the overlay context menu when running in Safe Read-Only mode without live fan RPM telemetry (while still allowing live read-only RPM monitoring on boards with active Super I/O/EC tachometers).
+
 ## [1.8.2] - 2026-12-24
 
 ### 🔒 Security Hardening & 200/200 Verification Suite

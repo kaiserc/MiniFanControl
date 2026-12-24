@@ -160,6 +160,22 @@ namespace MiniFanControl
             SaveSettings();
         }
 
+        internal static void ComputeOsdFanCapabilities(
+            bool demoMode,
+            bool isReadOnly,
+            bool hasDualFans,
+            int fan1Rpm,
+            int fan2Rpm,
+            int extraFanCount,
+            out bool hasApuFan,
+            out bool hasSysFan,
+            out bool hasExtraFans)
+        {
+            hasApuFan = demoMode || !isReadOnly || fan1Rpm > 0;
+            hasSysFan = hasDualFans && (demoMode || !isReadOnly || fan2Rpm > 0);
+            hasExtraFans = extraFanCount > 0;
+        }
+
         private void SyncOsdStudioUiFromOverlay(bool readFromOverlay = true)
         {
             if (readFromOverlay && _overlayForm != null)
@@ -183,7 +199,30 @@ namespace MiniFanControl
             {
                 bool hasNpu = _demoMode || _lastStatus.NpuActivityPct >= 0 || AmdAdlGpuSensor.HasNpuHardware;
                 bool hasHotspot = _demoMode || _lastStatus.GpuHotspotTemp > 0;
-                _osdConfigPanel.SyncFromConfig(_showOverlay, _lockOverlay, _hasDualFans, hasNpu, hasHotspot);
+                int extraCount = (_demoMode && _demo != null && _demo.SimulatedFanCount > 2)
+                    ? (_demo.SimulatedFanCount - 2)
+                    : (_lastStatus.ExtraFans != null ? _lastStatus.ExtraFans.Length : 0);
+                bool hasApuFan, hasSysFan, hasExtraFans;
+                ComputeOsdFanCapabilities(
+                    _demoMode,
+                    IsReadOnlyMonitoringMode,
+                    _hasDualFans,
+                    _lastStatus.Fan1Rpm,
+                    _lastStatus.Fan2Rpm,
+                    extraCount,
+                    out hasApuFan,
+                    out hasSysFan,
+                    out hasExtraFans);
+                _osdConfigPanel.SyncFromConfig(
+                    _showOverlay,
+                    _lockOverlay,
+                    _hasDualFans,
+                    hasNpu,
+                    hasHotspot,
+                    hasApuFan,
+                    hasSysFan,
+                    hasExtraFans,
+                    IsReadOnlyMonitoringMode);
             }
 
             UpdateOsdStudioStyles();

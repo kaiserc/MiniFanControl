@@ -334,8 +334,20 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(trendSeriesMenu, "APU Power (W)", () => TrendPower, v => TrendPower = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "Chassis Ambient", () => TrendAmbient, v => TrendAmbient = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "APU Fan RPM", () => TrendApuFan, v => TrendApuFan = v);
+            ToolStripItem trendApuFanItem = trendSeriesMenu.DropDownItems[trendSeriesMenu.DropDownItems.Count - 1];
+            ToolStripItem trendSysFanItem = null;
             if (HasDualFans)
+            {
                 AddMetricToggleMenuItem(trendSeriesMenu, "Sys Fan RPM", () => TrendSysFan, v => TrendSysFan = v);
+                trendSysFanItem = trendSeriesMenu.DropDownItems[trendSeriesMenu.DropDownItems.Count - 1];
+            }
+            trendSeriesMenu.DropDownOpening += (s, e) =>
+            {
+                bool ro = IsEffectivelyReadOnly();
+                trendApuFanItem.Enabled = !ro || _status.Fan1Rpm > 0;
+                if (trendSysFanItem != null)
+                    trendSysFanItem.Enabled = !ro || _status.Fan2Rpm > 0;
+            };
             trendSeriesMenu.DropDownItems.Add(new ToolStripSeparator());
             trendSeriesMenu.DropDownItems.Add("Show All Trends", null, (s, e) =>
             {
@@ -438,10 +450,26 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(metricsMenu, "0.1% Low & Avg FPS", () => ShowLows, v => ShowLows = v);
             AddMetricToggleMenuItem(metricsMenu, "GPU Load & Clock", () => ShowGpuLoad, v => ShowGpuLoad = v);
             AddMetricToggleMenuItem(metricsMenu, "APU Fan Speed", () => ShowApuFan, v => ShowApuFan = v);
+            ToolStripItem apuFanMenuItem = metricsMenu.DropDownItems[metricsMenu.DropDownItems.Count - 1];
+            ToolStripItem sysFanMenuItem = null;
             if (HasDualFans)
+            {
                 AddMetricToggleMenuItem(metricsMenu, "System Fan Speed", () => ShowSysFan, v => ShowSysFan = v);
+                sysFanMenuItem = metricsMenu.DropDownItems[metricsMenu.DropDownItems.Count - 1];
+            }
             AddMetricToggleMenuItem(metricsMenu, "Extra NAS Fans (3–6)", () => ShowExtraFans, v => { ShowExtraFans = v; UpdateDimensions(); Invalidate(); });
+            ToolStripItem extraFansMenuItem = metricsMenu.DropDownItems[metricsMenu.DropDownItems.Count - 1];
             AddMetricToggleMenuItem(metricsMenu, "Fan / Thermal Mode", () => ShowMode, v => ShowMode = v);
+            ToolStripItem fanModeMenuItem = metricsMenu.DropDownItems[metricsMenu.DropDownItems.Count - 1];
+            metricsMenu.DropDownOpening += (s, e) =>
+            {
+                bool ro = IsEffectivelyReadOnly();
+                apuFanMenuItem.Enabled = !ro || _status.Fan1Rpm > 0;
+                if (sysFanMenuItem != null)
+                    sysFanMenuItem.Enabled = HasDualFans && (!ro || _status.Fan2Rpm > 0);
+                extraFansMenuItem.Enabled = (_status.ExtraFans != null && _status.ExtraFans.Length > 0);
+                fanModeMenuItem.Enabled = !ro;
+            };
             AddMetricToggleMenuItem(metricsMenu, "Power Mode (Win / BIOS)", () => ShowPowerMode, v => ShowPowerMode = v);
             AddMetricToggleMenuItem(metricsMenu, "Peak / Low Trackers", () => ShowPeaks, v => ShowPeaks = v);
             ToolStripMenuItem trackerModeMenu = new ToolStripMenuItem("Tracker Mode (Peaks / Lows / Avg)");

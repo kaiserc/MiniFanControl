@@ -1260,7 +1260,23 @@ namespace MiniFanControl
                 if (!LeanServiceMode)
                 {
                     SystemStorageMemorySensor.Sample(out nvme, out mem);
-                    cpuCores = CpuCoreSensor.Sample(cpuClk, allowActiveSilicon);
+                    // Read-only architectural APERF/MPERF MSRs (0xC00000E7/0xC00000E8) are safe on all AMD CPUs
+                    // including read-only/unverified desktop motherboards (e.g. AM5 X870E + 9800X3D);
+                    // zero-driver native Windows PDH % Processor Performance provides automatic fallback.
+                    bool allowReadOnlyMsrClocks = IsAmdCpuPlatform()
+                        && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
+                        && PawnIoDriver.HasAmdSmnModule;
+                    cpuCores = CpuCoreSensor.Sample(cpuClk, allowReadOnlyMsrClocks, true);
+                    if (cpuClk <= 0 && cpuCores.IsAvailable && cpuCores.HasLiveClocks && cpuCores.CoreClocksMhz != null)
+                    {
+                        int peakCoreClk = 0;
+                        for (int ci = 0; ci < cpuCores.CoreClocksMhz.Length; ci++)
+                        {
+                            if (cpuCores.CoreClocksMhz[ci] > peakCoreClk)
+                                peakCoreClk = cpuCores.CoreClocksMhz[ci];
+                        }
+                        if (peakCoreClk > 0) cpuClk = peakCoreClk;
+                    }
                     smu = AmdSmuSiliconSensor.Sample(
                         cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
                         cpuClk, memClk, gfxVolt, adlFclk, adlGfxCurr, adlSocCurr,

@@ -706,6 +706,24 @@ namespace MiniFanControl
             DrawVertRowAtY(g, (27f * sc) + rowIndex * rowH, rowIndex, rowH, lbl, val, peak, bLbl, bVal, bPeak, sparkSamples, sparkCol, sc);
         }
 
+        internal static void ComputeVertRowColumnLayout(
+            float overlayWidth,
+            float rightMargin,
+            float sc,
+            bool showPeaks,
+            int peakTrackerMode,
+            bool hasPeakText,
+            float measuredPeakWidth,
+            out float peakLeft,
+            out float valRight)
+        {
+            float basePeakColW = showPeaks ? ((peakTrackerMode == 2 ? 84f : 72f) * sc) : 0f;
+            float neededPeakColW = hasPeakText ? (measuredPeakWidth + (4f * sc)) : 0f;
+            float effectivePeakColW = Math.Max(basePeakColW, neededPeakColW);
+            peakLeft = overlayWidth - rightMargin - effectivePeakColW;
+            valRight = (effectivePeakColW > 0f) ? (peakLeft - (4f * sc)) : (overlayWidth - rightMargin);
+        }
+
         private void DrawVertRowAtY(Graphics g, float y, int rowIndex, int rowH, string lbl, string val, string peak, Brush bLbl, Brush bVal, Brush bPeak, List<int> sparkSamples, Color sparkCol, float sc)
         {
 
@@ -727,9 +745,10 @@ namespace MiniFanControl
             float lblW = g.MeasureString(lbl, _fontLabel).Width;
             float minValX = (10f * sc) + lblW + (6f * sc);
 
-            float fixedPeakColW = ShowPeaks ? ((PeakTrackerMode == 2 ? 84f : 72f) * sc) : 0f;
-            float peakLeft = Width - rightMargin - fixedPeakColW;
-            float valRight = ShowPeaks ? (peakLeft - (4f * sc)) : (Width - rightMargin);
+            bool hasPeakText = !string.IsNullOrEmpty(peak);
+            float measuredPeakW = hasPeakText ? g.MeasureString(peak, _fontPeak).Width : 0f;
+            float peakLeft, valRight;
+            ComputeVertRowColumnLayout(Width, rightMargin, sc, ShowPeaks, PeakTrackerMode, hasPeakText, measuredPeakW, out peakLeft, out valRight);
 
             float valW = g.MeasureString(val, _fontVal).Width;
             float targetValRight = valRight;

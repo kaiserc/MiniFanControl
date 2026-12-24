@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (200/200 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (202/202 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 200 automated self-tests (standalone Windows build)
+# Run all 202 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 200-Test Catalog
+## Full 202-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -236,3 +236,5 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 198. **DDR4 SMBus Page-0 Write Gate (SMBIOS Type-17 DDR4 Check, Read-Only Scan First & One-Shot Latch)**: Verifies `Ddr5SpdSensor.ParseSmbiosType17Info()` distinguishes DDR4 (`0x1A`) from DDR5/LPDDR5 (`0x22`/`0x23`), confirms zero SMBus `0x36` writes occur on non-DDR4 platforms, and verifies DDR4 Page-0 recovery runs at most once per session after read-only JC42.4 discovery finds nothing.
 199. **`HardwareUnlockStore` Fail-Closed Parsing of Malformed or Empty v1.7.5+ `WritableChannels` Field**: Verifies 7-field `SIO|` records with empty or invalid `WritableChannels` tokens are rejected fail-closed instead of degrading to `null` (all chip PWM channels writable), while valid 7-field channel subsets and legacy 6-field records continue to load cleanly.
 200. **Untrusted Shared-Memory `CFV1` Sanitization, CSV Control/Newline Stripping & Session Marker Hardening**: Verifies `CapFrameXFrameGenReader.SanitizeFfxVersionString()` strips control/newline/delimiter characters and rejects formula-prefix strings from untrusted `Local\` shared memory, confirms `SessionTelemetryLogger.FormatCsvRow()` strips `\r`/`\n`/control chars, and verifies `SessionExitDiagnostics` rejects oversized (>4 KB) markers and strips newlines from marker versions.
+201. **Desktop/Read-Only Live Per-Core Boost Clocks (PawnIO Read-Only `APERF`/`MPERF` & Native Windows PDH Fallback)**: Verifies `CpuCoreSensor.ComputeActiveClockFromPerfPercent()` boost/downclock math (`111.17% × 4700 MHz → 5225 MHz`), confirms read-only PawnIO `APERF`/`MPERF` MSR probing produces live boost clocks independent of writable hardware profiles, and exercises zero-driver native `pdh.dll` (`\Processor Information(g,t)\% Processor Performance`) fallback and clean handle shutdown.
+202. **Vertical OSD `FPS Session Avg` Anti-Clipping Layout & Read-Only Mode OSD Fan Option Gating**: Verifies `CapFrameXOverlayForm.ComputeVertRowColumnLayout()` reserves measured right-column width for per-row badges like `"Avg: 68"` even when `ShowPeaks == false`, and verifies `MainForm.ComputeOsdFanCapabilities()` disables unavailable OSD fan toggles in Read-Only mode when no fan RPM sensors exist while keeping live read-only Super I/O RPMs and multi-fan NAS headers enabled.

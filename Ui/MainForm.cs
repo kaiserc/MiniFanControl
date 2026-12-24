@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.8.2";
+        public const string APP_VERSION         = "1.8.3";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -972,6 +972,7 @@ namespace MiniFanControl
             try { _sessionLogger.Dispose(); } catch { }
             try { _mqttPublisher.Dispose(); } catch { }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
+            try { CpuCoreSensor.Shutdown(); } catch { }
         }
 
         private volatile bool _isSystemSuspended = false;
@@ -2892,6 +2893,7 @@ namespace MiniFanControl
             try { _sessionLogger.Dispose(); } catch { }
             try { _mqttPublisher.Dispose(); } catch { }
             try { EtwLatencyMonitor.Shutdown(); } catch { }
+            try { CpuCoreSensor.Shutdown(); } catch { }
             if (_headerLogoBox != null && _headerLogoBox.Image != null)
             {
                 _headerLogoBox.Image.Dispose();

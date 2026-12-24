@@ -799,7 +799,16 @@ namespace MiniFanControl
             UpdateCategoryStyles(ResolvePalette());
         }
 
-        public void SyncFromConfig(bool showOverlay, bool lockOverlay, bool hasDualFans, bool hasNpu, bool hasGpuHotspot)
+        public void SyncFromConfig(
+            bool showOverlay,
+            bool lockOverlay,
+            bool hasDualFans,
+            bool hasNpu,
+            bool hasGpuHotspot,
+            bool hasApuFan = true,
+            bool hasSysFan = true,
+            bool hasExtraFans = true,
+            bool isReadOnly = false)
         {
             bool prevSuppress = _suppressEvents;
             _suppressEvents = true;
@@ -829,15 +838,32 @@ namespace MiniFanControl
                 if (_showFpsCb != null) _showFpsCb.Checked = _osd.ShowFps;
                 if (_showLowsCb != null) _showLowsCb.Checked = _osd.ShowLows;
                 if (_showGpuLoadCb != null) _showGpuLoadCb.Checked = _osd.ShowGpuLoad;
-                if (_showApuFanCb != null) _showApuFanCb.Checked = _osd.ShowApuFan;
+                if (_showApuFanCb != null)
+                {
+                    _showApuFanCb.Checked = _osd.ShowApuFan && hasApuFan;
+                    _showApuFanCb.Enabled = hasApuFan;
+                    _showApuFanCb.Text = hasApuFan ? "APU Fan RPM" : (isReadOnly ? "APU Fan RPM (Read-Only)" : "APU Fan RPM (N/A)");
+                }
                 if (_showSysFanCb != null)
                 {
-                    _showSysFanCb.Checked = _osd.ShowSysFan && hasDualFans;
-                    _showSysFanCb.Enabled = hasDualFans;
-                    _showSysFanCb.Text = hasDualFans ? "Sys Fan RPM" : "Sys Fan RPM (N/A)";
+                    bool sysAvail = hasDualFans && hasSysFan;
+                    _showSysFanCb.Checked = _osd.ShowSysFan && sysAvail;
+                    _showSysFanCb.Enabled = sysAvail;
+                    _showSysFanCb.Text = sysAvail ? "Sys Fan RPM" : ((isReadOnly && hasDualFans) ? "Sys Fan RPM (Read-Only)" : "Sys Fan RPM (N/A)");
                 }
-                if (_showExtraFansCb != null) _showExtraFansCb.Checked = _osd.ShowExtraFans;
-                if (_showModeCb != null) _showModeCb.Checked = _osd.ShowMode;
+                if (_showExtraFansCb != null)
+                {
+                    _showExtraFansCb.Checked = _osd.ShowExtraFans && hasExtraFans;
+                    _showExtraFansCb.Enabled = hasExtraFans;
+                    _showExtraFansCb.Text = hasExtraFans ? "Extra NAS Fans (3–6)" : (isReadOnly ? "Extra NAS Fans (Read-Only)" : "Extra NAS Fans (N/A)");
+                }
+                if (_showModeCb != null)
+                {
+                    bool fanModeAvail = !isReadOnly;
+                    _showModeCb.Checked = _osd.ShowMode && fanModeAvail;
+                    _showModeCb.Enabled = fanModeAvail;
+                    _showModeCb.Text = fanModeAvail ? "Fan / Thermal Mode" : "Fan / Thermal Mode (Read-Only)";
+                }
                 if (_showPowerModeCb != null) _showPowerModeCb.Checked = _osd.ShowPowerMode;
                 if (_showPeaksCb != null) _showPeaksCb.Checked = _osd.ShowPeaks;
                 if (_trackerModeCombo != null)
