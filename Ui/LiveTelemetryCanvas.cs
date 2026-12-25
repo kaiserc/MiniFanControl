@@ -42,6 +42,9 @@ namespace MiniFanControl
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public int SampleIntervalMs { get; set; }
 
+        public bool UseCpuFanLabel = false;
+        public string SecondaryFanShortLabel = null;
+
         public bool ShowCpu = true;
         public bool ShowGpu = true;
         public bool ShowRam = true;
@@ -51,6 +54,7 @@ namespace MiniFanControl
         public bool ShowAmbient = true;
         public bool ShowApuRpm = true;
         public bool ShowSysRpm = true;
+        public bool ShowGpuFanRpm = true;
         public readonly bool[] ShowExtraFanRpm = new bool[] { true, true, true, true };
         public bool AutoScale = true;
         public bool UseFahrenheit = false;
@@ -64,7 +68,7 @@ namespace MiniFanControl
         private int _hoverSampleIdx = -1;
         private int _hoverMouseX = -1;
         private int _hoverPillIdx = -1;
-        private readonly Rectangle[] _pillRects = new Rectangle[19]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6
+        private readonly Rectangle[] _pillRects = new Rectangle[20]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6, 19: Discrete GPU Fan RPM
         private TelemetrySessionStats _pausedSnapshot;
 
         private static TelemetrySessionStats CaptureSnapshot(TelemetrySessionStats src)
@@ -82,6 +86,7 @@ namespace MiniFanControl
             if (src.AmbientHistory != null) snap.AmbientHistory.AddRange(src.AmbientHistory);
             if (src.Fan1RpmHistory != null) snap.Fan1RpmHistory.AddRange(src.Fan1RpmHistory);
             if (src.Fan2RpmHistory != null) snap.Fan2RpmHistory.AddRange(src.Fan2RpmHistory);
+            if (src.GpuFanRpmHistory != null) snap.GpuFanRpmHistory.AddRange(src.GpuFanRpmHistory);
             for (int e = 0; e < TelemetrySessionStats.MAX_EXTRA_FANS; e++)
             {
                 List<int> srcRpm = src.GetExtraFanRpmHistory(3 + e);
@@ -225,7 +230,7 @@ namespace MiniFanControl
                 ContextMenuStrip cm = new ContextMenuStrip();
                 cm.Items.Add("Show All Trends", null, (s, args) =>
                 {
-                    ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = true;
+                    ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = ShowGpuFanRpm = true;
                     ShowSysRpm = HasDualFans;
                     for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = true;
                     Invalidate();
@@ -234,7 +239,7 @@ namespace MiniFanControl
                 cm.Items.Add("Temps Only (CPU / iGPU / RAM / NVMe / Chas)", null, (s, args) =>
                 {
                     ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = true;
-                    ShowPower = ShowApuRpm = ShowSysRpm = false;
+                    ShowPower = ShowApuRpm = ShowSysRpm = ShowGpuFanRpm = false;
                     for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = false;
                     Invalidate();
                     if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
@@ -242,7 +247,7 @@ namespace MiniFanControl
                 cm.Items.Add("Power && Fans Only (PWR / APU / SYS / Extra)", null, (s, args) =>
                 {
                     ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = false;
-                    ShowPower = ShowApuRpm = true;
+                    ShowPower = ShowApuRpm = ShowGpuFanRpm = true;
                     ShowSysRpm = HasDualFans;
                     for (int exi = 0; exi < ShowExtraFanRpm.Length; exi++) ShowExtraFanRpm[exi] = true;
                     Invalidate();
@@ -308,7 +313,7 @@ namespace MiniFanControl
             }
             if (_pillRects[12].Width > 0 && _pillRects[12].Contains(e.Location))
             {
-                ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = true;
+                ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = ShowGpuFanRpm = true;
                 ShowSysRpm = HasDualFans;
                 for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = true;
                 if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
@@ -318,9 +323,9 @@ namespace MiniFanControl
             if (_pillRects[13].Width > 0 && _pillRects[13].Contains(e.Location))
             {
                 ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = true;
-                ShowPower = ShowApuRpm = ShowSysRpm = false;
+                ShowPower = ShowApuRpm = ShowSysRpm = ShowGpuFanRpm = false;
                 for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = false;
-                if (HighlightMetric == 3 || HighlightMetric == 4 || HighlightMetric == 5 || (HighlightMetric >= 10 && HighlightMetric <= 13))
+                if (HighlightMetric == 3 || HighlightMetric == 4 || HighlightMetric == 5 || (HighlightMetric >= 10 && HighlightMetric <= 14))
                 {
                     HighlightMetric = 1;
                     if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
@@ -332,10 +337,10 @@ namespace MiniFanControl
             if (_pillRects[14].Width > 0 && _pillRects[14].Contains(e.Location))
             {
                 ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowAmbient = false;
-                ShowPower = ShowApuRpm = true;
+                ShowPower = ShowApuRpm = ShowGpuFanRpm = true;
                 ShowSysRpm = HasDualFans;
                 for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = true;
-                if (HighlightMetric != 3 && HighlightMetric != 4 && HighlightMetric != 5 && !(HighlightMetric >= 10 && HighlightMetric <= 13))
+                if (HighlightMetric != 3 && HighlightMetric != 4 && HighlightMetric != 5 && !(HighlightMetric >= 10 && HighlightMetric <= 14))
                 {
                     HighlightMetric = 4;
                     if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
@@ -345,8 +350,36 @@ namespace MiniFanControl
                 return;
             }
 
-            // Extra Fan Metric Pills (15..18 -> MetricKinds 10..13)
+            // Extra Fan Metric Pills (15..18 -> MetricKinds 10..13) + Discrete GPU Fan Pill (19 -> MetricKind 14)
             bool shiftHeld = (Control.ModifierKeys & Keys.Shift) != 0;
+            if (_pillRects[19].Width > 0 && _pillRects[19].Contains(e.Location))
+            {
+                if (shiftHeld)
+                {
+                    ShowCpu = ShowGpu = ShowRam = ShowNvme = ShowPower = ShowAmbient = ShowApuRpm = ShowSysRpm = false;
+                    for (int ex = 0; ex < ShowExtraFanRpm.Length; ex++) ShowExtraFanRpm[ex] = false;
+                    ShowGpuFanRpm = true;
+                    HighlightMetric = 14;
+                    if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
+                }
+                else
+                {
+                    ShowGpuFanRpm = !ShowGpuFanRpm;
+                    if (ShowGpuFanRpm)
+                    {
+                        HighlightMetric = 14;
+                        if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
+                    }
+                    else if (HighlightMetric == 14)
+                    {
+                        HighlightMetric = 1;
+                        if (HighlightMetricChanged != null) HighlightMetricChanged(this, EventArgs.Empty);
+                    }
+                }
+                if (TrendVisibilityChanged != null) TrendVisibilityChanged(this, EventArgs.Empty);
+                Invalidate();
+                return;
+            }
             for (int ex = 0; ex < 4; ex++)
             {
                 int pIdx = 15 + ex;
@@ -796,7 +829,8 @@ namespace MiniFanControl
             int curX = DpiScaler.Scale(6, sc);
             int curY = row1Y;
             DrawFlowPill(g, 0, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● CPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastCpu, UseFahrenheit), tUnit), cpuColor, ShowCpu, HighlightMetric == 1);
-            DrawFlowPill(g, 1, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● iGPU {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastGpu, UseFahrenheit), tUnit), gpuColor, ShowGpu, HighlightMetric == 2);
+            string gpuPillLbl = Status.IsDiscreteGpu ? "GPU" : "iGPU";
+            DrawFlowPill(g, 1, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● {0} {1}{2}", gpuPillLbl, TelemetrySessionStats.ToDisplayTemp(lastGpu, UseFahrenheit), tUnit), gpuColor, ShowGpu, HighlightMetric == 2);
             DrawFlowPill(g, 2, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, ramPillText, ramColor, ShowRam, HighlightMetric == 7);
             if (ShowFabricClock && lastFclk > 0)
             {
@@ -808,10 +842,12 @@ namespace MiniFanControl
             {
                 DrawFlowPill(g, 6, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● Chas {0}{1}", TelemetrySessionStats.ToDisplayTemp(lastAmb, UseFahrenheit), tUnit), ambColor, ShowAmbient, HighlightMetric == 9);
             }
-            DrawFlowPill(g, 7, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● APU {0}", lastF1), apuRpmColor, ShowApuRpm, HighlightMetric == 4);
+            string priPill = UseCpuFanLabel ? string.Format("● CPU Fan {0}", lastF1) : string.Format("● APU {0}", lastF1);
+            DrawFlowPill(g, 7, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, priPill, apuRpmColor, ShowApuRpm, HighlightMetric == 4);
             if (HasDualFans)
             {
-                DrawFlowPill(g, 8, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● Sys {0}", lastF2), sysRpmColor, ShowSysRpm, HighlightMetric == 5);
+                string secTag = !string.IsNullOrEmpty(SecondaryFanShortLabel) ? SecondaryFanShortLabel : "Sys";
+                DrawFlowPill(g, 8, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● {0} {1}", secTag, lastF2), sysRpmColor, ShowSysRpm, HighlightMetric == 5);
             }
 
             ThemePalette livePal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme);
@@ -846,6 +882,15 @@ namespace MiniFanControl
                     pillVal = string.Format("● {0} {1}", exName, lastRpm);
                 }
                 DrawFlowPill(g, 15 + ex, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, pillVal, extraFanColors[ex], ShowExtraFanRpm[ex], HighlightMetric == (10 + ex));
+            }
+            bool hasGpuFanSeries = Status.IsDiscreteGpu && (Status.GpuFanSupported || (data != null && data.GpuFanRpmHistory.Count > 0));
+            Color gpuFanColor = IsXmasTheme ? Color.FromArgb(0x09, 0x09, 0x0B) : (IsDarkMode ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xE1, 0x1D, 0x48));
+            if (hasGpuFanSeries)
+            {
+                int lastGpuFan = (data != null && data.GpuFanRpmHistory.Count > 0)
+                    ? data.GpuFanRpmHistory[data.GpuFanRpmHistory.Count - 1]
+                    : Math.Max(0, Status.GpuFanRpm);
+                DrawFlowPill(g, 19, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● GPU Fan {0}", lastGpuFan), gpuFanColor, ShowGpuFanRpm, HighlightMetric == 14);
             }
 
             int neededRows = (curY > row1Y) ? 2 : 1;
@@ -1151,6 +1196,8 @@ namespace MiniFanControl
                 PointF[] ambPts = (ShowAmbient && data != null && data.AmbientHistory.Count > 0) ? BuildSeriesPoints(data.AmbientHistory, count, plot, leftMin, leftMax) : null;
                 PointF[] f1Pts  = ShowApuRpm ? BuildSeriesPoints(data.Fan1RpmHistory, count, plot, rpmMin, rpmMax) : null;
                 PointF[] f2Pts  = (HasDualFans && ShowSysRpm) ? BuildSeriesPoints(data.Fan2RpmHistory, count, plot, rpmMin, rpmMax) : null;
+                PointF[] gpuFanPts = (hasGpuFanSeries && ShowGpuFanRpm && data != null && data.GpuFanRpmHistory.Count > 0)
+                    ? BuildSeriesPoints(data.GpuFanRpmHistory, count, plot, rpmMin, rpmMax) : null;
                 PointF[][] exPts = new PointF[4][];
                 bool[] exHasTachArr = new bool[4];
                 for (int ex = 0; ex < extraFanCount; ex++)
@@ -1178,6 +1225,7 @@ namespace MiniFanControl
                     if (exPts[ex] != null && hl != (10 + ex))
                         DrawSeriesLine(g, exPts[ex], plot, extraFanColors[ex], false, true);
                 }
+                if (gpuFanPts != null && hl != 14) DrawSeriesLine(g, gpuFanPts, plot, gpuFanColor, false, true);
                 if (f2Pts != null && hl != 5) DrawSeriesLine(g, f2Pts, plot, sysRpmColor, false, true);
                 if (f1Pts != null && hl != 4) DrawSeriesLine(g, f1Pts, plot, apuRpmColor, false, true);
                 if (ambPts != null && hl != 9) DrawSeriesLine(g, ambPts, plot, ambColor, false, false);
@@ -1198,6 +1246,7 @@ namespace MiniFanControl
                 else if (hl == 4 && f1Pts != null) DrawSeriesLine(g, f1Pts, plot, apuRpmColor, true, false);
                 else if (hl == 5 && f2Pts != null) DrawSeriesLine(g, f2Pts, plot, sysRpmColor, true, false);
                 else if (hl >= 10 && hl <= 13 && exPts[hl - 10] != null) DrawSeriesLine(g, exPts[hl - 10], plot, extraFanColors[hl - 10], true, false);
+                else if (hl == 14 && gpuFanPts != null) DrawSeriesLine(g, gpuFanPts, plot, gpuFanColor, true, false);
 
                 // Endpoint trace badges anchored to the right tip of each curve
                 List<CanvasEndpointBadge> badges = new List<CanvasEndpointBadge>();
@@ -1324,9 +1373,12 @@ namespace MiniFanControl
                         ? (memClock > 0 ? string.Format("RAM {0} {1}% @ {2}MHz{3}", hTempPart, hRamLoad, memClock, hPwrPart) : string.Format("RAM {0} {1}%{2}", hTempPart, hRamLoad, hPwrPart))
                         : (memClock > 0 ? string.Format("RAM {0}% @ {1}MHz{2}", hRamLoad, memClock, hPwrPart) : string.Format("RAM {0}%{1}", hRamLoad, hPwrPart));
 
+                    string f1HudLbl = UseCpuFanLabel ? "CPU Fan" : "APU";
+                    string f2HudLbl = !string.IsNullOrEmpty(SecondaryFanShortLabel) ? SecondaryFanShortLabel : "Sys";
+                    string gpuHudLbl = Status.IsDiscreteGpu ? "GPU" : "iGPU";
                     string fclkPart = (ShowFabricClock && hFclk > 0) ? string.Format(" • FCLK {0}MHz", hFclk) : "";
                     string ambPart = hAmb > 0 ? string.Format(" • Chas {0}{1}", TelemetrySessionStats.ToDisplayTemp(hAmb, UseFahrenheit), tUnit) : "";
-                    string sysPart = (HasDualFans && hF2 > 0) ? string.Format(" • Sys {0} RPM", hF2) : "";
+                    string sysPart = (HasDualFans && hF2 > 0) ? string.Format(" • {0} {1} RPM", f2HudLbl, hF2) : "";
                     StringBuilder exHudSb = new StringBuilder();
                     for (int ex = 0; ex < extraFanCount; ex++)
                     {
@@ -1346,13 +1398,13 @@ namespace MiniFanControl
                         }
                     }
 
-                    string hud = string.Format("{0}  |  CPU {1}{11} • iGPU {2}{11} • {3}{4} • NVMe {5}{11}{6} • Pwr {7}W{8} • APU {9} RPM{10}{12}",
+                    string hud = string.Format("{0}  |  CPU {1}{11} • {13} {2}{11} • {3}{4} • NVMe {5}{11}{6} • Pwr {7}W{8} • {14} {9} RPM{10}{12}",
                         secAgo == 0 ? (IsPaused ? "Frozen" : "Now") : "-" + secAgo + "s",
                         TelemetrySessionStats.ToDisplayTemp(hCpu, UseFahrenheit),
                         TelemetrySessionStats.ToDisplayTemp(hGpu, UseFahrenheit),
                         hRamStr, fclkPart,
                         TelemetrySessionStats.ToDisplayTemp(hNvme, UseFahrenheit),
-                        hNvmePwrPart, hPwr, ambPart, hF1, sysPart, tUnit, exHudSb.ToString());
+                        hNvmePwrPart, hPwr, ambPart, hF1, sysPart, tUnit, exHudSb.ToString(), gpuHudLbl, f1HudLbl);
 
                     Size hudSz = TextRenderer.MeasureText(g, hud, HudFont, new Size(520, 24), TextFormatFlags.NoPadding);
                     int boxW = hudSz.Width + 12;

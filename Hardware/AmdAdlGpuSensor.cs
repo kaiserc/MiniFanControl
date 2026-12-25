@@ -11,6 +11,9 @@ namespace MiniFanControl
         private const int ADL_PMLOG_CLK_MEMCLK           = 2;
         private const int ADL_PMLOG_CLK_SOCCLK          = 3;
         private const int ADL_PMLOG_TEMPERATURE_EDGE     = 8;
+        private const int ADL_PMLOG_TEMPERATURE_MEM      = 9;
+        private const int ADL_PMLOG_FAN_RPM              = 14;
+        private const int ADL_PMLOG_FAN_PERCENTAGE       = 15;
         private const int ADL_PMLOG_SOC_VOLTAGE          = 16;
         private const int ADL_PMLOG_SOC_POWER            = 17;
         private const int ADL_PMLOG_SOC_CURRENT          = 18;
@@ -129,13 +132,23 @@ namespace MiniFanControl
 
         private static int ReadSensorVal(int[] sensors, int id, int minVal, int maxVal)
         {
+            int val;
+            return TryReadSensorVal(sensors, id, minVal, maxVal, out val) ? val : 0;
+        }
+
+        private static bool TryReadSensorVal(int[] sensors, int id, int minVal, int maxVal, out int value)
+        {
+            value = 0;
             if (sensors == null || id < 0 || (id * 2 + 1) >= sensors.Length)
-                return 0;
+                return false;
             int supported = sensors[id * 2];
             int val = sensors[id * 2 + 1];
             if (supported != 0 && val >= minVal && val <= maxVal)
-                return val;
-            return 0;
+            {
+                value = val;
+                return true;
+            }
+            return false;
         }
 
         public void ReadTelemetry(out int igpuTemp, out int apuPowerWatts)
@@ -212,6 +225,39 @@ namespace MiniFanControl
             out int gfxCurrentAmps,
             out int socCurrentAmps)
         {
+            int gpuMemTemp, gpuFanRpm, gpuFanPct;
+            bool gpuFanSupported;
+            ReadTelemetryDetailed(out igpuTemp, out adlCpuTemp, out apuPowerWatts, out cpuPowerWatts, out gfxPowerWatts, out socPowerWatts,
+                out apuPowerLimitWatts, out cpuClockMhz, out gfxClockMhz, out gfxActivityPct, out gfxVoltageMv, out powerSource,
+                out memClockMhz, out gpuHotspotTemp, out npuClockMhz, out npuActivityPct, out fclkMhz, out gfxCurrentAmps, out socCurrentAmps,
+                out gpuMemTemp, out gpuFanRpm, out gpuFanPct, out gpuFanSupported);
+        }
+
+        public void ReadTelemetryDetailed(
+            out int igpuTemp,
+            out int adlCpuTemp,
+            out int apuPowerWatts,
+            out int cpuPowerWatts,
+            out int gfxPowerWatts,
+            out int socPowerWatts,
+            out int apuPowerLimitWatts,
+            out int cpuClockMhz,
+            out int gfxClockMhz,
+            out int gfxActivityPct,
+            out int gfxVoltageMv,
+            out string powerSource,
+            out int memClockMhz,
+            out int gpuHotspotTemp,
+            out int npuClockMhz,
+            out int npuActivityPct,
+            out int fclkMhz,
+            out int gfxCurrentAmps,
+            out int socCurrentAmps,
+            out int gpuMemTemp,
+            out int gpuFanRpm,
+            out int gpuFanPct,
+            out bool gpuFanSupported)
+        {
             igpuTemp = 0;
             adlCpuTemp = 0;
             apuPowerWatts = 0;
@@ -230,6 +276,10 @@ namespace MiniFanControl
             fclkMhz = 0;
             gfxCurrentAmps = 0;
             socCurrentAmps = 0;
+            gpuMemTemp = 0;
+            gpuFanRpm = 0;
+            gpuFanPct = -1;
+            gpuFanSupported = false;
             powerSource = "";
             EnsureInitialized();
             if (_context == IntPtr.Zero || _numAdapters <= 0)
@@ -256,13 +306,26 @@ namespace MiniFanControl
                         }
 
                         gpuHotspotTemp = ReadSensorVal(pm.sensors, ADL_PMLOG_TEMPERATURE_HOTSPOT, 1, 140);
+                        gpuMemTemp = ReadSensorVal(pm.sensors, ADL_PMLOG_TEMPERATURE_MEM, 1, 130);
+                        int fanRpmVal;
+                        if (TryReadSensorVal(pm.sensors, ADL_PMLOG_FAN_RPM, 0, 7000, out fanRpmVal))
+                        {
+                            gpuFanRpm = fanRpmVal;
+                            gpuFanSupported = true;
+                        }
+                        int fanPctVal;
+                        if (TryReadSensorVal(pm.sensors, ADL_PMLOG_FAN_PERCENTAGE, 0, 100, out fanPctVal))
+                        {
+                            gpuFanPct = fanPctVal;
+                            gpuFanSupported = true;
+                        }
                         adlCpuTemp = ReadSensorVal(pm.sensors, ADL_PMLOG_TEMPERATURE_CPU, 1, 140);
-                        cpuPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_CPU_POWER, 1, 140);
-                        gfxPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_GFX_POWER, 1, 140);
-                        socPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SOC_POWER, 1, 80);
-                        apuPowerLimitWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SSAPU_POWERLIMIT, 10, 200);
+                        cpuPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_CPU_POWER, 1, 350);
+                        gfxPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_GFX_POWER, 1, 650);
+                        socPowerWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SOC_POWER, 1, 120);
+                        apuPowerLimitWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SSAPU_POWERLIMIT, 10, 650);
                         if (apuPowerLimitWatts == 0)
-                            apuPowerLimitWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SSTOTAL_POWERLIMIT, 10, 200);
+                            apuPowerLimitWatts = ReadSensorVal(pm.sensors, ADL_PMLOG_SSTOTAL_POWERLIMIT, 10, 650);
 
                         cpuClockMhz = ReadSensorVal(pm.sensors, ADL_PMLOG_CLK_CPUCLK, 100, 7000);
                         gfxClockMhz = ReadSensorVal(pm.sensors, ADL_PMLOG_CLK_GFXCLK, 50, 4500);
@@ -276,24 +339,24 @@ namespace MiniFanControl
 
                         // Tier 3: Silicon Currents and Fabric Clock
                         fclkMhz = ReadSensorVal(pm.sensors, ADL_PMLOG_CLK_FCLK, 100, 3600);
-                        gfxCurrentAmps = ReadSensorVal(pm.sensors, ADL_PMLOG_GFX_CURRENT, 0, 250);
-                        socCurrentAmps = ReadSensorVal(pm.sensors, ADL_PMLOG_SOC_CURRENT, 0, 100);
+                        gfxCurrentAmps = ReadSensorVal(pm.sensors, ADL_PMLOG_GFX_CURRENT, 0, 400);
+                        socCurrentAmps = ReadSensorVal(pm.sensors, ADL_PMLOG_SOC_CURRENT, 0, 150);
 
                         // 1. Check SmartShift Paired APU Power / Board Power / ASIC Power first
                         foreach (int pwrId in new[] { ADL_PMLOG_SSPAIRED_ASICPOWER, ADL_PMLOG_BOARD_POWER, ADL_PMLOG_ASIC_POWER })
                         {
-                            int p = ReadSensorVal(pm.sensors, pwrId, 1, 200);
+                            int p = ReadSensorVal(pm.sensors, pwrId, 1, 650);
                             if (p > 0)
                             {
                                 apuPowerWatts = p;
-                                powerSource = "AMD ADL2 SmartShift / SVI2 Package Sensor (atiadlxx.dll)";
+                                powerSource = "AMD ADL2 SmartShift / Board Power Sensor (atiadlxx.dll)";
                                 break;
                             }
                         }
 
                         // 2. Otherwise sum live SVI2 rails (CPU + GFX + SoC)
                         int railSum = cpuPowerWatts + gfxPowerWatts + socPowerWatts;
-                        if (apuPowerWatts == 0 && railSum > 0 && railSum <= 200)
+                        if (apuPowerWatts == 0 && railSum > 0 && railSum <= 650)
                         {
                             apuPowerWatts = railSum;
                             powerSource = "AMD ADL2 SVI2 Rail Sum (PMLOG_CPU + GFX + SOC)";

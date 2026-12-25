@@ -114,8 +114,39 @@ namespace MiniFanControl
                             TelemetrySessionStats.ToDisplayTemp(_sessionStats.AvgAmbientTemp, _useFahrenheit),
                             tUnit)
                         : "";
-                    return string.Format("Chassis Ambient Temperature (IT8613 Sensor 4): {0}{1}{2}\r\nLeft-click to toggle Live Trend • Right-click to reset peaks.",
-                        TelemetrySessionStats.ToDisplayTemp(_lastStatus.AmbientTemp, _useFahrenheit), tUnit, ambMinMax);
+                    string boardSrc = (_hw != null && _hw.IsActiveSuperIoNuvoton) ? "Motherboard Thermistor" : "IT8613 Sensor 4";
+                    StringBuilder csb = new StringBuilder();
+                    csb.AppendFormat("Chassis Ambient Temperature ({0}): {1}{2}{3}",
+                        boardSrc, TelemetrySessionStats.ToDisplayTemp(_lastStatus.AmbientTemp, _useFahrenheit), tUnit, ambMinMax);
+                    if (_lastStatus.PchTemp > 0)
+                    {
+                        string pchPeak = (_sessionStats != null && _sessionStats.MaxPchTemp > 0)
+                            ? string.Format(" (Min {0}{2} / Avg {1:0.0}{2} / Max {3}{2})",
+                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinPchTemp < int.MaxValue ? _sessionStats.MinPchTemp : _lastStatus.PchTemp, _useFahrenheit),
+                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.AvgPchTemp, _useFahrenheit),
+                                tUnit,
+                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxPchTemp, _useFahrenheit))
+                            : "";
+                        csb.AppendFormat("\r\nChipset / PCH Temperature: {0}{1}{2}",
+                            TelemetrySessionStats.ToDisplayTemp(_lastStatus.PchTemp, _useFahrenheit), tUnit, pchPeak);
+                    }
+                    if (_lastStatus.VrmTemp > 0)
+                    {
+                        csb.AppendFormat("\r\nVRM MOS Temperature: {0}{1}{2}",
+                            TelemetrySessionStats.ToDisplayTemp(_lastStatus.VrmTemp, _useFahrenheit), tUnit,
+                            _lastStatus.IsVrmEstimated ? " [Est]" : "");
+                    }
+                    csb.Append("\r\nLeft-click to toggle Live Trend • Right-click to reset peaks.");
+                    return csb.ToString();
+                }
+                if (tile.MetricKind >= 10 && tile.MetricKind <= 13 && _lastStatus.ExtraFans != null)
+                {
+                    int exIdx = tile.MetricKind - 10;
+                    if (exIdx >= 0 && exIdx < _lastStatus.ExtraFans.Length)
+                    {
+                        return _lastStatus.FormatExtraFanTooltip(_lastStatus.ExtraFans[exIdx], _hw != null ? _hw.Profile : null) +
+                            "\r\nLeft-click to spotlight on Live Trend • Click again to open its Tuning Tab.";
+                    }
                 }
             }
 
@@ -291,7 +322,11 @@ namespace MiniFanControl
                 if (_curveCanvas != null)
                 {
                     if (metricKind >= 10 && metricKind <= 13)
-                        _curveCanvas.EditFanId = metricKind - 7;
+                    {
+                        int targetFid = metricKind - 7;
+                        _curveCanvas.EditFanId = targetFid;
+                        if (_controller != null) _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(targetFid);
+                    }
                     else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
                         _curveCanvas.EditFanId = 2;
                     else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
@@ -313,7 +348,11 @@ namespace MiniFanControl
                     // RAM (7), NVMe (6), and Sys Fan (5) -> Sys Fan (dual-fan systems);
                     // CPU (1), iGPU (2), and APU Fan (4) -> APU Fan.
                     if (metricKind >= 10 && metricKind <= 13)
-                        _curveCanvas.EditFanId = metricKind - 7;
+                    {
+                        int targetFid = metricKind - 7;
+                        _curveCanvas.EditFanId = targetFid;
+                        if (_controller != null) _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(targetFid);
+                    }
                     else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
                         _curveCanvas.EditFanId = 2;
                     else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
@@ -396,12 +435,28 @@ namespace MiniFanControl
                 string cpuLoadRange = (_sessionStats.SampleCount > 0 && _sessionStats.MaxCpuLoad > 0)
                     ? string.Format("Load ▼{0}% ~{1:0}% ▲{2}%", _sessionStats.MinCpuLoad, _sessionStats.AvgCpuLoad, _sessionStats.MaxCpuLoad)
                     : string.Format("Load {0}%", st.CpuLoadPct);
-                string cpuRailPart = st.CpuPowerWatts > 0 ? string.Format(" • CPU ~{0}W", st.CpuPowerWatts) : "";
-                string cpuDetail2 = st.IsThermalThrottling
-                    ? "⚠ Thermal Throttling Active"
-                    : (st.NpuActivityPct > 0 || st.NpuClockMhz > 0
-                        ? string.Format("Tctl/Tdie • NPU {0}% ({1} MHz)", st.NpuActivityPct, st.NpuClockMhz)
-                        : "Ryzen Package • Tctl/Tdie");
+                int effCpuW = st.EffectiveCpuPowerWatts;
+                string cpuRailPart = effCpuW > 0
+                    ? string.Format(st.CpuPackagePowerWatts > 0 ? " • CPU {0}W" : " • CPU ~{0}W", effCpuW)
+                    : "";
+                string cpuDetail2;
+                if (st.IsThermalThrottling)
+                {
+                    cpuDetail2 = "⚠ Thermal Throttling Active";
+                }
+                else if (st.NpuActivityPct > 0 || st.NpuClockMhz > 0)
+                {
+                    cpuDetail2 = string.Format("Tctl/Tdie • NPU {0}% ({1} MHz)", st.NpuActivityPct, st.NpuClockMhz);
+                }
+                else if (st.VcoreVolts > 0)
+                {
+                    string socPart = st.VsocVolts > 0 ? string.Format(" • VSOC {0:0.00}V", st.VsocVolts) : "";
+                    cpuDetail2 = string.Format("Tctl/Tdie • Vcore {0:0.00}V{1}", st.VcoreVolts, socPart);
+                }
+                else
+                {
+                    cpuDetail2 = "Ryzen Package • Tctl/Tdie";
+                }
                 Color cpuAlertCol = st.IsThermalThrottling ? pal.Warning : Color.Empty;
                 _cpuTile.UpdateMetric("CPU", cpuValTxt, cpuHeroFg, cpuPeakTxt, cpuSubTxt, cpuLoadRange + cpuRailPart, cpuDetail2,
                     cpuAlertCol, cpuAlertCol, string.Format("CPU Temperature: {0}", cpuValTxt));
@@ -421,15 +476,45 @@ namespace MiniFanControl
                 string gpuSubTxt = st.GfxClockMhz > 0
                     ? string.Format("{0}% • {1} MHz", st.GfxActivityPct, st.GfxClockMhz)
                     : (st.GfxActivityPct > 0 ? string.Format("{0}% Load", st.GfxActivityPct) : "0% • Idle");
-                string gpuLoadRange = (_sessionStats.SampleCount > 0 && _sessionStats.MaxGpuLoad > 0)
-                    ? string.Format("Load ▼{0}% ~{1:0}% ▲{2}%", _sessionStats.MinGpuLoad, _sessionStats.AvgGpuLoad, _sessionStats.MaxGpuLoad)
-                    : string.Format("Load {0}%", st.GfxActivityPct);
-                string gpuExtraPart = st.GpuHotspotTemp > 0
-                    ? string.Format(" • HS {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuHotspotTemp, _useFahrenheit))
-                    : (st.GfxPowerWatts > 0 ? string.Format(" • GFX ~{0}W", st.GfxPowerWatts) : "");
-                string gpuDrvPart = !string.IsNullOrEmpty(st.RadeonSoftwareVer) ? ("Adrenalin " + st.RadeonSoftwareVer) : (!string.IsNullOrEmpty(st.GpuName) ? st.GpuName : "Radeon 780M");
-                string gpuFeatPart = !string.IsNullOrEmpty(st.RadeonFeaturesSummary) ? (" • " + st.RadeonFeaturesSummary) : "";
-                _gpuTile.UpdateMetric(gpuLbl, gpuValTxt, gpuHeroFg, gpuPeakTxt, gpuSubTxt, gpuLoadRange + gpuExtraPart, gpuDrvPart + gpuFeatPart,
+                string gpuDetail1;
+                string gpuDetail2;
+                if (st.IsDiscreteGpu && (st.GpuHotspotTemp > 0 || st.GpuMemTemp > 0 || st.GpuFanSupported))
+                {
+                    List<string> d1Parts = new List<string>(3);
+                    if (st.GpuHotspotTemp > 0)
+                        d1Parts.Add(string.Format("HS {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuHotspotTemp, _useFahrenheit)));
+                    if (st.GpuMemTemp > 0)
+                        d1Parts.Add(string.Format("VRAM {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuMemTemp, _useFahrenheit)));
+                    if (st.GpuFanSupported)
+                    {
+                        string pctSuffix = st.GpuFanPct >= 0 ? string.Format(" ({0}%)", st.GpuFanPct) : "";
+                        d1Parts.Add(string.Format("Fan {0} RPM{1}", st.GpuFanRpm, pctSuffix));
+                    }
+                    gpuDetail1 = string.Join(" • ", d1Parts.ToArray());
+
+                    List<string> d2Parts = new List<string>(3);
+                    int effGpuW = st.EffectiveGpuPowerWatts;
+                    if (effGpuW > 0) d2Parts.Add(string.Format("GPU {0}W", effGpuW));
+                    if (st.GfxVoltageMv > 0) d2Parts.Add(string.Format("{0}mV", st.GfxVoltageMv));
+                    if (!string.IsNullOrEmpty(st.RadeonFeaturesSummary)) d2Parts.Add(st.RadeonFeaturesSummary);
+                    else if (!string.IsNullOrEmpty(st.RadeonSoftwareVer)) d2Parts.Add("Adrenalin " + st.RadeonSoftwareVer);
+                    else if (!string.IsNullOrEmpty(st.GpuName)) d2Parts.Add(st.GpuName);
+                    gpuDetail2 = d2Parts.Count > 0 ? string.Join(" • ", d2Parts.ToArray()) : (st.GpuName ?? "Discrete GPU");
+                }
+                else
+                {
+                    string gpuLoadRange = (_sessionStats.SampleCount > 0 && _sessionStats.MaxGpuLoad > 0)
+                        ? string.Format("Load ▼{0}% ~{1:0}% ▲{2}%", _sessionStats.MinGpuLoad, _sessionStats.AvgGpuLoad, _sessionStats.MaxGpuLoad)
+                        : string.Format("Load {0}%", st.GfxActivityPct);
+                    string gpuExtraPart = st.GpuHotspotTemp > 0
+                        ? string.Format(" • HS {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuHotspotTemp, _useFahrenheit))
+                        : (st.GfxPowerWatts > 0 ? string.Format(" • GFX ~{0}W", st.GfxPowerWatts) : "");
+                    string gpuDrvPart = !string.IsNullOrEmpty(st.RadeonSoftwareVer) ? ("Adrenalin " + st.RadeonSoftwareVer) : (!string.IsNullOrEmpty(st.GpuName) ? st.GpuName : "Radeon 780M");
+                    string gpuFeatPart = !string.IsNullOrEmpty(st.RadeonFeaturesSummary) ? (" • " + st.RadeonFeaturesSummary) : "";
+                    gpuDetail1 = gpuLoadRange + gpuExtraPart;
+                    gpuDetail2 = gpuDrvPart + gpuFeatPart;
+                }
+                _gpuTile.UpdateMetric(gpuLbl, gpuValTxt, gpuHeroFg, gpuPeakTxt, gpuSubTxt, gpuDetail1, gpuDetail2,
                     Color.Empty, Color.Empty, string.Format("{0} Temperature: {1}", gpuLbl, gpuValTxt));
             }
 
@@ -514,48 +599,101 @@ namespace MiniFanControl
                     Color.Empty, Color.Empty, string.Format("Storage Temperature: {0}", nvmeValTxt));
             }
 
-            // 5. APU Power Tile (Row 2, Col 0)
+            // 5. APU Power / Desktop Total Power Tile (Row 2, Col 0)
             if (_pwrTile != null)
             {
-                string pwrValTxt = st.ApuPowerWatts > 0 ? string.Format("{0}W", st.ApuPowerWatts) : "--W";
+                bool desktopPowerTile = st.IsDiscreteGpu;
+                int displayPowerW = desktopPowerTile ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
+                string pwrTitle = desktopPowerTile ? "TOTAL POWER" : "POWER";
+                string pwrValTxt = displayPowerW > 0 ? string.Format("{0}W", displayPowerW) : "--W";
                 string pwrPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxPowerWatts > 0)
                     ? string.Format("▼{0}W ~{1:0}W ▲{2}W", _sessionStats.MinPowerWatts, _sessionStats.AvgPowerWatts, _sessionStats.MaxPowerWatts)
                     : "";
-                string pwrSubTxt = st.ApuPowerLimitWatts > 0
-                    ? string.Format("/ {0}W Limit", st.ApuPowerLimitWatts)
-                    : (st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit) : "Package");
-                string pwrDetail1 = (st.CpuPowerWatts > 0 || st.GfxPowerWatts > 0 || st.SocPowerWatts > 0)
-                    ? string.Format("CPU {0}W • GFX {1}W • SoC {2}W", st.CpuPowerWatts, st.GfxPowerWatts, st.SocPowerWatts)
-                    : (st.ApuPowerWatts > 0 && st.ApuPowerLimitWatts > 0
-                        ? string.Format("{0}% of {1}W TDP Budget", Math.Min(999, (int)Math.Round(st.ApuPowerWatts * 100.0 / st.ApuPowerLimitWatts)), st.ApuPowerLimitWatts)
-                        : (st.IsApuPowerEstimated ? "Estimated TDP Envelope" : ((st.IsDiscreteGpu || readOnlyMonitor) ? "Package / Board Rail" : "APU Package Rail")));
+                string pwrSubTxt;
+                string pwrDetail1;
                 string pwrDetail2;
-                if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
+                if (desktopPowerTile)
                 {
-                    string vrmPart = st.VrmTemp > 0 ? string.Format(" • VRM {0}°", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit)) : "";
-                    pwrDetail2 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart);
-                }
-                else if (st.VrmTemp > 0)
-                {
-                    pwrDetail2 = string.Format("VRM {0}{1}{2}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit, st.IsVrmEstimated ? " [Est]" : "");
-                }
-                else if (st.DcInputVolts > 0.1)
-                {
-                    pwrDetail2 = string.Format("DC Input Rail {0:0.0}V", st.DcInputVolts);
+                    int effCpuW = st.EffectiveCpuPowerWatts;
+                    int effGpuW = st.EffectiveGpuPowerWatts;
+                    if (effCpuW > 0 && effGpuW > 0)
+                        pwrSubTxt = string.Format("CPU {0}W • GPU {1}W", effCpuW, effGpuW);
+                    else if (effGpuW > 0 && st.ApuPowerLimitWatts > 0)
+                        pwrSubTxt = string.Format("GPU {0}W / {1}W", effGpuW, st.ApuPowerLimitWatts);
+                    else if (effGpuW > 0)
+                        pwrSubTxt = string.Format("GPU {0}W", effGpuW);
+                    else
+                        pwrSubTxt = st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit) : "System";
+
+                    List<string> railParts = new List<string>(3);
+                    if (st.Rail12V > 0) railParts.Add(string.Format("+12V {0:0.00}V", st.Rail12V));
+                    if (st.Rail5V > 0) railParts.Add(string.Format("+5V {0:0.00}V", st.Rail5V));
+                    if (st.Rail33V > 0) railParts.Add(string.Format("+3.3V {0:0.00}V", st.Rail33V));
+                    if (railParts.Count > 0)
+                    {
+                        pwrDetail1 = string.Join(" • ", railParts.ToArray());
+                    }
+                    else
+                    {
+                        double auxW = Math.Max(0.0, st.RamPowerWatts) + Math.Max(0.0, st.NvmePowerWatts);
+                        if (effCpuW > 0 && effGpuW > 0)
+                            pwrDetail1 = auxW > 0.2
+                                ? string.Format("CPU {0}W • GPU {1}W • RAM+SSD ~{2:0.0}W", effCpuW, effGpuW, auxW)
+                                : string.Format("CPU {0}W • GPU {1}W", effCpuW, effGpuW);
+                        else if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
+                            pwrDetail1 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps);
+                        else
+                            pwrDetail1 = "Measured Component Power";
+                    }
+
+                    List<string> d2Parts = new List<string>(3);
+                    if (st.VcoreVolts > 0) d2Parts.Add(string.Format("Vcore {0:0.00}V", st.VcoreVolts));
+                    if (st.VsocVolts > 0) d2Parts.Add(string.Format("VSOC {0:0.00}V", st.VsocVolts));
+                    double auxTotalW = Math.Max(0.0, st.RamPowerWatts) + Math.Max(0.0, st.NvmePowerWatts);
+                    if (d2Parts.Count < 2 && auxTotalW > 0.2)
+                        d2Parts.Add(string.Format("RAM+SSD ~{0:0.0}W", auxTotalW));
+                    if (st.VrmTemp > 0)
+                        d2Parts.Add(string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit));
+                    pwrDetail2 = d2Parts.Count > 0 ? string.Join(" • ", d2Parts.ToArray()) : "CPU + GPU + RAM + NVMe";
                 }
                 else
                 {
-                    pwrDetail2 = st.PowerSource ?? "AC Power";
+                    pwrSubTxt = st.ApuPowerLimitWatts > 0
+                        ? string.Format("/ {0}W Limit", st.ApuPowerLimitWatts)
+                        : (st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit) : "Package");
+                    pwrDetail1 = (st.CpuPowerWatts > 0 || st.GfxPowerWatts > 0 || st.SocPowerWatts > 0)
+                        ? string.Format("CPU {0}W • GFX {1}W • SoC {2}W", st.CpuPowerWatts, st.GfxPowerWatts, st.SocPowerWatts)
+                        : (st.ApuPowerWatts > 0 && st.ApuPowerLimitWatts > 0
+                            ? string.Format("{0}% of {1}W TDP Budget", Math.Min(999, (int)Math.Round(st.ApuPowerWatts * 100.0 / st.ApuPowerLimitWatts)), st.ApuPowerLimitWatts)
+                            : (st.IsApuPowerEstimated ? "Estimated TDP Envelope" : (readOnlyMonitor ? "Package / Board Rail" : "APU Package Rail")));
+                    if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
+                    {
+                        string vrmPart = st.VrmTemp > 0 ? string.Format(" • VRM {0}°", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit)) : "";
+                        pwrDetail2 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart);
+                    }
+                    else if (st.VrmTemp > 0)
+                    {
+                        pwrDetail2 = string.Format("VRM {0}{1}{2}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit, st.IsVrmEstimated ? " [Est]" : "");
+                    }
+                    else if (st.DcInputVolts > 0.1)
+                    {
+                        pwrDetail2 = string.Format("DC Input Rail {0:0.0}V", st.DcInputVolts);
+                    }
+                    else
+                    {
+                        pwrDetail2 = st.PowerSource ?? "AC Power";
+                    }
                 }
-                _pwrTile.UpdateMetric("POWER", pwrValTxt, tempFg, pwrPeakTxt, pwrSubTxt, pwrDetail1, pwrDetail2,
-                    Color.Empty, Color.Empty, string.Format("APU Power: {0}", pwrValTxt));
+                _pwrTile.UpdateMetric(pwrTitle, pwrValTxt, tempFg, pwrPeakTxt, pwrSubTxt, pwrDetail1, pwrDetail2,
+                    Color.Empty, Color.Empty, string.Format("{0}: {1}", desktopPowerTile ? "Total Power" : "APU Power", pwrValTxt));
             }
 
-            // 6. Chassis / VRM / Live FPS Tile (Row 2, Col 1)
+            // 6. Chassis / VRM / PCH / Live FPS Tile (Row 2, Col 1)
             if (_ambientTile != null)
             {
                 string ambValTxt = st.AmbientTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.AmbientTemp, _useFahrenheit), tUnit) : "N/A";
-                Color ambHeroFg = ResolveThermalHeroColor(st.AmbientTemp, 45, 55, tempFg, pal);
+                bool desktopChassis = st.IsDiscreteGpu || (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
+                Color ambHeroFg = ResolveThermalHeroColor(st.AmbientTemp, desktopChassis ? 55 : 45, desktopChassis ? 65 : 55, tempFg, pal);
                 string ambPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxAmbientTemp > 0)
                     ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
                         TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinAmbientTemp, _useFahrenheit),
@@ -564,14 +702,26 @@ namespace MiniFanControl
                     : "";
                 string ambSubTxt = st.RtssFps > 0
                     ? string.Format("{0} FPS ({1:0.0}ms)", st.RtssFps, st.RtssFrametimeMs)
-                    : (st.VrmTemp > 0
-                        ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit)
-                        : (st.IsAmbientEstimated ? "Ambient [Est]" : "Board Ambient"));
+                    : (st.PchTemp > 0
+                        ? string.Format("PCH {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.PchTemp, _useFahrenheit), tUnit)
+                        : (st.VrmTemp > 0
+                            ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit)
+                            : (st.IsAmbientEstimated ? "Ambient [Est]" : "Board Ambient")));
                 string ambDetail1;
                 if (st.RtssFps > 0)
                 {
                     string lowPart = st.RtssP01LowFps > 0 ? string.Format(" • 0.1% {0}", st.RtssP01LowFps) : "";
                     ambDetail1 = string.Format("FPS ▼{0} ~{1:0} ▲{2}{3}", _sessionStats.MinFps, _sessionStats.AvgFps, _sessionStats.MaxFps, lowPart);
+                }
+                else if (st.PchTemp > 0 && st.VrmTemp > 0)
+                {
+                    int vrmPk = (_sessionStats.MaxVrmTemp > 0) ? _sessionStats.MaxVrmTemp : st.VrmTemp;
+                    int pchPk = (_sessionStats.MaxPchTemp > 0) ? _sessionStats.MaxPchTemp : st.PchTemp;
+                    ambDetail1 = string.Format("VRM {0}° (▲{1}°) • PCH {2}° (▲{3}°)",
+                        TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit),
+                        TelemetrySessionStats.ToDisplayTemp(vrmPk, _useFahrenheit),
+                        TelemetrySessionStats.ToDisplayTemp(st.PchTemp, _useFahrenheit),
+                        TelemetrySessionStats.ToDisplayTemp(pchPk, _useFahrenheit));
                 }
                 else if (st.VrmTemp > 0 && _sessionStats.MaxVrmTemp > 0)
                 {
@@ -599,53 +749,106 @@ namespace MiniFanControl
                     Color.Empty, Color.Empty, string.Format("Chassis Ambient Temperature: {0}", ambValTxt));
             }
 
-            // 7. APU Fan Tile (Row 2, Col 2)
+            // 7. APU / CPU Fan Tile (Row 2, Col 2)
+            bool useCpuFanLbl = UseDesktopCpuFanLabel;
+            string secFanLbl = SecondaryFanDisplayName;
+            if (_statusApuStaticLbl != null)
+            {
+                string sApuTxt = useCpuFanLbl ? "CPU Fan:" : "APU Fan:";
+                if (_statusApuStaticLbl.Text != sApuTxt) _statusApuStaticLbl.Text = sApuTxt;
+            }
+            if (_statusSysStaticLbl != null)
+            {
+                string sSysTxt = (secFanLbl != "Sys Fan") ? (secFanLbl + ":") : "Sys Fan:";
+                if (_statusSysStaticLbl.Text != sSysTxt) _statusSysStaticLbl.Text = sSysTxt;
+            }
+            if (_fan1SliderStaticLbl != null)
+            {
+                string sl1Txt = useCpuFanLbl ? "CPU Fan:" : "APU / CPU Fan:";
+                if (_fan1SliderStaticLbl.Text != sl1Txt) _fan1SliderStaticLbl.Text = sl1Txt;
+            }
+            if (_fan2SliderStaticLbl != null)
+            {
+                string sl2Txt = (secFanLbl != "Sys Fan") ? (secFanLbl + ":") : "Sys / RAM Fan:";
+                if (_fan2SliderStaticLbl.Text != sl2Txt) _fan2SliderStaticLbl.Text = sl2Txt;
+            }
+            if (_curveCanvas != null)
+            {
+                bool canvasLblChanged = (_curveCanvas.UseCpuFanLabel != useCpuFanLbl || _curveCanvas.SecondaryFanLabel != secFanLbl);
+                _curveCanvas.UseCpuFanLabel = useCpuFanLbl;
+                _curveCanvas.SecondaryFanLabel = secFanLbl;
+                if (canvasLblChanged) _curveCanvas.Invalidate();
+            }
+            if (_liveCanvas != null)
+            {
+                string secPillTag = (secFanLbl != "Sys Fan") ? LiveTelemetryCanvas.FormatShortFanPillLabel(secFanLbl, 2) : "Sys";
+                _liveCanvas.UseCpuFanLabel = useCpuFanLbl;
+                _liveCanvas.SecondaryFanShortLabel = secPillTag;
+            }
+            if (_overlayForm != null)
+            {
+                _overlayForm.UseCpuFanLabel = useCpuFanLbl;
+            }
+
             if (_fan1Tile != null)
             {
+                FanChannelDescriptor ch1Desc = (_hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
+                    ? _hw.Profile.GetFanChannel(1) : null;
+                string f1Title = (ch1Desc != null && !string.IsNullOrEmpty(ch1Desc.Label))
+                    ? ch1Desc.Label
+                    : (useCpuFanLbl ? "CPU FAN" : "APU FAN");
+                string f1CoolerPrefix = useCpuFanLbl ? "CPU Cooler" : "APU / CPU Cooler";
                 string f1ValTxt = (readOnlyMonitor && st.Fan1Rpm == 0) ? "-- RPM" : string.Format("{0} RPM", st.Fan1Rpm);
                 string fan1PeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxFan1Rpm > 0)
                     ? string.Format("▼{0} ~{1:0} ▲{2}", _sessionStats.MinFan1Rpm, _sessionStats.AvgFan1Rpm, _sessionStats.MaxFan1Rpm)
                     : "";
                 string fan1Detail1 = readOnlyMonitor
-                    ? "APU / CPU Cooler • Motherboard Controlled"
+                    ? (f1CoolerPrefix + " • Motherboard Controlled")
                     : (_emergencyThermalActive
-                        ? "APU / CPU Cooler • Thermal Throttling"
+                        ? (f1CoolerPrefix + " • Thermal Throttling")
                         : (biosAutoActive
-                            ? "APU / CPU Cooler • BIOS Auto (Hands-Off)"
+                            ? (f1CoolerPrefix + " • BIOS Auto (Hands-Off)")
                             : (_apuManualOverride
-                                ? "APU / CPU Cooler • Manual Override"
-                                : (st.Fan1Manual == 0 ? "APU / CPU Cooler • BIOS Auto" : "APU / CPU Cooler • Active Curve"))));
+                                ? (f1CoolerPrefix + " • Manual Override")
+                                : (st.Fan1Manual == 0 ? (f1CoolerPrefix + " • BIOS Auto") : (f1CoolerPrefix + " • Active Curve")))));
                 string fan1Detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : apuModeName;
-                _fan1Tile.UpdateMetric("APU FAN", f1ValTxt, tempFg, fan1PeakTxt, _pct1Label.Text, fan1Detail1, fan1Detail2,
-                    _pct1Label.ForeColor, readOnlyMonitor ? dimText : tempFg, string.Format("APU Fan Speed: {0} RPM", st.Fan1Rpm));
+                _fan1Tile.UpdateMetric(f1Title, f1ValTxt, tempFg, fan1PeakTxt, _pct1Label.Text, fan1Detail1, fan1Detail2,
+                    _pct1Label.ForeColor, readOnlyMonitor ? dimText : tempFg, string.Format("{0} Speed: {1} RPM", f1Title, st.Fan1Rpm));
             }
 
             // 8. Sys Fan Tile (Row 2, Col 3)
             if (_fan2Tile != null)
             {
+                FanChannelDescriptor ch2Desc = (_hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
+                    ? _hw.Profile.GetFanChannel(2) : null;
+                string f2Title = (ch2Desc != null && !string.IsNullOrEmpty(ch2Desc.Label))
+                    ? ch2Desc.Label
+                    : "SYS FAN";
+                bool f2ReadOnlyChannel = (ch2Desc != null && !ch2Desc.IsWritable);
+                string f2CoolerPrefix = useCpuFanLbl ? "Chassis Fan" : "RAM / NVMe Cooler";
                 string f2ValTxt = !_hasDualFans ? "N/A" : (st.Fan2Rpm > 0 ? string.Format("{0} RPM", st.Fan2Rpm) : "-- RPM");
                 string fan2PeakTxt = (_hasDualFans && _sessionStats.SampleCount > 0 && _sessionStats.MaxFan2Rpm > 0)
                     ? string.Format("▼{0} ~{1:0} ▲{2}", _sessionStats.MinFan2Rpm, _sessionStats.AvgFan2Rpm, _sessionStats.MaxFan2Rpm)
                     : "";
                 string fan2Detail1 = !_hasDualFans
                     ? "Single-Fan Chassis"
-                    : (readOnlyMonitor
-                        ? "System Fan • Motherboard Controlled"
+                    : ((readOnlyMonitor || f2ReadOnlyChannel)
+                        ? (f2ReadOnlyChannel ? "Protected Header • Motherboard Controlled" : "System Fan • Motherboard Controlled")
                         : (_emergencyThermalActive
-                            ? "RAM / NVMe Cooler • Thermal Throttling"
+                            ? (f2CoolerPrefix + " • Thermal Throttling")
                             : (biosAutoActive
-                                ? "RAM / NVMe Cooler • BIOS Auto (Hands-Off)"
+                                ? (f2CoolerPrefix + " • BIOS Auto (Hands-Off)")
                                 : (_sysManualOverride
-                                    ? "RAM / NVMe Cooler • Manual Override"
-                                    : (st.Fan2Manual == 0 ? "RAM / NVMe Cooler • BIOS Auto" : "RAM / NVMe Cooler • Active Curve")))));
-                string fan2Detail2 = !_hasDualFans ? "Disabled" : (readOnlyMonitor ? "Safe Read-Only Mode" : sysModeName);
-                _fan2Tile.UpdateMetric("SYS FAN", f2ValTxt, tempFg, fan2PeakTxt, _pct2Label.Text, fan2Detail1, fan2Detail2,
-                    _pct2Label.ForeColor, (!_hasDualFans || readOnlyMonitor) ? dimText : tempFg,
-                    !_hasDualFans ? "System Fan: Disabled" : string.Format("System Fan Speed: {0} RPM", st.Fan2Rpm));
+                                    ? (f2CoolerPrefix + " • Manual Override")
+                                    : (st.Fan2Manual == 0 ? (f2CoolerPrefix + " • BIOS Auto") : (f2CoolerPrefix + " • Active Curve"))))));
+                string fan2Detail2 = !_hasDualFans ? "Disabled" : (readOnlyMonitor ? "Safe Read-Only Mode" : (f2ReadOnlyChannel ? "Read-Only (Protected)" : sysModeName));
+                _fan2Tile.UpdateMetric(f2Title, f2ValTxt, tempFg, fan2PeakTxt, _pct2Label.Text, fan2Detail1, fan2Detail2,
+                    _pct2Label.ForeColor, (!_hasDualFans || readOnlyMonitor || f2ReadOnlyChannel) ? dimText : tempFg,
+                    !_hasDualFans ? "System Fan: Disabled" : string.Format("{0} Speed: {1} RPM", f2Title, st.Fan2Rpm));
             }
 
             // 9. Dedicated Extra Fan Readout Tiles (Row 3 in Advanced Mode — Fans 3..6 right after SYS FAN)
-            int extraCount = (st.ExtraFans != null) ? Math.Min(4, st.ExtraFans.Length) : 0;
+            int extraCount = (st.ExtraFans != null) ? Math.Min(4, st.ExtraFans.Length) : (_demoMode ? 0 : _visibleExtraFanCount);
             bool extraLayoutChanged = (extraCount != _visibleExtraFanCount);
             if (extraLayoutChanged)
             {
@@ -676,7 +879,7 @@ namespace MiniFanControl
                         : ((_sessionStats.SampleCount > 0 && maxR > 0 && minR < int.MaxValue)
                             ? string.Format("▼{0} ~{1:0} ▲{2}", minR, avgR, maxR)
                             : "");
-                    bool isExManual = (_controller != null && _controller.IsExtraFanManual(fid)) || ex.IsManual;
+                    bool isExManual = (_controller != null && _controller.IsExtraFanManual(fid));
                     FanCurveProfile exProf = (_controller != null ? _controller.GetExtraFanProfile(fid) : null) ?? _sysProfile;
                     string exModeName = exProf != null ? exProf.Name : sysModeName;
                     string exTag = ShortModeTag(exProf, exModeName);
@@ -688,9 +891,13 @@ namespace MiniFanControl
                                 ? "BIOS Auto"
                                 : (isExManual
                                     ? string.Format("{0}% (Man)", ex.DutyPct)
-                                    : string.Format("{0}% ({1})", ex.DutyPct, exTag))));
+                                    : (!ex.IsManual
+                                        ? string.Format("Auto ({0})", exTag)
+                                        : string.Format("{0}% ({1})", ex.DutyPct, exTag)))));
                     Color subCol = readOnlyMonitor ? dimText : (_emergencyThermalActive ? pal.Warning : (isExManual ? pal.Accent : pal.Success));
-                    string roleName = FanChannelDescriptor.GetDefaultLabel(fid, ex.Role);
+                    string roleName = (useCpuFanLbl && ex.Role == FanChannelRole.Aux)
+                        ? (ex.IsWritable ? "Chassis Fan" : "Protected Header")
+                        : FanChannelDescriptor.GetDefaultLabel(fid, ex.Role);
                     string detail1 = readOnlyMonitor
                         ? (roleName + " • Motherboard Controlled")
                         : (_emergencyThermalActive
@@ -699,14 +906,13 @@ namespace MiniFanControl
                                 ? (roleName + " • BIOS Auto")
                                 : (isExManual
                                     ? (roleName + " • Manual Override")
-                                    : (roleName + (!ex.HasTachometer ? " • PWM-Only Curve" : " • Active Curve")))));
+                                    : (!ex.IsManual
+                                        ? (roleName + " • BIOS Auto")
+                                        : (roleName + (!ex.HasTachometer ? " • PWM-Only Curve" : " • Active Curve"))))));
                     string detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : exModeName;
                     tile.UpdateMetric(shortLbl, heroVal, tempFg, peakTxt, subTxt, detail1, detail2,
                         subCol, readOnlyMonitor ? dimText : tempFg,
                         string.Format("{0}: {1}", shortLbl, heroVal));
-                    if (_uiToolTip != null)
-                        _uiToolTip.SetToolTip(tile, st.FormatExtraFanTooltip(ex, _hw != null ? _hw.Profile : null) +
-                            "\r\nLeft-click to spotlight on Live Trend • Click again to open its Tuning Tab.");
 
                     if (_extraFanSliderLabels[e] != null)
                     {
@@ -719,24 +925,28 @@ namespace MiniFanControl
                         if (_extraFanSliders[e].Value != targetSliderVal)
                             _extraFanSliders[e].Value = targetSliderVal;
                         if (_extraFanSliderPcts[e] != null)
-                            _extraFanSliderPcts[e].Text = isExManual ? string.Format("{0}%", targetSliderVal) : "Auto";
+                        {
+                            string nextPctTxt = isExManual ? string.Format("{0}%", targetSliderVal) : "Auto";
+                            if (_extraFanSliderPcts[e].Text != nextPctTxt)
+                                _extraFanSliderPcts[e].Text = nextPctTxt;
+                        }
                     }
                 }
             }
 
-            // Hide legacy cramped label in Advanced Mode (superseded by full Row 3 readout tiles);
-            // keep compact clickable summary only in Basic Mode when 3+ fans exist.
+            // Dedicated readout tiles now cover up to 6 active fans in both Basic Mode and Advanced Mode;
+            // only surface overflow fans (> 4 extra tiles) in the compact status-strip summary.
             if (_extraFansLabel != null)
             {
-                if (_basicDashboardMode && extraCount > 0 && st.ExtraFans != null)
+                if (st.ExtraFans != null && st.ExtraFans.Length > _extraFanTiles.Length)
                 {
                     StringBuilder exSb = new StringBuilder();
                     StringBuilder tipSb = new StringBuilder();
                     bool anyWritable = false;
-                    for (int i = 0; i < extraCount; i++)
+                    for (int i = _extraFanTiles.Length; i < st.ExtraFans.Length; i++)
                     {
                         FanChannelReading ex = st.ExtraFans[i];
-                        if (i > 0) exSb.Append("  |  ");
+                        if (i > _extraFanTiles.Length) exSb.Append("  |  ");
                         string shortLbl = !string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("FAN {0}", ex.FanId);
                         if (!ex.HasTachometer)
                             exSb.AppendFormat("{0}: {1}% PWM", shortLbl, ex.DutyPct);
@@ -1111,15 +1321,15 @@ namespace MiniFanControl
             };
             statusCard.Controls.Add(_pct1Label);
 
-            Label sysStaticLbl = AddStaticLabel(statusCard, "Sys Fan:", 630, 231, 64, 19);
+            Label sysStaticLbl = AddStaticLabel(statusCard, "Sys Fan:", 630, 231, 84, 19);
             sysStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _statusSysStaticLbl = sysStaticLbl;
             _pct2Label = new Label
             {
                 Text = "--",
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
-                Location = new Point(694, 231),
-                Size = new Size(248, 19),
+                Location = new Point(716, 231),
+                Size = new Size(340, 19),
                 AutoEllipsis = true
             };
             statusCard.Controls.Add(_pct2Label);
@@ -1341,7 +1551,7 @@ namespace MiniFanControl
             _autoTuneCustomBtn.Click += (s, e) => RunAutoTuneCurveInteractive(this, false);
             modeCard.Controls.Add(_autoTuneCustomBtn);
             _uiToolTip.SetToolTip(_autoTuneCustomBtn,
-                "Synthesizes an optimal 5-point APU + Sys fan curve tailored to your calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active BIOS Power Mode TDP envelope.\r\n⚠ Best run when your PC is idle with no heavy workloads running.");
+                "Synthesizes an optimal 5-point fan curve for the selected fan tab tailored to its calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active power envelope.\r\n⚠ Best run when your PC is idle with no heavy workloads running.");
 
             _addCustomBtn = new Button
             {
@@ -1455,7 +1665,16 @@ namespace MiniFanControl
             {
                 if (_controller != null)
                 {
-                    _controller.SetProfileTarget(_curveCanvas.EditSysFan ? _sysProfile : _apuProfile, _curveCanvas.EditSysFan);
+                    if (_curveCanvas.EditFanId >= 3)
+                    {
+                        FanCurveProfile exProf = _curveCanvas.ActiveExtraProfile ?? _controller.GetExtraFanProfile(_curveCanvas.EditFanId);
+                        if (exProf != null)
+                            _controller.SetExtraFanProfile(_curveCanvas.EditFanId, exProf);
+                    }
+                    else
+                    {
+                        _controller.SetProfileTarget(_curveCanvas.EditSysFan ? _sysProfile : _apuProfile, _curveCanvas.EditSysFan);
+                    }
                 }
                 SaveSettings();
                 UpdateCurveTabStyles();
@@ -1550,7 +1769,7 @@ namespace MiniFanControl
             _uiToolTip.SetToolTip(_calibBadgeLabel,
                 "Shows when your fans were last calibrated and their minimum anti-stall PWM %.\r\nClick to run the 3-pass real-time Fan Calibration Wizard.\r\n⚠ Fans drop to 0 RPM briefly during calibration — run when idle with no heavy load.");
 
-            AddStaticLabel(fanCard, "APU / CPU Fan:", 12, 10, 118, 24);
+            _fan1SliderStaticLbl = AddStaticLabel(fanCard, "APU / CPU Fan:", 12, 10, 118, 24);
             _fan1Slider = new ModernSlider
             {
                 Minimum = 0,
@@ -1600,7 +1819,7 @@ namespace MiniFanControl
             _fan1AutoBtn.Click += (s, e) => ApplyFan(1, 0);
             fanCard.Controls.Add(_fan1AutoBtn);
 
-            AddStaticLabel(fanCard, "Sys / RAM Fan:", 12, 46, 118, 24);
+            _fan2SliderStaticLbl = AddStaticLabel(fanCard, "Sys / RAM Fan:", 12, 46, 118, 24);
             _fan2Slider = new ModernSlider
             {
                 Minimum = 0,
@@ -2036,7 +2255,9 @@ namespace MiniFanControl
             if (_modeCardPanel == null || _optCardPanel == null)
                 return;
 
-            int extraTileShift = (!_basicDashboardMode && _visibleExtraFanCount > 0) ? 114 : 0;
+            int extraTileShift = _basicDashboardMode
+                ? ((_hasDualFans && _visibleExtraFanCount >= 2) ? 110 : 0)
+                : (_visibleExtraFanCount > 0 ? 114 : 0);
             int extraSliderRows = (!_basicDashboardMode && _visibleExtraFanCount > 0) ? ((_visibleExtraFanCount + 1) / 2) : 0;
             int fanCardHLogical = 84 + extraSliderRows * 34;
 
@@ -2236,8 +2457,8 @@ namespace MiniFanControl
                 if (_statusBarLabel != null)
                 {
                     _statusBarLabel.Text = basic
-                        ? "◉ Switched to Basic Mode (3-tile essentials + guided Calibrate & Auto-Tune)"
-                        : "✦ Switched to Advanced Mode (full 8-sensor telemetry, Live Trend, Perf, OSD Studio & manual sliders)";
+                        ? "◉ Switched to Basic Mode (CPU temp + all fans + guided Calibrate & Auto-Tune)"
+                        : "✦ Switched to Advanced Mode (full sensor telemetry, Live Trend, Perf, OSD Studio & manual sliders)";
                 }
             }
         }

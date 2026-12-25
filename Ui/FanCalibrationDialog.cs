@@ -71,12 +71,13 @@ namespace MiniFanControl
 
             Text = "MiniFanControl — Real-Time Fan Calibration";
             AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             MinimizeBox = true;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(556, 518);
+            ClientSize = new Size(820, 560);
+            MinimumSize = new Size(720, 520);
             BackColor = _palette.Bg;
             ForeColor = _palette.Text;
             Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
@@ -84,20 +85,23 @@ namespace MiniFanControl
             Color surface = _palette.Surface;
             Color accent  = _palette.Accent;
             Color dimFg   = _palette.TextDim;
-            int innerW = 528;
+            int innerW = 792;
+            bool isDesktopCpuFan = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
 
             string lastCalInfo = string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate)
                 ? "Current Status: Never calibrated (using default 30% minimum spin floor)."
-                : string.Format("Last Calibrated: {0}  •  Saved Floor: APU {1}% ({2} RPM) / Sys {3}% ({4} RPM)",
+                : string.Format("Last Calibrated: {0}  •  Saved Floor: {5} {1}% ({2} RPM) / Sys {3}% ({4} RPM)",
                     FanCurveProfile.LastCalibratedDate,
                     FanCurveProfile.ApuMinSpinPct, FanCurveProfile.ApuMaxRpm,
-                    FanCurveProfile.SysMinSpinPct, FanCurveProfile.SysMaxRpm);
+                    FanCurveProfile.SysMinSpinPct, FanCurveProfile.SysMaxRpm,
+                    isDesktopCpuFan ? "CPU" : "APU");
 
             Label introLbl = new Label
             {
                 Text = lastCalInfo + "\r\nWaits for full 0 RPM coast-down (up to 35s from 100%) and 5.0s+ stabilization per step (+2% margin).",
                 Location = new Point(14, 10),
                 Size = new Size(innerW, 34),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 ForeColor = dimFg,
                 UseMnemonic = false
             };
@@ -113,12 +117,14 @@ namespace MiniFanControl
             {
                 Location = new Point(14, 48),
                 Size = new Size(innerW, 54),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 BackColor = warnBg
             };
             safetyPanel.Paint += (s, e) =>
             {
                 Win11VisualStyle.DrawRoundedCardBorder(e.Graphics, safetyPanel.ClientRectangle, warnBorder, 8, 1.0f);
             };
+            safetyPanel.Resize += (s, e) => safetyPanel.Invalidate();
             Controls.Add(safetyPanel);
 
             Label safetyTitle = new Label
@@ -128,17 +134,19 @@ namespace MiniFanControl
                 ForeColor = warnHeaderFg,
                 Location = new Point(12, 6),
                 Size = new Size(innerW - 24, 18),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             safetyPanel.Controls.Add(safetyTitle);
 
             Label safetyBody = new Label
             {
-                Text = "Close games, renders, and heavy tasks before starting (APU >=88°C, NVMe >=78°C, HDD >=55°C abort automatically). Tip: pick a single fan below to keep other fans cooling.",
+                Text = "Close games and heavy workloads first (CPU ≥88°C, NVMe ≥78°C, HDD ≥55°C auto-abort). Or pick one fan below to keep other fans cooling.",
                 Font = new Font("Segoe UI", 8.0f, FontStyle.Regular),
                 ForeColor = warnBodyFg,
                 Location = new Point(12, 24),
                 Size = new Size(innerW - 24, 26),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             safetyPanel.Controls.Add(safetyBody);
@@ -183,7 +191,8 @@ namespace MiniFanControl
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(92, 136),
-                Size = new Size(innerW - 78, 24)
+                Size = new Size(innerW - 78, 24),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
             Win11VisualStyle.EnableThemedComboBox(_targetFanCombo, () => _palette);
             Win11VisualStyle.ApplyDarkComboTheme(_targetFanCombo, _palette);
@@ -197,6 +206,7 @@ namespace MiniFanControl
                 ForeColor = accent,
                 Location = new Point(14, 166),
                 Size = new Size(innerW, 20),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Controls.Add(_phaseLabel);
@@ -205,6 +215,7 @@ namespace MiniFanControl
             {
                 Location = new Point(14, 190),
                 Size = new Size(innerW, 18),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Minimum = 0,
                 Maximum = 100,
                 Value = 0
@@ -213,7 +224,9 @@ namespace MiniFanControl
 
             _liveTelemetryLabel = new Label
             {
-                Text = "Live Telemetry: APU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W",
+                Text = isDesktopCpuFan
+                    ? "Live Telemetry: CPU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W"
+                    : "Live Telemetry: APU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W",
                 Font = new Font("Consolas", 9.0f, FontStyle.Bold),
                 BackColor = surface,
                 ForeColor = _palette.IsDark ? _palette.SecondaryAccent : _palette.Text,
@@ -222,6 +235,7 @@ namespace MiniFanControl
                 Padding = new Padding(6, 0, 0, 0),
                 Location = new Point(14, 214),
                 Size = new Size(innerW, 26),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Controls.Add(_liveTelemetryLabel);
@@ -230,19 +244,20 @@ namespace MiniFanControl
             {
                 Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
+                ScrollBars = ScrollBars.Both,
                 WordWrap = false,
                 Font = new Font("Consolas", 8.5f, FontStyle.Regular),
                 BackColor = _palette.TileBg,
                 ForeColor = _palette.Text,
                 BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(14, 246),
-                Size = new Size(innerW, 216),
-                Text = "Before starting: Ensure your Mini PC / NAS is idle (close games, scrubs & heavy tasks).\r\n" +
+                Size = new Size(innerW, 258),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Text = "Before starting: Ensure your PC / NAS is idle (close games, scrubs & heavy tasks).\r\n" +
                        "• Tip: Pick a single fan in 'Target Fan' to calibrate one fan while other fans keep cooling.\r\n" +
                        "• Phase 1: Commands stop PWM (0% Super I/O / 1% EC) until rotors stop or settle at hardware floor.\r\n" +
-                       "• Phase 2: Full curve sweep (12%..100%) with extended heavy-rotor inertia settle for NAS fans.\r\n" +
-                       "• Thermal Aborts: APU >=88°C, NVMe >=78°C, or SATA HDD >=55°C immediately force 100% cooling.\r\n"
+                       "• Phase 2: Full curve sweep (5%..100%) with stabilization settle for desktop PWM & NAS fans.\r\n" +
+                       "• Thermal Aborts: CPU >=88°C, NVMe >=78°C, or SATA HDD >=55°C immediately force 100% cooling.\r\n"
             };
             Win11VisualStyle.ApplyDarkExplorerTheme(_logBox, _palette.IsDark);
             Controls.Add(_logBox);
@@ -251,8 +266,9 @@ namespace MiniFanControl
             {
                 Text = "▶ Start Calibration",
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
-                Location = new Point(14, 474),
+                Location = new Point(14, 516),
                 Size = new Size(168, 30),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
                 Cursor = Cursors.Hand
             };
             Win11VisualStyle.StylePillButton(_startBtn, _palette, true);
@@ -262,8 +278,9 @@ namespace MiniFanControl
             _cancelBtn = new Button
             {
                 Text = "Stop / Cancel",
-                Location = new Point(190, 474),
+                Location = new Point(190, 516),
                 Size = new Size(126, 30),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
                 Cursor = Cursors.Hand
             };
             Win11VisualStyle.StyleModernButton(_cancelBtn, _palette.Surface2, _palette.Text, _palette.Border, _palette.IsDark);
@@ -288,8 +305,9 @@ namespace MiniFanControl
                 Text = "✓ Apply & Save Calibration",
                 UseMnemonic = false,
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
-                Location = new Point(354, 474),
+                Location = new Point(14 + innerW - 188, 516),
                 Size = new Size(188, 30),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
                 Enabled = false,
                 Cursor = Cursors.Hand
             };
@@ -367,9 +385,10 @@ namespace MiniFanControl
             FanStatus st = SampleCurrentStatusNonBlocking();
             if (st.CpuTemp > 0 || st.Fan1Rpm > 0 || st.Fan2Rpm > 0)
             {
+                string f1Tag = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU Fan";
                 string telem = string.Format(
-                    "Live: APU Fan: {0,4} RPM | Sys Fan: {1,4} RPM | CPU: {2}°C | Power: {3}W",
-                    st.Fan1Rpm, st.Fan2Rpm, st.CpuTemp, st.ApuPowerWatts);
+                    "Live: {4}: {0,4} RPM | Sys Fan: {1,4} RPM | CPU: {2}°C | Power: {3}W",
+                    st.Fan1Rpm, st.Fan2Rpm, st.CpuTemp, st.ApuPowerWatts, f1Tag);
                 if (_liveTelemetryLabel.Text != telem)
                     _liveTelemetryLabel.Text = telem;
             }
@@ -479,17 +498,43 @@ namespace MiniFanControl
             FanChannelDescriptor[] channels = null;
             if (_demoMode && _demo != null && _demo.SimulatedFanCount > 2)
                 channels = _demo.GetSimulatedFanChannels();
-            else if (!_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.FanCount > 2)
+            else if (!_demoMode && _hw != null && _hw.Profile != null && (_hw.Profile.FanCount > 2 || _hw.Profile.HasExplicitSuperIoChannelMap()))
                 channels = _hw.Profile.GetEffectiveFanChannels();
 
-            int totalFans = channels != null ? channels.Length : 2;
-            _targetFanCombo.Items.Add(string.Format("All Writable Tach Fans ({0} channels — Full System Sweep)", totalFans));
+            FanChannelDescriptor ch1 = (channels != null) ? Array.Find(channels, c => c != null && c.FanId == 1) : null;
+            FanChannelDescriptor ch2 = (channels != null) ? Array.Find(channels, c => c != null && c.FanId == 2) : null;
+            bool fan1Writable = (ch1 == null || ch1.IsWritable);
+            bool fan2Writable = (ch2 == null || ch2.IsWritable);
+
+            int writableTachCount = 0;
+            if (channels != null)
+            {
+                for (int i = 0; i < channels.Length; i++)
+                {
+                    if (channels[i] != null && channels[i].IsWritable && channels[i].HasTachometer)
+                        writableTachCount++;
+                }
+            }
+            else
+            {
+                writableTachCount = 2;
+            }
+
+            _targetFanCombo.Items.Add(string.Format("All Writable Tach Fans ({0} channels — Full System Sweep)", Math.Max(1, writableTachCount)));
             _targetFanIds.Add(0);
 
-            _targetFanCombo.Items.Add("Fan 1 Only — APU / CPU Fan (keeps other fans cooling)");
-            _targetFanIds.Add(1);
-            _targetFanCombo.Items.Add("Fan 2 Only — Sys / RAM Fan (keeps APU fan cooling)");
-            _targetFanIds.Add(2);
+            if (fan1Writable)
+            {
+                string f1Lbl = (ch1 != null && !string.IsNullOrEmpty(ch1.Label)) ? ch1.Label : "APU / CPU Fan";
+                _targetFanCombo.Items.Add(string.Format("Fan 1 Only — {0} (keeps other fans cooling)", f1Lbl));
+                _targetFanIds.Add(1);
+            }
+            if (fan2Writable)
+            {
+                string f2Lbl = (ch2 != null && !string.IsNullOrEmpty(ch2.Label)) ? ch2.Label : "Sys / RAM Fan";
+                _targetFanCombo.Items.Add(string.Format("Fan 2 Only — {0} (keeps other fans cooling)", f2Lbl));
+                _targetFanIds.Add(2);
+            }
 
             if (channels != null)
             {
@@ -499,7 +544,7 @@ namespace MiniFanControl
                     if (ch == null || ch.FanId < 3 || !ch.IsWritable) continue;
                     string lbl = !string.IsNullOrEmpty(ch.Label) ? ch.Label : ("Fan " + ch.FanId);
                     if (!ch.HasTachometer) continue; // PWM-only channels have no tach to sweep individually
-                    _targetFanCombo.Items.Add(string.Format("Fan {0} Only — {1} (keeps APU/Sys fans cooling)", ch.FanId, lbl));
+                    _targetFanCombo.Items.Add(string.Format("Fan {0} Only — {1} (keeps other fans cooling)", ch.FanId, lbl));
                     _targetFanIds.Add(ch.FanId);
                 }
             }
@@ -589,7 +634,8 @@ namespace MiniFanControl
                     if (st.CpuTemp > 0 || st.Fan1Rpm > 0 || st.Fan2Rpm > 0)
                     {
                         StringBuilder liveSb = new StringBuilder();
-                        liveSb.AppendFormat("Live: APU: {0} | Sys: {1}", st.Fan1Rpm, st.Fan2Rpm);
+                        string f1Tag = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU";
+                        liveSb.AppendFormat("Live: {2}: {0} | Sys: {1}", st.Fan1Rpm, st.Fan2Rpm, f1Tag);
                         if (st.ExtraFans != null && st.ExtraFans.Length > 0)
                         {
                             for (int i = 0; i < st.ExtraFans.Length; i++)
@@ -656,9 +702,10 @@ namespace MiniFanControl
             _progressBar.Value = 100;
             _phaseLabel.ForeColor = _palette.IsDark ? Color.FromArgb(0x4A, 0xDE, 0x80) : Color.FromArgb(0x15, 0x80, 0x3D);
             StringBuilder doneSb = new StringBuilder();
+            string f1DoneTag = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU";
             if (res.TargetFanId == 1)
             {
-                doneSb.AppendFormat("✓ Fan 1 (APU) Calibrated! Safe Min: {0}% ({1} RPM Max)", res.ApuMinSpinPct, res.ApuMaxRpm);
+                doneSb.AppendFormat("✓ Fan 1 ({2}) Calibrated! Safe Min: {0}% ({1} RPM Max)", res.ApuMinSpinPct, res.ApuMaxRpm, f1DoneTag);
             }
             else if (res.TargetFanId == 2)
             {
@@ -671,8 +718,8 @@ namespace MiniFanControl
             }
             else
             {
-                doneSb.AppendFormat("✓ Calibration Complete! Safe Min: APU {0}% | Sys {1}",
-                    res.ApuMinSpinPct, res.HasDualFans ? res.SysMinSpinPct + "%" : "1-Fan");
+                doneSb.AppendFormat("✓ Calibration Complete! Safe Min: {2} {0}% | Sys {1}",
+                    res.ApuMinSpinPct, res.HasDualFans ? res.SysMinSpinPct + "%" : "1-Fan", f1DoneTag);
                 if (res.ExtraChannels != null && res.ExtraChannels.Length > 0)
                 {
                     for (int i = 0; i < res.ExtraChannels.Length; i++)

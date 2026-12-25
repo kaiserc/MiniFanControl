@@ -61,6 +61,14 @@ namespace MiniFanControl
         public int MaxFabricClockMhz { get; private set; }
         public int MinAmbientTemp { get; private set; }
         public int MaxAmbientTemp { get; private set; }
+        public int MinPchTemp { get; private set; }
+        public int MaxPchTemp { get; private set; }
+        public int MaxGpuHotspotTemp { get; private set; }
+        public int MaxGpuMemTemp { get; private set; }
+        public int MinGpuFanRpm { get; private set; }
+        public int MaxGpuFanRpm { get; private set; }
+        public double MinRail12V { get; private set; }
+        public double MaxRail12V { get; private set; }
         public int MinDdrTemp { get; private set; }
         public int MaxDdrTemp { get; private set; }
         public int MinDdrTemp1 { get; private set; }
@@ -118,6 +126,9 @@ namespace MiniFanControl
         private int _ramLoadSampleCount;
         private long _sumAmbientTemp;
         private int _ambientSampleCount;
+        private long _sumPchTemp;
+        private int _pchSampleCount;
+        private readonly List<int> _gpuFanRpmHist = new List<int>(HISTORY_LEN);
         private long _sumVrmTemp;
         private int _vrmTempSampleCount;
         private long _sumNpuActivityPct;
@@ -186,6 +197,8 @@ namespace MiniFanControl
         public double AvgDdrTemp { get { return _ddrTempSampleCount > 0 ? (double)_sumDdrTemp / _ddrTempSampleCount : 0.0; } }
         public double AvgRamLoad { get { return _ramLoadSampleCount > 0 ? (double)_sumRamLoad / _ramLoadSampleCount : 0.0; } }
         public double AvgAmbientTemp { get { return _ambientSampleCount > 0 ? (double)_sumAmbientTemp / _ambientSampleCount : 0.0; } }
+        public double AvgPchTemp { get { return _pchSampleCount > 0 ? (double)_sumPchTemp / _pchSampleCount : 0.0; } }
+        public List<int> GpuFanRpmHistory { get { return _gpuFanRpmHist; } }
         public double AvgVrmTemp { get { return _vrmTempSampleCount > 0 ? (double)_sumVrmTemp / _vrmTempSampleCount : 0.0; } }
         public double AvgNpuActivityPct { get { return _npuSampleCount > 0 ? (double)_sumNpuActivityPct / _npuSampleCount : 0.0; } }
 
@@ -412,6 +425,17 @@ namespace MiniFanControl
             _ramLoadSampleCount = 0;
             _sumAmbientTemp = 0;
             _ambientSampleCount = 0;
+            MinPchTemp = int.MaxValue;
+            MaxPchTemp = 0;
+            _sumPchTemp = 0;
+            _pchSampleCount = 0;
+            MaxGpuHotspotTemp = 0;
+            MaxGpuMemTemp = 0;
+            MinGpuFanRpm = int.MaxValue;
+            MaxGpuFanRpm = 0;
+            MinRail12V = double.MaxValue;
+            MaxRail12V = 0.0;
+            _gpuFanRpmHist.Clear();
             _sumVrmTemp = 0;
             _vrmTempSampleCount = 0;
             _sumNpuActivityPct = 0;
@@ -540,14 +564,40 @@ namespace MiniFanControl
                 _sumNvmeTemp += st.NvmeTemp;
             }
 
-            int pwrVal = st.ApuPowerWatts > 0 ? st.ApuPowerWatts : (_pwrHist.Count > 0 ? _pwrHist[_pwrHist.Count - 1] : 0);
+            int livePowerW = st.IsDiscreteGpu ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
+            int pwrVal = livePowerW > 0 ? livePowerW : (_pwrHist.Count > 0 ? _pwrHist[_pwrHist.Count - 1] : 0);
             PushSample(_pwrHist, pwrVal);
-            if (st.ApuPowerWatts > 0)
+            if (livePowerW > 0)
             {
                 _pwrSampleCount++;
-                if (st.ApuPowerWatts < MinPowerWatts) MinPowerWatts = st.ApuPowerWatts;
-                if (st.ApuPowerWatts > MaxPowerWatts) MaxPowerWatts = st.ApuPowerWatts;
-                _sumPowerWatts += st.ApuPowerWatts;
+                if (livePowerW < MinPowerWatts) MinPowerWatts = livePowerW;
+                if (livePowerW > MaxPowerWatts) MaxPowerWatts = livePowerW;
+                _sumPowerWatts += livePowerW;
+            }
+
+            if (st.PchTemp > 0)
+            {
+                _pchSampleCount++;
+                _sumPchTemp += st.PchTemp;
+                if (st.PchTemp < MinPchTemp) MinPchTemp = st.PchTemp;
+                if (st.PchTemp > MaxPchTemp) MaxPchTemp = st.PchTemp;
+            }
+            if (st.GpuHotspotTemp > MaxGpuHotspotTemp) MaxGpuHotspotTemp = st.GpuHotspotTemp;
+            if (st.GpuMemTemp > MaxGpuMemTemp) MaxGpuMemTemp = st.GpuMemTemp;
+            if (st.GpuFanSupported)
+            {
+                int gf = Math.Max(0, st.GpuFanRpm);
+                PushSample(_gpuFanRpmHist, gf);
+                if (gf > 0)
+                {
+                    if (gf < MinGpuFanRpm) MinGpuFanRpm = gf;
+                    if (gf > MaxGpuFanRpm) MaxGpuFanRpm = gf;
+                }
+            }
+            if (st.Rail12V > 0.0)
+            {
+                if (st.Rail12V < MinRail12V) MinRail12V = st.Rail12V;
+                if (st.Rail12V > MaxRail12V) MaxRail12V = st.Rail12V;
             }
 
             double ramPwr = st.RamPowerWatts;

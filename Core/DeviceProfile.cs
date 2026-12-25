@@ -279,14 +279,14 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Creates a frozen Tier 2 active profile for a datasheet-standard ITE IT86xx/IT87xx Super I/O
-        /// chip after Chip ID + Vendor ID (0x90) verification and per-channel live pairing / local authorization.
-        /// Enforces chip-specific MaxTachChannels / MaxPwmChannels and per-channel verified writability.
+        /// Creates a frozen Tier 2 active profile for a datasheet-standard ITE IT86xx/IT87xx or
+        /// Nuvoton NCT668x/NCT679x Super I/O chip after silicon verification and per-channel live pairing.
+        /// Enforces chip-specific MaxTachChannels / MaxPwmChannels, AIO pump safety protection, and per-channel verified writability.
         /// </summary>
         public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo, int[] verifiedWritableChannels = null)
         {
             SuperIoChipSpec chipSpec;
-            if (!HardwareBackend.TryGetSuperIoChipSpec(chipId, out chipSpec) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
+            if (!HardwareBackend.TryGetSuperIoChipSpec(chipId, sysInfo, out chipSpec) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
                 return null;
 
             List<int> cleanChannels = new List<int>();
@@ -298,26 +298,45 @@ namespace MiniFanControl
             }
             if (cleanChannels.Count == 0) return null;
 
-            string modelLabel = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.ProductName))
-                ? sysInfo.ProductName.Trim()
-                : ((sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard)) ? sysInfo.BaseBoard.Trim() : "Standard Super I/O PC");
+            // On Nuvoton desktop boards (e.g. MSI NCT6687D-R where Ch2 is AIO Pump-protected read-only),
+            // order writable PWM channels ahead of read-only / pump-protected channels so Fan 1 & Fan 2
+            // bind to controllable CPU/SYS headers while protected headers appear cleanly in the extra tiles.
+            if (chipSpec.IsNuvoton && cleanChannels.Count > 1)
+            {
+                List<int> writableFirst = new List<int>(cleanChannels.Count);
+                List<int> readOnlyLast = new List<int>(cleanChannels.Count);
+                for (int i = 0; i < cleanChannels.Count; i++)
+                {
+                    int ch = cleanChannels[i];
+                    bool canWrite = (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
+                        && !HardwareBackend.IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch)
+                        && (verifiedWritableChannels == null || Array.IndexOf(verifiedWritableChannels, ch) >= 0);
+                    if (canWrite) writableFirst.Add(ch);
+                    else readOnlyLast.Add(ch);
+                }
+                cleanChannels.Clear();
+                cleanChannels.AddRange(writableFirst);
+                cleanChannels.AddRange(readOnlyLast);
+            }
+
+            string modelLabel = (sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard) && chipSpec.IsNuvoton)
+                ? sysInfo.BaseBoard.Trim()
+                : ((sysInfo != null && IsMeaningfulDmiToken(sysInfo.ProductName))
+                    ? sysInfo.ProductName.Trim()
+                    : ((sysInfo != null && IsMeaningfulDmiToken(sysInfo.BaseBoard)) ? sysInfo.BaseBoard.Trim() : "Standard Super I/O PC"));
 
             FanChannelDescriptor[] descriptors = new FanChannelDescriptor[cleanChannels.Count];
             for (int i = 0; i < cleanChannels.Count; i++)
             {
                 int fanId = i + 1;
                 int sioCh = cleanChannels[i];
-                FanChannelRole role = (fanId == 1) ? FanChannelRole.Apu
-                    : (fanId == 2 ? FanChannelRole.System
-                    : (fanId == 3 ? FanChannelRole.HddBay : FanChannelRole.Aux));
-                FanThermalSource src = (fanId == 1) ? FanThermalSource.CpuGpu
-                    : (fanId == 2 ? FanThermalSource.RamAndNvme
-                    : (fanId == 3 ? FanThermalSource.StorageMax : FanThermalSource.ChassisAmbient));
-                string label = (fanId == 1) ? "APU FAN"
-                    : (fanId == 2 ? "SYS FAN"
-                    : (fanId == 3 ? "REAR / BAY FAN" : string.Format("AUX FAN {0}", fanId)));
+                string label;
+                FanChannelRole role;
+                FanThermalSource src;
+                HardwareBackend.GetSuperIoChannelMetadata(chipSpec, sioCh, fanId, out label, out role, out src);
 
-                bool writableByChip = (sioCh >= 1 && sioCh <= chipSpec.MaxPwmChannels);
+                bool writableByChip = (sioCh >= 1 && sioCh <= chipSpec.MaxPwmChannels)
+                    && !HardwareBackend.IsNuvotonProtectedPumpChannel(chipSpec.Vendor, sioCh);
                 bool writable = writableByChip && (verifiedWritableChannels == null || Array.IndexOf(verifiedWritableChannels, sioCh) >= 0);
 
                 descriptors[i] = new FanChannelDescriptor
@@ -339,11 +358,12 @@ namespace MiniFanControl
                 chMapSb.AppendFormat(CultureInfo.InvariantCulture, "Ch{0}{1}", cleanChannels[i], descriptors[i].IsWritable ? "" : "(RO)");
             }
 
+            string idPrefix = chipSpec.IsNuvoton ? "verified-sio-nct" : "verified-sio-it";
             DeviceProfile p = new DeviceProfile
             {
-                Id = string.Format(CultureInfo.InvariantCulture, "verified-sio-it{0:x4}", chipId),
-                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (User-Paired ITE {1} Super I/O • {2}-Fan)", modelLabel, chipSpec.ModelName, cleanChannels.Count),
-                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Standard ITE {0} Super I/O @ 0x{1:X4} • User-Paired (Board Not Bench-Verified) • {2} Channel(s) ({3})", chipSpec.ModelName, hwBase, cleanChannels.Count, chMapSb.ToString()),
+                Id = string.Format(CultureInfo.InvariantCulture, "{0}{1:x4}", idPrefix, chipId),
+                DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} (User-Paired {1} Super I/O • {2}-Fan)", modelLabel, chipSpec.FullDisplayName, cleanChannels.Count),
+                ChipsetNotes = string.Format(CultureInfo.InvariantCulture, "Standard {0} Super I/O @ 0x{1:X4} • User-Paired (Board Not Bench-Verified) • {2} Channel(s) ({3})", chipSpec.FullDisplayName, hwBase, cleanChannels.Count, chMapSb.ToString()),
                 HasDualFans = cleanChannels.Count >= 2,
                 UsesSuperIoControl = true,
                 FanChannels = descriptors,
@@ -671,7 +691,7 @@ namespace MiniFanControl
             sb.AppendLine("  ],");
             sb.AppendLine("  \"probedSuperIoFamilies\": {");
             sb.AppendLine("    \"iteIdPrefixes\": [\"0x86xx\", \"0x87xx\", \"0x55xx\"],");
-            sb.AppendLine("    \"nuvotonIdPrefixes\": [\"0xC3xx\", \"0xC5xx\", \"0xC8xx\", \"0xD4xx\", \"0xD8xx\", \"0xB473\", \"0xB571\"]");
+            sb.AppendLine("    \"nuvotonIdPrefixes\": [\"0xC3xx\", \"0xC5xx\", \"0xC732\", \"0xC8xx\", \"0xC9xx\", \"0xD121\", \"0xD352\", \"0xD4xx\", \"0xD592\", \"0xD8xx\", \"0xB473\", \"0xB571\"]");
             sb.AppendLine("  }");
             sb.AppendLine("}");
             return sb.ToString();
@@ -697,7 +717,7 @@ namespace MiniFanControl
             sb.AppendLine("----------------------------------------------------------------------");
             sb.AppendLine("Probed Super I/O Chip ID Prefixes (LPC 0x2E / 0x4E):");
             sb.AppendLine("  ITE     : 0x86xx, 0x87xx, 0x55xx");
-            sb.AppendLine("  Nuvoton : 0xC3xx, 0xC5xx, 0xC8xx, 0xD4xx, 0xD8xx, 0xB473, 0xB571");
+            sb.AppendLine("  Nuvoton : 0xC3xx, 0xC5xx, 0xC732, 0xC8xx, 0xC9xx, 0xD121, 0xD352, 0xD4xx, 0xD592, 0xD8xx, 0xB473, 0xB571");
             return sb.ToString();
         }
 
@@ -746,7 +766,7 @@ namespace MiniFanControl
             {
                 FanChannelDescriptor ch = FanChannels[i];
                 if (ch == null) continue;
-                if (ch.SuperIoChannel < 0 || ch.SuperIoChannel > 6) return false;
+                if (ch.SuperIoChannel < 0 || ch.SuperIoChannel > 16) return false;
                 if (ch.SuperIoChannel > 0 && !usedSioChannels.Add(ch.SuperIoChannel))
                     return false;
                 if (!UsesSuperIoControl && ch.SuperIoChannel == 0 && ch.EcCtrlReg != 0 && !usedEcCtrlRegs.Add(ch.EcCtrlReg))
@@ -785,7 +805,7 @@ namespace MiniFanControl
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat(CultureInfo.InvariantCulture, "• Controller Path: {0}\n",
                 UsesSuperIoControl
-                    ? "Standard Super I/O (IT86xx/IT87xx PWM registers)"
+                    ? "Standard Super I/O (ITE IT86xx/IT87xx / Nuvoton NCT668x/NCT679x PWM registers)"
                     : string.Format(CultureInfo.InvariantCulture, "Embedded Controller (EC @ 0x{0:X8}, Mode=0x{1:X2})", EcBaseAddress, RegModeCmd));
             sb.AppendFormat(CultureInfo.InvariantCulture, "• PWM Register Writes: {0} channel(s){1}\n",
                 writableCount,
@@ -1396,9 +1416,15 @@ namespace MiniFanControl
             if (chipId == 0x8613) return "ITE IT8613E";
             if ((chipId & 0xFF00) == 0x8600) return "ITE IT86xx";
             if ((chipId & 0xFF00) == 0x8700) return "ITE IT87xx";
+            if (chipId == 0xD592) return "Nuvoton NCT6687D";
+            if (chipId == 0xD440 || chipId == 0xD441) return "Nuvoton NCT6686D";
+            if (chipId == 0xC732) return "Nuvoton NCT6683D";
+            if (chipId == 0xD42B) return "Nuvoton NCT6798D";
+            if (chipId == 0xD802) return "Nuvoton NCT6799D";
+            if (chipId == 0xD806) return "Nuvoton NCT6701D";
             byte hi = (byte)(chipId >> 8);
             if (chipId == 0xB473 || chipId == 0xB571
-                || hi == 0xC3 || hi == 0xC5 || hi == 0xC8 || hi == 0xD4 || hi == 0xD8)
+                || hi == 0xC3 || hi == 0xC5 || hi == 0xC8 || hi == 0xC9 || hi == 0xD1 || hi == 0xD3 || hi == 0xD4 || hi == 0xD8)
                 return "Nuvoton NCT67xx";
             return "";
         }

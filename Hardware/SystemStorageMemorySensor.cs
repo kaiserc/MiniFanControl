@@ -186,6 +186,14 @@ namespace MiniFanControl
 
         private static readonly DriveIoTracker[] _trackers = CreateTrackers(MAX_PHYSICAL_DRIVES);
         private static readonly DriveIoTracker _cDriveTracker = new DriveIoTracker();
+        private static readonly string[] PhysicalDrivePaths = CreatePhysicalDrivePaths(MAX_PHYSICAL_DRIVES);
+
+        private static string[] CreatePhysicalDrivePaths(int count)
+        {
+            string[] arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = @"\\.\PhysicalDrive" + i;
+            return arr;
+        }
 
         private static DriveIoTracker[] CreateTrackers(int count)
         {
@@ -333,7 +341,7 @@ namespace MiniFanControl
             bool drive0Found = false;
             for (int i = 0; i < MAX_PHYSICAL_DRIVES; i++)
             {
-                string path = string.Format(@"\\.\PhysicalDrive{0}", i);
+                string path = PhysicalDrivePaths[i];
                 using (SafeFileHandle h = CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero))
                 {
                     if (h.IsInvalid)

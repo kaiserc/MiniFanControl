@@ -54,6 +54,13 @@ namespace MiniFanControl
         internal TelemetryTileControl TestGpuTile { get { return _gpuTile; } }
         internal TelemetryTileControl TestFan1Tile { get { return _fan1Tile; } }
         internal TelemetryTileControl TestFan2Tile { get { return _fan2Tile; } }
+        internal TelemetryTileControl[] TestExtraFanTiles { get { return _extraFanTiles; } }
+        internal void TestSetVisibleExtraFanCount(int count)
+        {
+            _visibleExtraFanCount = Math.Max(0, Math.Min(4, count));
+            ApplyFanLayoutMode();
+            UpdateWideLayout();
+        }
         internal bool TestBasicDashboardMode { get { return _basicDashboardMode; } }
         internal void TestSetBasicDashboardMode(bool basic) { SetBasicDashboardMode(basic, false); }
         internal ComboBox TestCustomModeCombo { get { return _customModeCombo; } }
@@ -77,6 +84,21 @@ namespace MiniFanControl
         internal Button[] TestModeButtons { get { return _modeButtons; } }
         internal void TestApplyMode(int code) { ApplyMode(code); }
         internal void TestRunAutoTuneCurve() { RunAutoTuneCurve(); }
+        internal void TestRunAutoTuneCurve(bool applyToAllFans) { RunAutoTuneCurve(applyToAllFans); }
+        internal FanCurveProfile TestSysProfile { get { return _controller != null ? _controller.SysProfile : _builtInProfiles[0]; } }
+        internal FanCurveProfile TestGetExtraFanProfile(int fanId) { return _controller != null ? _controller.GetExtraFanProfile(fanId) : _builtInProfiles[0]; }
+        internal void TestActivateCustomProfile(FanCurveProfile profile) { ActivateCustomProfile(profile); }
+        internal void TestSelectCurveFanTab(int fanId)
+        {
+            if (_curveCanvas != null)
+            {
+                _curveCanvas.EditFanId = fanId;
+                if (fanId >= 3 && _controller != null)
+                    _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(fanId);
+            }
+            SetGraphViewMode(false, false, 0);
+            PopulateCustomCombo();
+        }
         internal void TestDeleteSelectedCustomMode() { DeleteSelectedCustomMode(); }
         internal void TestSetGraphViewMode(bool showLive, bool showPerf, int hl) { SetGraphViewMode(showLive, showPerf, hl); }
         internal void TestSetOsdConfigViewMode(bool show) { SetOsdConfigViewMode(show); }

@@ -290,6 +290,38 @@ namespace MiniFanControl
                 return !_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.IsInherentlyReadOnly;
             }
         }
+        private bool UseDesktopCpuFanLabel
+        {
+            get
+            {
+                if (_demoMode || _hw == null) return false;
+                if (_hw.IsActiveSuperIoNuvoton) return true;
+                if (_hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
+                {
+                    FanChannelDescriptor ch1 = _hw.Profile.GetFanChannel(1);
+                    if (ch1 != null && !string.IsNullOrEmpty(ch1.Label)
+                        && ch1.Label.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+                return false;
+            }
+        }
+        private string PrimaryFanDisplayName { get { return UseDesktopCpuFanLabel ? "CPU Fan" : "APU Fan"; } }
+        private string PrimaryFanShortTag { get { return UseDesktopCpuFanLabel ? "CPU" : "APU"; } }
+        private string SecondaryFanDisplayName
+        {
+            get
+            {
+                if (!_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
+                {
+                    FanChannelDescriptor ch2 = _hw.Profile.GetFanChannel(2);
+                    if (ch2 != null && !string.IsNullOrEmpty(ch2.Label)
+                        && !ch2.Label.Equals("SYS FAN", StringComparison.OrdinalIgnoreCase))
+                        return ch2.Label;
+                }
+                return "Sys Fan";
+            }
+        }
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern int RegisterWindowMessage(string lpString);
 
@@ -437,6 +469,8 @@ namespace MiniFanControl
         private ModernSlider _fan1Slider;
         private ModernSlider _fan2Slider;
         private readonly ModernSlider[] _extraFanSliders = new ModernSlider[4];
+        private Label _fan1SliderStaticLbl;
+        private Label _fan2SliderStaticLbl;
         private Label _fan1SliderPct;
         private Label _fan2SliderPct;
         private readonly Label[] _extraFanSliderLabels = new Label[4];
@@ -520,6 +554,7 @@ namespace MiniFanControl
             }
             _sysInfo = SystemHardwareInfo.Detect();
             _hw.Profile = _sysInfo.MatchedProfile;
+            _hw.SetDetectedBoardInfo(_sysInfo);
             if (!startInDemo && !isUnitTest)
             {
                 try
@@ -528,7 +563,7 @@ namespace MiniFanControl
                     {
                         ushort probeChip, probeBase;
                         if (HardwareBackend.ProbeSuperIo(0x2E, out probeChip, out probeBase, false)
-                            && HardwareBackend.VerifyIt87HwBase(probeBase, false)
+                            && HardwareBackend.VerifySuperIoHwBase(probeChip, probeBase, false)
                             && HardwareBackend.IsSupportedStandardSuperIoChip(probeChip))
                         {
                             _hw.SuperIoChipId = probeChip;
@@ -536,7 +571,7 @@ namespace MiniFanControl
                             _hw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
                         }
                         else if (HardwareBackend.ProbeSuperIo(0x4E, out probeChip, out probeBase, false)
-                            && HardwareBackend.VerifyIt87HwBase(probeBase, false)
+                            && HardwareBackend.VerifySuperIoHwBase(probeChip, probeBase, false)
                             && HardwareBackend.IsSupportedStandardSuperIoChip(probeChip))
                         {
                             _hw.SuperIoChipId = probeChip;
@@ -1522,25 +1557,26 @@ namespace MiniFanControl
             if (_hw == null || _hw.SuperIoBaseAddr == 0 || !HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
             {
                 MessageBox.Show(this,
-                    "No datasheet-standard ITE IT86xx/IT87xx Super I/O chip is currently detected on this PC.\n\n" +
+                    "No datasheet-standard ITE (IT86xx/IT87xx) or Nuvoton (NCT668x/NCT679x) Super I/O chip is currently detected on this PC.\n\n" +
                     "If your PC uses a proprietary Embedded Controller (e.g. IT5570E/IT5571), use the EC Differential Scanner or drop a community JSON profile into the profiles\\ folder.",
                     "MiniFanControl — Standard Super I/O Pairing", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            string chipLabel = HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo);
             if (!skipConfirmation)
             {
                 DialogResult confirm = MessageBox.Show(this,
                     string.Format(
-                        "Detected standard silicon-documented Super I/O chip: ITE IT{0:X4} @ 0x{1:X4}\n\n" +
+                        "Detected standard silicon-documented Super I/O chip: {0} @ 0x{1:X4}\n\n" +
                         "The Per-Channel Safe Pairing Test (~2–8 seconds depending on fan count) will:\n" +
-                        "1. Scan all active tachometer channels (Ch1..Ch6) non-destructively.\n" +
-                        "2. Snapshot your untouched BIOS SmartGuardian / PWM registers.\n" +
-                        "3. Independently probe and immediately restore each PWM-capable fan channel.\n" +
+                        "1. Scan all active tachometer channels non-destructively.\n" +
+                        "2. Snapshot your untouched BIOS SmartFan / SmartGuardian PWM registers.\n" +
+                        "3. Independently probe and immediately restore each eligible PWM fan header (AIO pump headers stay read-only).\n" +
                         "4. Authorize only verified channels while keeping unverified or tach-only channels read-only.\n\n" +
                         "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
                         "Run Per-Channel Safe Pairing Test now?",
-                        _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
+                        chipLabel, _hw.SuperIoBaseAddr),
                     "MiniFanControl — Verify & Enable Standard Super I/O Control",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,
@@ -1584,7 +1620,7 @@ namespace MiniFanControl
 
                         Label lbl = new Label
                         {
-                            Text = string.Format("Probing & restoring ITE IT{0:X4} PWM channels safely…\r\nPlease wait (~2–8 seconds; BIOS settings are restored automatically).", _hw.SuperIoChipId),
+                            Text = string.Format("Probing & restoring {0} PWM channels safely…\r\nPlease wait (~2–8 seconds; BIOS settings are restored automatically).", chipLabel),
                             Location = new Point(18, 18),
                             Size = new Size(374, 42),
                             ForeColor = pal.Text,
@@ -1763,7 +1799,8 @@ namespace MiniFanControl
                 {
                     if (_hw != null && _hw.SuperIoBaseAddr != 0 && HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
                     {
-                        _hwSubLabel.Text = string.Format("Read-Only • Standard ITE IT{0:X4} Detected (Tools & Drivers → Verify & Enable Control) • {1}", _hw.SuperIoChipId, drvInfo);
+                        _hwSubLabel.Text = string.Format("Read-Only • Standard {0} Detected (Tools & Drivers → Verify & Enable Control) • {1}",
+                            HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo), drvInfo);
                     }
                     else if (_hw != null && _hw.Profile != null && (_hw.Profile.TrustLevel == ProfileTrustLevel.CommunityExternal || _hw.Profile.TrustLevel == ProfileTrustLevel.UserCreated))
                     {
@@ -1801,18 +1838,19 @@ namespace MiniFanControl
 
             if (CanOfferQuickSuperIoPairingPrompt(IsReadOnlyMonitoringMode, _hw.SuperIoBaseAddr, _hw.SuperIoChipId))
             {
+                string chipLabel = HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo);
                 DialogResult pairRes = MessageBox.Show(
                     this,
                     string.Format(
-                        "Standard Super I/O Detected — Safe 3-Second Unlock Available!\n\n" +
+                        "Standard Super I/O Detected — Safe Pairing Unlock Available!\n\n" +
                         "Your system ({0}) is starting in Safe Read-Only Monitoring Mode, " +
-                        "and MiniFanControl detected a datasheet-standard ITE IT{1:X4} Super I/O @ 0x{2:X4}.\n\n" +
-                        "You can unlock active multi-fan control right now with a non-destructive 3-second Safe Pairing Test " +
-                        "(snapshots BIOS registers, verifies PWM response on one active channel, restores BIOS, and binds your active fans).\n\n" +
-                        "• Click YES to run the 3-second Safe Pairing Test and enable fan control now.\n" +
+                        "and MiniFanControl detected a datasheet-standard {1} Super I/O @ 0x{2:X4}.\n\n" +
+                        "You can unlock active multi-fan control right now with a non-destructive Per-Channel Safe Pairing Test " +
+                        "(snapshots BIOS SmartFan registers, verifies PWM response on eligible fan headers, restores BIOS, and binds your active fans).\n\n" +
+                        "• Click YES to run the Safe Pairing Test and enable fan control now.\n" +
                         "• Click NO to submit a PII-redacted Hardware Profile Report to GitHub instead.\n" +
                         "• Click CANCEL to stay in Safe Read-Only Mode (you can pair anytime from Tools & Drivers).",
-                        profName, _hw.SuperIoChipId, _hw.SuperIoBaseAddr),
+                        profName, chipLabel, _hw.SuperIoBaseAddr),
                     "MiniFanControl — Standard Super I/O Unlock Available",
                     MessageBoxButtons.YesNoCancel,
                     MessageBoxIcon.Information,
@@ -1956,6 +1994,17 @@ namespace MiniFanControl
             FanCurveProfile sysProf = FindProfileByName(_settings.SysModeName) ?? FindProfileByName(_settings.LegacyCustomName);
             if (apuProf != null) _apuProfile = apuProf;
             if (sysProf != null) _sysProfile = sysProf;
+            if (_controller != null)
+            {
+                for (int ei = 0; ei < _settings.ExtraModeNames.Length; ei++)
+                {
+                    if (!string.IsNullOrWhiteSpace(_settings.ExtraModeNames[ei]))
+                    {
+                        FanCurveProfile exProf = FindProfileByName(_settings.ExtraModeNames[ei]);
+                        if (exProf != null) _controller.SetExtraFanProfile(3 + ei, exProf);
+                    }
+                }
+            }
             if (_controller != null && _settings.BiosPowerMode >= 0 && _settings.BiosPowerMode <= 2)
             {
                 _controller.BiosPowerModeOverride = _settings.BiosPowerMode;
@@ -1972,7 +2021,13 @@ namespace MiniFanControl
             if (_controller != null)
             {
                 _settings.BiosPowerMode = _controller.BiosPowerModeOverride;
+                for (int ei = 0; ei < _settings.ExtraModeNames.Length; ei++)
+                {
+                    FanCurveProfile exProf = _controller.GetExtraFanProfile(3 + ei);
+                    _settings.ExtraModeNames[ei] = exProf != null ? exProf.Name : "Balanced";
+                }
             }
+            if (_isUnitTest) return;
             string saveErr;
             if (!_settings.TrySave(_apuProfile, _sysProfile, _customProfiles, out saveErr) && !string.IsNullOrEmpty(saveErr))
             {
@@ -2002,7 +2057,7 @@ namespace MiniFanControl
             }
             if (rpm == 0)
             {
-                int calibratedFloor = (minSpinPct >= 14 && minSpinPct <= 50) ? minSpinPct : FanCurveProfile.ApuMinSpinPct;
+                int calibratedFloor = (minSpinPct >= FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT && minSpinPct <= 50) ? minSpinPct : FanCurveProfile.ApuMinSpinPct;
                 if (manualSliderOverride && manualPct > 0 && manualPct < calibratedFloor)
                     return "0 RPM (Stall)";
                 return "0 RPM (Idle)";
@@ -2122,10 +2177,11 @@ namespace MiniFanControl
                 if (_cpuTrayIcon != null && _cpuTrayIcon.Visible)
                 {
                     string tipUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
-                    string tip = string.Format("CPU: {0}{4} ({5}: {1}{4})\nAPU: {2} RPM | Sys: {3} RPM",
+                    string f1TipTag = UseDesktopCpuFanLabel ? "CPU Fan" : "APU";
+                    string tip = string.Format("CPU: {0}{4} ({5}: {1}{4})\n{6}: {2} RPM | Sys: {3} RPM",
                         TelemetrySessionStats.ToDisplayTemp(st.CpuTemp, _useFahrenheit),
                         TelemetrySessionStats.ToDisplayTemp(st.GpuTemp, _useFahrenheit),
-                        st.Fan1Rpm, st.Fan2Rpm, tipUnit, gpuLbl);
+                        st.Fan1Rpm, st.Fan2Rpm, tipUnit, gpuLbl, f1TipTag);
                     if (tip.Length > 63) tip = tip.Substring(0, 63);
                     if (_cpuTrayIcon.Text != tip) _cpuTrayIcon.Text = tip;
                 }
@@ -2133,10 +2189,11 @@ namespace MiniFanControl
                 if (_gpuTrayIcon != null && _gpuTrayIcon.Visible)
                 {
                     string tipUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
-                    string tip = string.Format("{5}: {0}{4} (CPU: {1}{4})\nAPU: {2} RPM | Sys: {3} RPM",
+                    string f1TipTag = UseDesktopCpuFanLabel ? "CPU Fan" : "APU";
+                    string tip = string.Format("{5}: {0}{4} (CPU: {1}{4})\n{6}: {2} RPM | Sys: {3} RPM",
                         TelemetrySessionStats.ToDisplayTemp(st.GpuTemp, _useFahrenheit),
                         TelemetrySessionStats.ToDisplayTemp(st.CpuTemp, _useFahrenheit),
-                        st.Fan1Rpm, st.Fan2Rpm, tipUnit, gpuLbl);
+                        st.Fan1Rpm, st.Fan2Rpm, tipUnit, gpuLbl, f1TipTag);
                     if (tip.Length > 63) tip = tip.Substring(0, 63);
                     if (_gpuTrayIcon.Text != tip) _gpuTrayIcon.Text = tip;
                 }
@@ -2541,7 +2598,7 @@ namespace MiniFanControl
                 UpdateCurveHint();
                 SaveSettings();
 
-                string fanLabel = editFanId >= 3 ? GetExtraFanShortLabel(editFanId) : (editFanId == 2 ? "Sys Fan" : "APU Fan");
+                string fanLabel = editFanId >= 3 ? GetExtraFanShortLabel(editFanId) : (editFanId == 2 ? SecondaryFanDisplayName : PrimaryFanDisplayName);
                 RebuildTrayContextMenus();
                 StartRampIndication(fanLabel + " → " + names[code], editFanId);
             }
@@ -2603,7 +2660,7 @@ namespace MiniFanControl
 
                 if (ok)
                 {
-                    string fanLabel = fanId == 1 ? "APU Fan" : (fanId == 2 ? "Sys Fan" : GetExtraFanShortLabel(fanId));
+                    string fanLabel = fanId == 1 ? PrimaryFanDisplayName : (fanId == 2 ? SecondaryFanDisplayName : GetExtraFanShortLabel(fanId));
                     string desc;
                     if (appliedPct == 0)
                     {

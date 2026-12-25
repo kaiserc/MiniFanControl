@@ -46,12 +46,13 @@ namespace MiniFanControl
 
     public class FanCalibrationResult
     {
-        public static readonly int[] CalibrationSteps = new int[] { 12, 15, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100 };
+        public static readonly int[] CalibrationSteps = new int[] { 5, 8, 10, 12, 15, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100 };
         public const int CALIBRATION_THERMAL_ABORT_C = 88;
         public const int CALIBRATION_NVME_ABORT_C = 78;
         public const int CALIBRATION_HDD_ABORT_C = 55;
         public const int IDLE_ADVISORY_MAX_CPU_C = 68;
         public const int IDLE_ADVISORY_MAX_POWER_W = 25;
+        public const int IDLE_ADVISORY_MAX_DESKTOP_POWER_W = 90;
         public const int IDLE_ADVISORY_MAX_CPU_LOAD_PCT = 35;
         public const int IDLE_ADVISORY_MAX_GPU_LOAD_PCT = 40;
         public const int IDLE_ADVISORY_MAX_NPU_LOAD_PCT = 30;
@@ -70,11 +71,15 @@ namespace MiniFanControl
         {
             List<string> reasons = new List<string>(4);
 
+            int idlePowerThresholdW = (st.IsDiscreteGpu || st.ApuPowerLimitWatts >= 120)
+                ? Math.Max(IDLE_ADVISORY_MAX_DESKTOP_POWER_W, (int)Math.Round(st.ApuPowerLimitWatts * 0.30))
+                : IDLE_ADVISORY_MAX_POWER_W;
+
             if (st.RtssFps > 0 && !string.IsNullOrEmpty(st.RtssProcessName))
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "Active 3D app ({0})", st.RtssProcessName));
             if (st.CpuTemp >= IDLE_ADVISORY_MAX_CPU_C)
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "CPU {0}°C", st.CpuTemp));
-            if (st.ApuPowerWatts >= IDLE_ADVISORY_MAX_POWER_W)
+            if (st.ApuPowerWatts >= idlePowerThresholdW)
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "Power {0}W", st.ApuPowerWatts));
             if (st.CpuLoadPct >= IDLE_ADVISORY_MAX_CPU_LOAD_PCT)
                 reasons.Add(string.Format(CultureInfo.InvariantCulture, "CPU Load {0}%", st.CpuLoadPct));
@@ -234,8 +239,12 @@ namespace MiniFanControl
             if (numPasses > 5) numPasses = 5;
             if (targetFanId < 0 || targetFanId > 6) targetFanId = 0;
 
-            bool sweepApu = (targetFanId == 0 || targetFanId == 1);
-            bool sweepSys = (targetFanId == 0 || targetFanId == 2);
+            bool fan1Writable = (demoMode || hw == null || hw.Profile == null
+                || hw.Profile.GetFanChannel(1) == null || hw.Profile.GetFanChannel(1).IsWritable);
+            bool fan2Writable = (demoMode || hw == null || hw.Profile == null
+                || hw.Profile.GetFanChannel(2) == null || hw.Profile.GetFanChannel(2).IsWritable);
+            bool sweepApu = (targetFanId == 0 || targetFanId == 1) && fan1Writable;
+            bool sweepSys = (targetFanId == 0 || targetFanId == 2) && fan2Writable;
 
             FanCalibrationResult res = new FanCalibrationResult();
             res.TargetFanId = targetFanId;
@@ -345,8 +354,8 @@ namespace MiniFanControl
                         int startHotTemp = Math.Max(preSt.CpuTemp, preSt.GpuTemp);
                         if (startHotTemp >= 72 && startHotTemp <= 115 && startHotTemp != 127)
                         {
-                            hw.SetFan(1, 100);
-                            hw.SetFan(2, 100);
+                            if (fan1Writable) hw.SetFan(1, 100);
+                            if (fan2Writable) hw.SetFan(2, 100);
                             for (int e = 0; e < extraCount; e++) hw.SetFan(extraDescs[e].FanId, 100);
                             int elapsedCool = 0;
                             int curHot = startHotTemp;
@@ -753,9 +762,9 @@ namespace MiniFanControl
                         int avgF1 = ComputeRobustStepRpm(f1Samples, lastSt.Fan1Rpm);
                         int avgF2 = ComputeRobustStepRpm(f2Samples, lastSt.Fan2Rpm);
 
-                        // Safety net: if a Super I/O board responds inversely (0% = high speed >= 2000 RPM,
+                        // Safety net: if an ITE Super I/O board responds inversely (0% = high speed >= 2000 RPM,
                         // and increasing PWM drops RPM by >= 350), flip polarity automatically and restart Pass 1.
-                        if (!demoMode && isSuperIo && !polarityAutoFlipped && pass == 1 && sIdx <= 2 &&
+                        if (!demoMode && isSuperIo && (hw == null || !hw.IsActiveSuperIoNuvoton) && !polarityAutoFlipped && pass == 1 && sIdx <= 2 &&
                             baseApuRpm >= 2000 && avgF1 > 0 && avgF1 <= baseApuRpm - 350)
                         {
                             polarityAutoFlipped = true;
@@ -786,12 +795,20 @@ namespace MiniFanControl
                         if (avgF1 > maxApu) maxApu = avgF1;
                         if (avgF2 > maxSys) maxSys = avgF2;
 
+                        string f1LogName = (!demoMode && hw != null && hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU Fan";
+                        string f2LogName = "Sys Fan";
+                        if (!demoMode && hw != null && hw.Profile != null && hw.Profile.HasExplicitSuperIoChannelMap())
+                        {
+                            FanChannelDescriptor d2 = hw.Profile.GetFanChannel(2);
+                            if (d2 != null && !string.IsNullOrEmpty(d2.Label) && !d2.Label.Equals("SYS FAN", StringComparison.OrdinalIgnoreCase))
+                                f2LogName = d2.Label;
+                        }
                         string note = "";
                         string apuTag = baseApuRpm >= 200 ? "Ramp-Up" : "Spin-Up";
                         string sysTag = baseSysRpm >= 200 ? "Ramp-Up" : "Spin-Up";
-                        if (apuJustSpun && sysJustSpun) note = string.Format("  <-- APU & Sys {0}!", apuTag);
-                        else if (apuJustSpun) note = string.Format("  <-- APU Fan {0}!", apuTag);
-                        else if (sysJustSpun) note = string.Format("  <-- Sys Fan {0}!", sysTag);
+                        if (apuJustSpun && sysJustSpun) note = string.Format("  <-- {0} & {1} {2}!", f1LogName, f2LogName, apuTag);
+                        else if (apuJustSpun) note = string.Format("  <-- {0} {1}!", f1LogName, apuTag);
+                        else if (sysJustSpun) note = string.Format("  <-- {0} {1}!", f2LogName, sysTag);
 
                         StringBuilder extraStepSb = new StringBuilder();
                         for (int e = 0; e < extraCount; e++)
@@ -809,13 +826,13 @@ namespace MiniFanControl
                             extraStepSb.AppendFormat(" | {0}: {1,4} RPM", res.ExtraChannels[e].Label, avgEx);
                         }
 
-                        string stepLine = string.Format("  [Pass {0}] Step {1,3}% PWM -> APU Fan: {2,4} RPM | Sys Fan: {3,4} RPM{4}{5}",
-                            pass, pct, avgF1, avgF2, extraStepSb.ToString(), note);
+                        string stepLine = string.Format("  [Pass {0}] Step {1,3}% PWM -> {6}: {2,4} RPM | {7}: {3,4} RPM{4}{5}",
+                            pass, pct, avgF1, avgF2, extraStepSb.ToString(), note, f1LogName, f2LogName);
                         sb.AppendLine(stepLine);
 
                         EmitProgress(onProgress, pass, numPasses, pct, CalcPct(completedUnits, totalUnits),
-                            string.Format("Pass {0}/{1} • Step {2}% complete (APU: {3} RPM, Sys: {4} RPM)",
-                                pass, numPasses, pct, avgF1, avgF2),
+                            string.Format("Pass {0}/{1} • Step {2}% complete ({5}: {3} RPM, {6}: {4} RPM)",
+                                pass, numPasses, pct, avgF1, avgF2, f1LogName, f2LogName),
                             stepLine, lastSt);
                     }
 
@@ -861,8 +878,8 @@ namespace MiniFanControl
             res.SysBareSpinPct = worstSysBare > 0 ? worstSysBare : 28;
 
             // Add +2% safety margin above the highest bare spin-up threshold across all passes
-            res.ApuMinSpinPct = worstApuBare > 0 ? Math.Max(14, Math.Min(45, worstApuBare + 2)) : 30;
-            res.SysMinSpinPct = worstSysBare > 0 ? Math.Max(14, Math.Min(45, worstSysBare + 2)) : 30;
+            res.ApuMinSpinPct = worstApuBare > 0 ? Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, worstApuBare + 2)) : 30;
+            res.SysMinSpinPct = worstSysBare > 0 ? Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, worstSysBare + 2)) : 30;
             res.ApuMaxRpm = maxApu > 0 ? maxApu : 3150;
             res.SysMaxRpm = maxSys > 0 ? maxSys : (res.HasDualFans ? 1940 : 0);
             for (int e = 0; e < extraCount; e++)
@@ -881,7 +898,7 @@ namespace MiniFanControl
                     ec.BaselineRpm = (extraMinBaseline[e] < int.MaxValue) ? extraMinBaseline[e] : 0;
                     ec.SupportsZeroRpm = (ec.BaselineRpm < 200);
                     ec.BareSpinPct = extraWorstBare[e] > 0 ? extraWorstBare[e] : 28;
-                    ec.MinSpinPct = extraWorstBare[e] > 0 ? Math.Max(14, Math.Min(45, extraWorstBare[e] + 2)) : 30;
+                    ec.MinSpinPct = extraWorstBare[e] > 0 ? Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, extraWorstBare[e] + 2)) : 30;
                     ec.MaxRpm = extraMaxRpm[e];
                 }
             }
@@ -902,24 +919,30 @@ namespace MiniFanControl
             }
             else
             {
+                bool isDesktopNuvoton = (!demoMode && hw != null && hw.IsActiveSuperIoNuvoton);
+                string priLbl = isDesktopNuvoton ? "CPU" : "APU";
                 sb.AppendFormat("  Calibrated On         : {0}\r\n", res.CalibratedAt);
                 sb.AppendFormat("  Passes Completed      : {0} / {1}\r\n", res.PassesCompleted, numPasses);
                 if (numPasses > 1)
                 {
-                    sb.AppendFormat("  APU Bare Spin-Up/Pass : [{0}%] PWM\r\n", string.Join("%, ", Array.ConvertAll(res.PassApuMin, x => x.ToString())));
+                    sb.AppendFormat("  {0} Bare Spin-Up/Pass : [{1}%] PWM\r\n", priLbl, string.Join("%, ", Array.ConvertAll(res.PassApuMin, x => x.ToString())));
                     if (res.HasDualFans)
                         sb.AppendFormat("  Sys Bare Spin-Up/Pass : [{0}%] PWM\r\n", string.Join("%, ", Array.ConvertAll(res.PassSysMin, x => x.ToString())));
                 }
-                sb.AppendFormat("  Detected Fan Layout   : {0}\r\n",
-                    res.DetectedFanCount > 2
-                        ? string.Format("{0} Fans (APU + Sys + {1} Extra NAS Channel{2})", res.DetectedFanCount, res.DetectedFanCount - 2, (res.DetectedFanCount - 2) == 1 ? "" : "s")
-                        : (res.HasDualFans ? "2 Fans (APU Fan + System RAM/NVMe Fan)" : "1 Fan (APU Fan Only)"));
+                string layoutDesc = res.DetectedFanCount > 2
+                    ? string.Format("{0} Fans ({1} + Sys + {2} Extra {3}Channel{4})",
+                        res.DetectedFanCount, priLbl, res.DetectedFanCount - 2,
+                        isDesktopNuvoton ? "" : "NAS ", (res.DetectedFanCount - 2) == 1 ? "" : "s")
+                    : (res.HasDualFans
+                        ? (isDesktopNuvoton ? "2 Fans (CPU Fan + System Fan)" : "2 Fans (APU Fan + System RAM/NVMe Fan)")
+                        : (isDesktopNuvoton ? "1 Fan (CPU Fan Only)" : "1 Fan (APU Fan Only)"));
+                sb.AppendFormat("  Detected Fan Layout   : {0}\r\n", layoutDesc);
                 if (!res.ApuSupportsZeroRpm && res.ApuBaselineRpm > 0)
-                    sb.AppendFormat("  APU Hardware Floor    : {0} RPM @ {1}% PWM (does not stop to 0 RPM)\r\n", res.ApuBaselineRpm, stopPct);
+                    sb.AppendFormat("  {0} Hardware Floor    : {1} RPM @ {2}% PWM (does not stop to 0 RPM)\r\n", priLbl, res.ApuBaselineRpm, stopPct);
                 if (res.HasDualFans && !res.SysSupportsZeroRpm && res.SysBaselineRpm > 0)
                     sb.AppendFormat("  Sys Hardware Floor    : {0} RPM @ {1}% PWM (does not stop to 0 RPM)\r\n", res.SysBaselineRpm, stopPct);
-                sb.AppendFormat("  APU Safe Min / Max RPM: {0}% PWM (Bare {1}% + 2% margin) / {2} RPM\r\n",
-                    res.ApuMinSpinPct, res.ApuBareSpinPct, res.ApuMaxRpm);
+                sb.AppendFormat("  {0} Safe Min / Max RPM: {1}% PWM (Bare {2}% + 2% margin) / {3} RPM\r\n",
+                    priLbl, res.ApuMinSpinPct, res.ApuBareSpinPct, res.ApuMaxRpm);
                 if (res.HasDualFans)
                     sb.AppendFormat("  Sys Safe Min / Max RPM: {0}% PWM (Bare {1}% + 2% margin) / {2} RPM\r\n",
                         res.SysMinSpinPct, res.SysBareSpinPct, res.SysMaxRpm);

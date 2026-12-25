@@ -4,16 +4,21 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ---
 
-## Shipped Foundations (`v1.0.0` → `v1.8.3`)
+## Shipped Foundations (`v1.0.0` → `v1.8.3` + `Unreleased`)
 
-Everything below is already live in release code and covered by **202/202 automated self-tests**:
+Everything below is already live in code and covered by **210/210 automated self-tests**:
 
-- **4-Tier Hardware Trust Model & Multi-Fan NAS Control (1–6 Fans):**
+- **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AM5 Nuvoton Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
-  - **Tier 2 (`VerifiedStandardSuperIo` — User-Paired, Board Not Bench-Verified):** Chip-specific ITE Super I/O capability & register tables (`IT8613E`/`IT8622E` 5-PWM `0x1E/0x1F`; `IT8625E`/`IT8665E` 6-PWM `0x1E/0x1F/0x92` + Ch6 tach `0x93/0x94`; `IT8620E`–`IT8696E` 6-PWM `0x7F/0xA7/0xAF`; `IT8728F` 5-tach / 3-PWM), first-launch Quick-Pair prompt, **per-channel Safe Pairing qualification** with controller pause, watchdog keep-alive, mandatory verified BIOS restore (exact SmartGuardian or manual-mode restore), and `DMI + ChipID + BaseAddr` binding.
+  - **Tier 2 (`VerifiedStandardSuperIo` — User-Paired, Board Not Bench-Verified):**
+    - Chip-specific **ITE** Super I/O capability & register tables (`IT8613E`/`IT8622E` 5-PWM `0x1E/0x1F`; `IT8625E`/`IT8665E` 6-PWM `0x1E/0x1F/0x92` + Ch6 tach `0x93/0x94`; `IT8620E`–`IT8696E` 6-PWM `0x7F/0xA7/0xAF`; `IT8728F` 5-tach / 3-PWM).
+    - Native **Nuvoton** Desktop Super I/O engine (`NCT6687D-R` MSI 800-series AM5 with `0xCF8`/`0xA01` BIOS fan-engine handshake & AIO `PUMP FAN` Ch2 read-only protection — live-tested on **MSI MAG X870E TOMAHAWK WIFI + Ryzen 7 9800X3D**; `NCT6687D`/`6686D`/`6683D`; and banked `0x4E` `NCT6798D`/`6799D`/`6701D`/`6791D`–`6797D`/`6779D` for ASUS/ASRock/Gigabyte).
+    - First-launch Quick-Pair prompt, **per-channel Safe Pairing qualification** with controller pause, watchdog keep-alive, mandatory verified BIOS restore, and `DMI + ChipID + BaseAddr` binding.
   - **Tier 3 (`UserAuthorizedExternal`):** Tamper-evident `ProfileId + SHA-256 + Local DMI` consent for community `profiles/*.json` & Differential Scanner profiles with live register-permissions preview and duplicate-channel rejection.
   - **Tier 4 (`unknown-safe`):** Strict fail-closed read-only telemetry with zero blind EC writes.
-  - **3–6 Fan NAS Support:** Dedicated fan tiles, per-fan tuning tabs, Live Trend series, OSD rows, per-channel thermal routing (`StorageMax`, `NvmeMax`, `HddMax`, `ChassisAmbient`), PWM-only (`30% assumed`, stall-guard exempt) handling, and multi/single-fan calibration with heavy-rotor settle & storage thermal abort (`NVMe ≥ 78°C` / `SATA HDD ≥ 55°C`).
+  - **3–6 Fan Multi-Channel Support:** Dedicated fan tiles, **Basic Mode** multi-fan hero grid (`CPU` + all active fans), strict **per-fan tab isolation** (`Fan3Mode`–`Fan6Mode` + `CustomProfileJson` `fan3`–`fan6`), Live Trend series (including optional discrete **GPU Fan RPM**), OSD rows, per-channel thermal routing (`StorageMax`, `NvmeMax`, `HddMax`, `ChassisAmbient`), PWM-only (`30% assumed`, stall-guard exempt) handling, and multi/single-fan calibration down to **`5%`/`8%`/`10%` desktop PWM** with heavy-rotor settle, desktop-aware idle power advisory, & storage thermal abort (`NVMe ≥ 78°C` / `SATA HDD ≥ 55°C`).
+- **Desktop Extended Telemetry (`TOTAL POWER`, AMD RAPL, GPU VRAM/Fan & ATX Rails):**
+  - Read-only PawnIO **AMD RAPL `0xC001029B`** CPU Package Power (PPT), discrete-GPU **`TOTAL POWER`** (`CPU + GPU + RAM + NVMe`), AMD ADL2 **GPU VRAM Temp / Fan RPM / Fan % / Hotspot / mV** (up to `650W` board power), and `NCT6687D-R` **Chipset/PCH Temp (`0x106`)**, **CPU Socket Temp (`0x108`)**, and **ATX `+12V`/`+5V`/`+3.3V`/`Vcore`/`VSOC`** voltage rails (all gated strictly to desktop hardware so Mini PCs stay unchanged).
 - **Acoustic Precision, Safety Layers & Windows Reliability:**
   - Dual/multi-fan curves (1–6 fans) with 4°C asymmetric cooldown hysteresis, **Acoustic Slew-Rate Limiting** (integrated cleanly with avoid-band skipping), **Acoustic Resonance Avoid Bands** (directional hysteresis + floor-aware dead-zone skip), **Per-Fan Soft Max `%` Ceilings** (APU, Sys, and Fan 3–6 NAS channels, clamped `≥` calibrated anti-stall floor; `≥ 90°C` emergency 100% tripwire & stall kick-start always exempt; synced to `MiniFanControlService`), and **Curve Editor Axis-Lock dragging** (`Ctrl` °C-lock, `Alt` %-lock, `Shift` 5× snap).
   - Decoupled modeless 3-pass stall-floor calibration with idle load advisory, sustained runtime fan-stall escalation, sensor-staleness failsafe, out-of-process watchdog supervisor, crash-handler latch & shutdown write-inhibit, OS shutdown service-handoff guard, `WM_TASKBARCREATED` tray icon recovery, previous-session Event Log diagnostics (`SessionExitDiagnostics` distinguishing confirmed app crashes vs. system events), non-blocking Super I/O pairing progress UI, Modern Standby (S0ix) self-healing, and full 4-bus `Global\Access_*` HWiNFO64/CapFrameX mutex coexistence.
@@ -40,12 +45,10 @@ Everything below is already live in release code and covered by **202/202 automa
 
 ---
 
-## Mid-Term (`v1.9` — Desktop AM5 Nuvoton Support, Trust Scale & Architecture)
+## Mid-Term (`v1.9` — Desktop Polish, Trust Scale & Architecture)
 
-- [ ] **Desktop AM5 / Nuvoton Super I/O Expansion (`NCT6687D` / `NCT6687D-R` & `NCT6798D` / `NCT6799D`):** Broaden MiniFanControl from Mini PCs & Gigabyte ITE boards to cover ~90–95% of AM5 / AM4 / Intel desktops (MSI X870E/B850/X670/B650, ASUS, ASRock) via HVCI-safe PawnIO `LpcIO.bin`:
-  - **Phase 1 (Read-Only):** Nuvoton `0x87, 0x87` Super I/O discovery and live multi-header CPU/Pump/Sys Fan RPM telemetry (bench-validated on MSI MAG X870E TOMAHAWK WIFI `NCT6687D-R`).
-  - **Phase 2 (Tier 2 Per-Channel Safe Pairing):** Opt-in Nuvoton EC-page/bank PWM control with mandatory read-back and verified BIOS SmartFan restoration (keeping AIO pump and unverified headers safely read-only).
-  - **Phase 3 (Optional dGPU Fan Curves):** Native AMD ADL2 & NVIDIA NVML discrete GPU fan control alongside motherboard headers.
+- [x] **Desktop AM5 / Nuvoton Super I/O Phase 1 & 2 (`NCT6687D` / `NCT6687D-R` & `NCT6798D`–`NCT6701D`):** Shipped in `Unreleased` — read-only discovery, live multi-header telemetry, Tier 2 Per-Channel Safe Pairing with BIOS fan-engine handshake & AIO `PUMP FAN` protection (live-tested on MSI MAG X870E TOMAHAWK WIFI + 9800X3D), 5–10% desktop PWM calibration, Basic Mode all-fans grid, strict per-fan tab isolation, and desktop Total Power / RAPL / GPU VRAM+Fan / PCH / ATX rail telemetry.
+- [ ] **Desktop AM5 / Nuvoton Phase 3 (Optional dGPU Fan Curves & Broad Board Testing):** Optional native AMD ADL2 & NVIDIA NVML discrete GPU fan control alongside motherboard headers, plus community bench-validation on ASUS/ASRock `NCT6798D`/`NCT6799D`/`NCT6701D` and MSI 600/700-series `NCT6687D` boards.
 - [ ] **Cryptographically Signed Community Profiles:** Support maintainer-signed community hardware profiles with provenance verification alongside the existing local `SHA-256 + DMI` consent model.
 - [ ] **`MainForm` Presenter Decomposition:** Extract remaining UI orchestration logic from `MainForm` partials behind a clean, unit-testable presenter layer to improve long-term maintainability.
 - [ ] **Standard `dotnet test` Adapter & CI Coverage Ratchet:** Add per-test isolation and IDE test discovery alongside `minifan-helper.exe test`, and graduate `.NET 10` Cobertura reporting from report-only to a coverage ratchet.

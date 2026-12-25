@@ -132,6 +132,8 @@ namespace MiniFanControl
             {
                 _apuProfile = _builtInProfiles[0];
                 _sysProfile = _builtInProfiles[0];
+                for (int fid = 3; fid <= 6; fid++)
+                    _extraFanProfiles[fid] = _builtInProfiles[0];
             }
             if (_demoMode && _demo != null)
             {
@@ -236,6 +238,8 @@ namespace MiniFanControl
                 FanCurveProfile p;
                 if (_extraFanProfiles.TryGetValue(fanId, out p) && p != null)
                     return p;
+                if (_builtInProfiles != null && _builtInProfiles.Length > 0)
+                    return _builtInProfiles[0];
                 return _sysProfile;
             }
         }
@@ -243,6 +247,14 @@ namespace MiniFanControl
         public void SetExtraFanProfile(int fanId, FanCurveProfile profile)
         {
             if (fanId < 3 || fanId > 6 || profile == null) return;
+            if (!profile.IsBuiltIn)
+            {
+                int idx = fanId - 3;
+                if (profile.ExtraPoints == null || idx >= profile.ExtraPoints.Length || profile.ExtraPoints[idx] == null || profile.ExtraPoints[idx].Length < 2)
+                {
+                    profile.SetPointsForFan(fanId, FanCurveProfile.ClonePoints(profile.SysPoints ?? profile.ApuPoints));
+                }
+            }
             lock (_stateLock)
             {
                 _extraFanProfiles[fanId] = profile;
@@ -467,7 +479,7 @@ namespace MiniFanControl
             if (emergencyExempt || targetPct <= 0 || targetPct >= 100)
                 return targetPct;
 
-            int floor = (minSpinFloor >= 14 && minSpinFloor <= 50) ? minSpinFloor : 0;
+            int floor = (minSpinFloor >= FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT && minSpinFloor <= 50) ? minSpinFloor : 0;
             int cap = (softMaxPct >= 30 && softMaxPct < 100) ? softMaxPct : 100;
             // Safety invariant: Soft Max can never pull a running fan below its calibrated anti-stall floor.
             if (floor > 0 && cap < floor)
@@ -965,6 +977,15 @@ namespace MiniFanControl
                     _sysProfile = _builtInProfiles[0];
                     _lastAppliedSysPct = -1;
                 }
+                for (int fid = 3; fid <= 6; fid++)
+                {
+                    FanCurveProfile exProf;
+                    if (_extraFanProfiles.TryGetValue(fid, out exProf) && exProf == removed)
+                    {
+                        _extraFanProfiles[fid] = _builtInProfiles[0];
+                        _extraLastAppliedPct[fid] = -1;
+                    }
+                }
             }
         }
 
@@ -995,8 +1016,8 @@ namespace MiniFanControl
 
         public static int ClampManualFanDuty(int fanId, int requestedPct, bool allowBelowFloor, out bool wasClamped, out int minFloor)
         {
-            minFloor = (fanId == 1) ? FanCurveProfile.ApuMinSpinPct : FanCurveProfile.SysMinSpinPct;
-            if (minFloor < 14 || minFloor > 50)
+            minFloor = FanCurveProfile.GetMinSpinPct(fanId);
+            if (minFloor < FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT || minFloor > 50)
                 minFloor = FanCurveProfile.MIN_SPIN_PCT;
 
             wasClamped = false;
@@ -1454,9 +1475,14 @@ namespace MiniFanControl
             bool tripped = HardwareBackend.CheckEmergencyThermalTripwire(apuTemp, ref emergState);
             lock (_stateLock) { _emergencyThermalActive = emergState; }
 
+            bool fan1Writable = (demo || _hw == null || _hw.Profile == null
+                || _hw.Profile.GetFanChannel(1) == null || _hw.Profile.GetFanChannel(1).IsWritable);
+            bool fan2Writable = (demo || _hw == null || _hw.Profile == null
+                || _hw.Profile.GetFanChannel(2) == null || _hw.Profile.GetFanChannel(2).IsWritable);
+
             if (tripped)
             {
-                if (lastApuPct != 100)
+                if (fan1Writable && lastApuPct != 100)
                 {
                     bool ok = latched
                         ? ExecuteSafetyWrite(demo, () => _hw.SetFan(1, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(1, 100))
@@ -1472,7 +1498,7 @@ namespace MiniFanControl
                         RecordHardwareWriteError("Emergency APU Fan 100% write rejected / read-back verification failed");
                     }
                 }
-                if (hasDual && lastSysPct != 100)
+                if (hasDual && fan2Writable && lastSysPct != 100)
                 {
                     bool ok = latched
                         ? ExecuteSafetyWrite(demo, () => _hw.SetFan(2, 100, HardwareWriteAuthority.SafetyFailsafe), () => _demo.SetFan(2, 100))
@@ -1630,7 +1656,7 @@ namespace MiniFanControl
                     }
                 }
 
-                if (!apuManual && apuProf != null)
+                if (fan1Writable && !apuManual && apuProf != null)
                 {
                     if (apuUsesNativeEcAuto)
                     {
@@ -1700,7 +1726,7 @@ namespace MiniFanControl
                     }
                 }
 
-                if (hasDual && !sysManual && sysProf != null)
+                if (hasDual && fan2Writable && !sysManual && sysProf != null)
                 {
                     if (sysUsesNativeEcAuto)
                     {

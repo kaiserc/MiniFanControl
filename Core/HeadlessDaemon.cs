@@ -162,6 +162,14 @@ namespace MiniFanControl
             }
             if (nextApu != null) controller.SetProfileTarget(nextApu, false);
             if (nextSys != null) controller.SetProfileTarget(nextSys, true);
+            for (int ei = 0; ei < newSettings.ExtraModeNames.Length; ei++)
+            {
+                if (!string.IsNullOrWhiteSpace(newSettings.ExtraModeNames[ei]))
+                {
+                    FanCurveProfile exProf = ResolveProfileByName(newSettings.ExtraModeNames[ei], builtIns, customProfiles);
+                    if (exProf != null) controller.SetExtraFanProfile(3 + ei, exProf);
+                }
+            }
             controller.BiosPowerModeOverride = (newSettings.BiosPowerMode >= 0 && newSettings.BiosPowerMode <= 2)
                 ? newSettings.BiosPowerMode
                 : -1;
@@ -286,6 +294,14 @@ namespace MiniFanControl
                 }
                 if (apuProf != null) controller.SetProfileTarget(apuProf, false);
                 if (sysProf != null) controller.SetProfileTarget(sysProf, true);
+                for (int ei = 0; ei < settings.ExtraModeNames.Length; ei++)
+                {
+                    if (!string.IsNullOrWhiteSpace(settings.ExtraModeNames[ei]))
+                    {
+                        FanCurveProfile exProf = ResolveProfileByName(settings.ExtraModeNames[ei], builtIns, customProfiles);
+                        if (exProf != null) controller.SetExtraFanProfile(3 + ei, exProf);
+                    }
+                }
                 if (settings.BiosPowerMode >= 0 && settings.BiosPowerMode <= 2)
                 {
                     controller.BiosPowerModeOverride = settings.BiosPowerMode;
@@ -369,12 +385,13 @@ namespace MiniFanControl
                         TrimProcessWorkingSet();
                     }
 
-                    // Lightweight live config hot-reload (checks mtime/size every 2 ticks)
+                    // Lightweight live config hot-reload (checks mtime every 2 ticks without allocating FileInfo unless changed)
                     if (tick % 2 == 0 && !string.IsNullOrEmpty(activeConfigPath))
                     {
                         try
                         {
-                            if (File.Exists(activeConfigPath))
+                            DateTime mtime = File.GetLastWriteTimeUtc(activeConfigPath);
+                            if (mtime != lastConfigWriteUtc && File.Exists(activeConfigPath))
                             {
                                 FileInfo fi = new FileInfo(activeConfigPath);
                                 if (fi.LastWriteTimeUtc != lastConfigWriteUtc || fi.Length != lastConfigLen)

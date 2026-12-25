@@ -13,89 +13,126 @@ namespace MiniFanControl
     {
         public ushort ChipId;
         public string ModelName;
+        public SuperIoVendor Vendor;
         public int MaxTachChannels;
         public int MaxPwmChannels;
-        public bool Use8665PwmMap;    // true: {0x15,0x16,0x17,0x1E,0x1F,0x92}; false: {0x15,0x16,0x17,0x7F,0xA7,0xAF}
-        public bool Use8665Fan6Tach;  // true: Ch6 tach 0x93/0x94 (IT8625E/IT8665E); false: 0x4C/0x4D
+        public bool Use8665PwmMap;    // ITE: true: {0x15,0x16,0x17,0x1E,0x1F,0x92}; false: {0x15,0x16,0x17,0x7F,0xA7,0xAF}
+        public bool Use8665Fan6Tach;  // ITE: true: Ch6 tach 0x93/0x94 (IT8625E/IT8665E); false: 0x4C/0x4D
+        public bool UseNct6797PwmOut; // Nuvoton NCT6797D/6798D/6799D/6701D: Ch6/7 PWM out at 0xA09/0xB09
+
+        public bool IsNuvoton
+        {
+            get
+            {
+                return Vendor == SuperIoVendor.NuvotonNct679x
+                    || Vendor == SuperIoVendor.NuvotonNct6687
+                    || Vendor == SuperIoVendor.NuvotonNct6687Dr;
+            }
+        }
+
+        public string FullDisplayName
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(ModelName))
+                    return string.Format(CultureInfo.InvariantCulture, "Super I/O 0x{0:X4}", ChipId);
+                return IsNuvoton ? ("Nuvoton " + ModelName) : ("ITE " + ModelName);
+            }
+        }
     }
 
     public partial class HardwareBackend
     {
         /// <summary>
-        /// Resolves the chip-specific ITE IT86xx/IT87xx Super I/O capability and register-map specification
-        /// aligned with upstream Linux hwmon it87.c (frankcrawford/it87 it87_devices[] &amp; REG_PWM/REG_FAN tables).
+        /// Resolves the chip-specific ITE IT86xx/IT87xx or Nuvoton NCT668x/NCT679x Super I/O capability
+        /// and register-map specification aligned with upstream Linux hwmon it87.c and LibreHardwareMonitor Nct677X.
         /// Explicitly excludes programmable 8051 Embedded Controllers (0x55xx such as IT5570E / IT5571).
         /// </summary>
         public static bool TryGetSuperIoChipSpec(ushort chipId, out SuperIoChipSpec spec)
+        {
+            return TryGetSuperIoChipSpec(chipId, null, null, null, out spec);
+        }
+
+        public static bool TryGetSuperIoChipSpec(ushort chipId, SystemHardwareInfo sysInfo, out SuperIoChipSpec spec)
+        {
+            return TryGetSuperIoChipSpec(
+                chipId,
+                sysInfo != null ? sysInfo.Manufacturer : null,
+                sysInfo != null ? sysInfo.ProductName : null,
+                sysInfo != null ? sysInfo.BaseBoard : null,
+                out spec);
+        }
+
+        public static bool TryGetSuperIoChipSpec(ushort chipId, string manufacturer, string productName, string baseBoard, out SuperIoChipSpec spec)
         {
             spec = default(SuperIoChipSpec);
             switch (chipId)
             {
                 // 5-tach / 5-PWM chips using IT87_REG_PWM_8665 ({0x15,0x16,0x17,0x1E,0x1F})
                 case 0x8613:
-                    spec = new SuperIoChipSpec { ChipId = 0x8613, ModelName = "IT8613E", MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8613, ModelName = "IT8613E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
                     return true;
                 case 0x8622:
-                    spec = new SuperIoChipSpec { ChipId = 0x8622, ModelName = "IT8622E", MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8622, ModelName = "IT8622E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 5, MaxPwmChannels = 5, Use8665PwmMap = true, Use8665Fan6Tach = false };
                     return true;
 
                 // 6-tach / 6-PWM chips using IT87_REG_PWM_8665 ({0x15,0x16,0x17,0x1E,0x1F,0x92}) & IT87_REG_FAN_8665 (Ch6=0x93/0x94)
                 case 0x8625:
-                    spec = new SuperIoChipSpec { ChipId = 0x8625, ModelName = "IT8625E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    spec = new SuperIoChipSpec { ChipId = 0x8625, ModelName = "IT8625E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
                     return true;
                 case 0x8665:
-                    spec = new SuperIoChipSpec { ChipId = 0x8665, ModelName = "IT8665E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    spec = new SuperIoChipSpec { ChipId = 0x8665, ModelName = "IT8665E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = true, Use8665Fan6Tach = true };
                     return true;
 
                 // 3-tach / 3-PWM chip in the IT8665 family
                 case 0x8655:
-                    spec = new SuperIoChipSpec { ChipId = 0x8655, ModelName = "IT8655E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = true, Use8665Fan6Tach = true };
+                    spec = new SuperIoChipSpec { ChipId = 0x8655, ModelName = "IT8655E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = true, Use8665Fan6Tach = true };
                     return true;
 
                 // 6-tach / 6-PWM chips using conventional IT87_REG_PWM ({0x15,0x16,0x17,0x7F,0xA7,0xAF}) & Ch6 tach 0x4C/0x4D
                 case 0x8620:
-                    spec = new SuperIoChipSpec { ChipId = 0x8620, ModelName = "IT8620E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8620, ModelName = "IT8620E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8628:
-                    spec = new SuperIoChipSpec { ChipId = 0x8628, ModelName = "IT8628E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8628, ModelName = "IT8628E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8686:
-                    spec = new SuperIoChipSpec { ChipId = 0x8686, ModelName = "IT8686E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8686, ModelName = "IT8686E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8688:
-                    spec = new SuperIoChipSpec { ChipId = 0x8688, ModelName = "IT8688E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8688, ModelName = "IT8688E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8689:
-                    spec = new SuperIoChipSpec { ChipId = 0x8689, ModelName = "IT8689E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8689, ModelName = "IT8689E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8696:
-                    spec = new SuperIoChipSpec { ChipId = 0x8696, ModelName = "IT8696E", MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8696, ModelName = "IT8696E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 6, MaxPwmChannels = 6, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
 
                 // 5-tach / 3-PWM legacy IT87xx chips (Ch4 & Ch5 are tachometer-only)
                 case 0x8720:
-                    spec = new SuperIoChipSpec { ChipId = 0x8720, ModelName = "IT8720F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8720, ModelName = "IT8720F", Vendor = SuperIoVendor.Ite, MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8721:
-                    spec = new SuperIoChipSpec { ChipId = 0x8721, ModelName = "IT8721F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8721, ModelName = "IT8721F", Vendor = SuperIoVendor.Ite, MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8728:
-                    spec = new SuperIoChipSpec { ChipId = 0x8728, ModelName = "IT8728F", MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8728, ModelName = "IT8728F", Vendor = SuperIoVendor.Ite, MaxTachChannels = 5, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
 
                 // 3-tach / 3-PWM legacy IT87xx chips
                 case 0x8733:
-                    spec = new SuperIoChipSpec { ChipId = 0x8733, ModelName = "IT8733E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8733, ModelName = "IT8733E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8771:
-                    spec = new SuperIoChipSpec { ChipId = 0x8771, ModelName = "IT8771E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8771, ModelName = "IT8771E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
                 case 0x8772:
-                    spec = new SuperIoChipSpec { ChipId = 0x8772, ModelName = "IT8772E", MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
+                    spec = new SuperIoChipSpec { ChipId = 0x8772, ModelName = "IT8772E", Vendor = SuperIoVendor.Ite, MaxTachChannels = 3, MaxPwmChannels = 3, Use8665PwmMap = false, Use8665Fan6Tach = false };
                     return true;
 
                 default:
-                    return false;
+                    return TryGetNuvotonChipSpec(chipId, manufacturer, productName, baseBoard, out spec);
             }
         }
 
@@ -267,24 +304,52 @@ namespace MiniFanControl
                     idLo = ReadPortByte(valPort);
                     id = (ushort)((idHi << 8) | idLo);
 
-                    // Scoped Nuvoton NCT Super I/O chip ID validation (0xC3, 0xC5, 0xC8, 0xD4, 0xD8, etc.)
-                    if (idHi != 0 && idHi != 0xFF && (idHi == 0xC3 || idHi == 0xC5 || idHi == 0xC8 || idHi == 0xD4 || idHi == 0xD8 || id == 0xB473 || id == 0xB571))
+                    // Supported Nuvoton NCT668x (eSIO: 0xD592/0xD440/0xC732) & NCT679x/6779/6701 (Banked: 0xD42B/0xD802/0xD806/etc.)
+                    if (id != 0 && id != 0xFFFF && IsNuvotonSuperIoChip(id))
                     {
                         chipId = id;
-                        // Select LDN 8 (Hardware Monitor)
+                        // Discover PawnIO LpcIO BARs while chip is in config mode before selecting LDN 0x0B
+                        if (usePawnLpc)
+                        {
+                            PawnIoDriver.TryFindSuperIoBars();
+                        }
+
+                        // Select LDN 0x0B (Winbond / Nuvoton Hardware Monitor & EC Space)
                         WritePortByte(cfgPort, 0x07);
-                        WritePortByte(valPort, 0x08);
+                        WritePortByte(valPort, NUVOTON_HWMON_LDN);
                         WritePortByte(cfgPort, 0x60);
                         byte nBaseHi = ReadPortByte(valPort);
                         WritePortByte(cfgPort, 0x61);
                         byte nBaseLo = ReadPortByte(valPort);
-                        hwBase = (ushort)((nBaseHi << 8) | nBaseLo);
-                        if (usePawnLpc && hwBase != 0 && hwBase != 0xFFFF)
+                        ushort nBase = (ushort)((nBaseHi << 8) | nBaseLo);
+
+                        Thread.Sleep(1);
+                        WritePortByte(cfgPort, 0x60);
+                        byte vBaseHi = ReadPortByte(valPort);
+                        WritePortByte(cfgPort, 0x61);
+                        byte vBaseLo = ReadPortByte(valPort);
+                        ushort nBaseVerify = (ushort)((vBaseHi << 8) | vBaseLo);
+
+                        // NCT6701D (0xD806) may expose runtime base on alternate 0x64/0x65 register pair
+                        if (id == 0xD806 && nBase == nBaseVerify && (nBase < 0x0100 || (nBase & 0xF007) != 0))
                         {
-                            PawnIoDriver.TryFindSuperIoBars();
+                            WritePortByte(cfgPort, 0x64);
+                            nBaseHi = ReadPortByte(valPort);
+                            WritePortByte(cfgPort, 0x65);
+                            nBaseLo = ReadPortByte(valPort);
+                            nBase = (ushort)((nBaseHi << 8) | nBaseLo);
+                            nBaseVerify = nBase;
                         }
-                        WritePortByte(cfgPort, 0xAA); // exit
-                        return hwBase != 0 && hwBase != 0xFFFF;
+
+                        // Exit Nuvoton config mode BEFORE probing runtime HWM / eSIO ports
+                        WritePortByte(cfgPort, 0xAA);
+
+                        if (nBase == nBaseVerify && VerifyNuvotonHwBase(id, nBase))
+                        {
+                            hwBase = nBase;
+                            return true;
+                        }
+                        return false;
                     }
 
                     WritePortByte(cfgPort, 0xAA);
@@ -352,6 +417,13 @@ namespace MiniFanControl
 
         }
 
+        public static bool VerifySuperIoHwBase(ushort chipId, ushort baseAddr, bool allowConfigWrites = false)
+        {
+            if (IsNuvotonSuperIoChip(chipId))
+                return VerifyNuvotonHwBase(chipId, baseAddr);
+            return VerifyIt87HwBase(baseAddr, allowConfigWrites);
+        }
+
         private static string GetWritableDiagnosticPath(string fileName)
         {
             return AppPaths.GetWritablePath(fileName);
@@ -398,51 +470,58 @@ namespace MiniFanControl
                     if (SuperIoBaseAddr != 0)
                     {
                         sb.AppendLine("--- Active HW Monitor Registers ---");
-                        byte reg0C = ReadSuperIoHwReg(0x0C);
-                        byte reg0B = ReadSuperIoHwReg(0x0B);
-                        byte reg13 = ReadSuperIoHwReg(0x13);
-                        byte reg14 = ReadSuperIoHwReg(0x14);
-                        byte reg15 = ReadSuperIoHwReg(0x15);
-                        byte reg16 = ReadSuperIoHwReg(0x16);
-                        byte reg17 = ReadSuperIoHwReg(0x17);
-                        byte reg63 = ReadSuperIoHwReg(0x63);
-                        byte reg6B = ReadSuperIoHwReg(0x6B);
-                        byte reg73 = ReadSuperIoHwReg(0x73);
-                        byte t29 = ReadSuperIoHwReg(0x29);
-                        byte t2A = ReadSuperIoHwReg(0x2A);
-                        byte t2B = ReadSuperIoHwReg(0x2B);
-                        byte t2C = ReadSuperIoHwReg(0x2C);
+                        if (IsActiveSuperIoNuvoton)
+                        {
+                            DumpNuvotonDiagnostic(sb);
+                        }
+                        else
+                        {
+                            byte reg0C = ReadSuperIoHwReg(0x0C);
+                            byte reg0B = ReadSuperIoHwReg(0x0B);
+                            byte reg13 = ReadSuperIoHwReg(0x13);
+                            byte reg14 = ReadSuperIoHwReg(0x14);
+                            byte reg15 = ReadSuperIoHwReg(0x15);
+                            byte reg16 = ReadSuperIoHwReg(0x16);
+                            byte reg17 = ReadSuperIoHwReg(0x17);
+                            byte reg63 = ReadSuperIoHwReg(0x63);
+                            byte reg6B = ReadSuperIoHwReg(0x6B);
+                            byte reg73 = ReadSuperIoHwReg(0x73);
+                            byte t29 = ReadSuperIoHwReg(0x29);
+                            byte t2A = ReadSuperIoHwReg(0x2A);
+                            byte t2B = ReadSuperIoHwReg(0x2B);
+                            byte t2C = ReadSuperIoHwReg(0x2C);
 
-                        SuperIoChipSpec dumpSpec;
-                        bool hasDumpSpec = TryGetSuperIoChipSpec(SuperIoChipId, out dumpSpec);
-                        if (hasDumpSpec)
-                        {
-                            sb.AppendFormat("ChipSpec: {0}, MaxTach={1}, MaxPwm={2}, PwmCtrlMap={3}, Fan6Tach={4}\r\n",
-                                dumpSpec.ModelName, dumpSpec.MaxTachChannels, dumpSpec.MaxPwmChannels,
-                                dumpSpec.Use8665PwmMap ? "IT8665(0x1E/0x1F/0x92)" : "Standard(0x7F/0xA7/0xAF)",
-                                dumpSpec.Use8665Fan6Tach ? "0x93/0x94" : "0x4C/0x4D");
-                        }
-                        sb.AppendFormat("Reg 0x0C (TachMode)=0x{0:X2}, 0x0B (Divisor)=0x{1:X2}, 0x13 (MainCtrl)=0x{2:X2}, 0x14 (FanCtl)=0x{3:X2} (Polarity={4})\r\n",
-                            reg0C, reg0B, reg13, reg14, ((reg14 & 0x80) == 0 && reg14 != 0xFF) ? "Active-Low/Inverted" : "Active-High/Direct");
-                        int maxDumpCh = hasDumpSpec ? dumpSpec.MaxTachChannels : 6;
-                        for (int ch = 1; ch <= maxDumpCh; ch++)
-                        {
-                            byte tLsb, tMsb;
-                            TryGetSuperIoTachRegisters(SuperIoChipId, ch, out tLsb, out tMsb);
-                            byte pCtl, pExt;
-                            if (TryGetSuperIoPwmRegisters(SuperIoChipId, ch, out pCtl, out pExt))
+                            SuperIoChipSpec dumpSpec;
+                            bool hasDumpSpec = TryGetSuperIoChipSpec(SuperIoChipId, out dumpSpec);
+                            if (hasDumpSpec)
                             {
-                                sb.AppendFormat("Fan {0}: PWM(0x{1:X2})=0x{2:X2}, ExtPWM(0x{3:X2})=0x{4:X2}, Tach(0x{5:X2}/0x{6:X2})=0x{7:X2}/0x{8:X2} -> RPM={9}\r\n",
-                                    ch, pCtl, ReadSuperIoHwReg(pCtl), pExt, ReadSuperIoHwReg(pExt),
-                                    tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                                sb.AppendFormat("ChipSpec: {0}, MaxTach={1}, MaxPwm={2}, PwmCtrlMap={3}, Fan6Tach={4}\r\n",
+                                    dumpSpec.ModelName, dumpSpec.MaxTachChannels, dumpSpec.MaxPwmChannels,
+                                    dumpSpec.Use8665PwmMap ? "IT8665(0x1E/0x1F/0x92)" : "Standard(0x7F/0xA7/0xAF)",
+                                    dumpSpec.Use8665Fan6Tach ? "0x93/0x94" : "0x4C/0x4D");
                             }
-                            else
+                            sb.AppendFormat("Reg 0x0C (TachMode)=0x{0:X2}, 0x0B (Divisor)=0x{1:X2}, 0x13 (MainCtrl)=0x{2:X2}, 0x14 (FanCtl)=0x{3:X2} (Polarity={4})\r\n",
+                                reg0C, reg0B, reg13, reg14, ((reg14 & 0x80) == 0 && reg14 != 0xFF) ? "Active-Low/Inverted" : "Active-High/Direct");
+                            int maxDumpCh = hasDumpSpec ? dumpSpec.MaxTachChannels : 6;
+                            for (int ch = 1; ch <= maxDumpCh; ch++)
                             {
-                                sb.AppendFormat("Fan {0}: [Tach-Only] Tach(0x{1:X2}/0x{2:X2})=0x{3:X2}/0x{4:X2} -> RPM={5}\r\n",
-                                    ch, tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                                byte tLsb, tMsb;
+                                TryGetSuperIoTachRegisters(SuperIoChipId, ch, out tLsb, out tMsb);
+                                byte pCtl, pExt;
+                                if (TryGetSuperIoPwmRegisters(SuperIoChipId, ch, out pCtl, out pExt))
+                                {
+                                    sb.AppendFormat("Fan {0}: PWM(0x{1:X2})=0x{2:X2}, ExtPWM(0x{3:X2})=0x{4:X2}, Tach(0x{5:X2}/0x{6:X2})=0x{7:X2}/0x{8:X2} -> RPM={9}\r\n",
+                                        ch, pCtl, ReadSuperIoHwReg(pCtl), pExt, ReadSuperIoHwReg(pExt),
+                                        tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                                }
+                                else
+                                {
+                                    sb.AppendFormat("Fan {0}: [Tach-Only] Tach(0x{1:X2}/0x{2:X2})=0x{3:X2}/0x{4:X2} -> RPM={5}\r\n",
+                                        ch, tLsb, tMsb, ReadSuperIoHwReg(tLsb), ReadSuperIoHwReg(tMsb), ReadSuperIoDirectChannelRpm(ch));
+                                }
                             }
+                            sb.AppendFormat("Temps: 0x29={0}C (Temp1), 0x2A={1}C (Temp2), 0x2B={2}C (Temp3/CPU), 0x2C={3}C (Temp4/Amb)\r\n", t29, t2A, t2B, t2C);
                         }
-                        sb.AppendFormat("Temps: 0x29={0}C (Temp1), 0x2A={1}C (Temp2), 0x2B={2}C (Temp3/CPU), 0x2C={3}C (Temp4/Amb)\r\n", t29, t2A, t2B, t2C);
                     }
                 }
 
@@ -866,6 +945,8 @@ namespace MiniFanControl
         {
             if (!CanPerformHardwareWrite(authority)) return false;
             if (SuperIoBaseAddr == 0) return true;
+            if (IsActiveSuperIoNuvoton)
+                return RestoreAllNuvotonChannelsToBios(authority);
 
             bool allOk = true;
             byte mainCtrl = ReadSuperIoHwReg(0x13);
@@ -978,6 +1059,8 @@ namespace MiniFanControl
         {
             if (SuperIoBaseAddr == 0) return true;
             if (!CanPerformHardwareWrite(authority)) return false;
+            if (IsActiveSuperIoNuvoton)
+                return RestoreSingleNuvotonChannelFromBiosSnapshot(physicalChannel, authority);
             byte ctlReg, extReg;
             if (!TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
 
@@ -1110,8 +1193,11 @@ namespace MiniFanControl
         /// </summary>
         public int ReadSuperIoDirectChannelRpm(int physicalChannel)
         {
+            if (SuperIoBaseAddr == 0) return 0;
+            if (IsActiveSuperIoNuvoton)
+                return ReadNuvotonDirectChannelRpm(physicalChannel);
             byte lsbReg, msbReg;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoTachRegisters(SuperIoChipId, physicalChannel, out lsbReg, out msbReg)) return 0;
+            if (!TryGetSuperIoTachRegisters(SuperIoChipId, physicalChannel, out lsbReg, out msbReg)) return 0;
             try
             {
                 byte hi1 = ReadSuperIoHwReg(msbReg);
@@ -1138,9 +1224,12 @@ namespace MiniFanControl
         /// </summary>
         public int[] DiscoverActiveSuperIoChannels()
         {
-            List<int> active = new List<int>(6);
+            List<int> active = new List<int>(11);
             if (SuperIoBaseAddr == 0) return active.ToArray();
-            int maxCh = (SuperIoChipId != 0) ? GetSuperIoMaxTachChannels(SuperIoChipId) : 6;
+            SuperIoChipSpec activeSpec;
+            int maxCh = TryGetActiveSuperIoChipSpec(out activeSpec)
+                ? activeSpec.MaxTachChannels
+                : ((SuperIoChipId != 0) ? GetSuperIoMaxTachChannels(SuperIoChipId) : 6);
             for (int ch = 1; ch <= maxCh; ch++)
             {
                 if (ReadSuperIoDirectChannelRpm(ch) > 0)
@@ -1210,8 +1299,11 @@ namespace MiniFanControl
         {
             dutyPct = 0;
             isManual = false;
+            if (SuperIoBaseAddr == 0) return false;
+            if (IsActiveSuperIoNuvoton)
+                return ReadNuvotonChannelDuty(physicalChannel, out dutyPct, out isManual);
             byte ctlReg, extReg;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
+            if (!TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
 
             byte ctlVal = ReadSuperIoHwReg(ctlReg);
             byte extVal = ReadSuperIoHwReg(extReg);
@@ -1230,9 +1322,12 @@ namespace MiniFanControl
         /// </summary>
         public bool WriteSuperIoChannelDuty(int physicalChannel, int pct, HardwareWriteAuthority authority)
         {
-            byte ctlReg, extReg;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
+            if (SuperIoBaseAddr == 0) return false;
             if (!CanPerformHardwareWrite(authority)) return false;
+            if (IsActiveSuperIoNuvoton)
+                return WriteNuvotonChannelDuty(physicalChannel, pct, authority);
+            byte ctlReg, extReg;
+            if (!TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
 
             ushort addrPort = (ushort)(SuperIoBaseAddr + 5);
             ushort dataPort = (ushort)(SuperIoBaseAddr + 6);
@@ -1300,6 +1395,8 @@ namespace MiniFanControl
         public string BuildSuperIoChannelSummary()
         {
             if (SuperIoBaseAddr == 0) return "none";
+            if (IsActiveSuperIoNuvoton)
+                return BuildNuvotonChannelSummary();
             StringBuilder sb = new StringBuilder();
             int maxCh = (SuperIoChipId != 0) ? GetSuperIoMaxTachChannels(SuperIoChipId) : 6;
             sb.AppendFormat(CultureInfo.InvariantCulture, "IT{0:X4}@0x{1:X4} [", SuperIoChipId, SuperIoBaseAddr);
@@ -1341,10 +1438,12 @@ namespace MiniFanControl
             verifiedProfile = null;
             summary = "";
 
+            if (sysInfo != null) SetDetectedBoardInfo(sysInfo);
+
             SuperIoChipSpec chipSpec;
-            if (SuperIoBaseAddr == 0 || !TryGetSuperIoChipSpec(SuperIoChipId, out chipSpec))
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoChipSpec(SuperIoChipId, sysInfo, out chipSpec))
             {
-                summary = string.Format("No supported standard ITE Super I/O chip detected (ChipId=0x{0:X4}, Base=0x{1:X4}).", SuperIoChipId, SuperIoBaseAddr);
+                summary = string.Format("No supported standard ITE or Nuvoton Super I/O chip detected (ChipId=0x{0:X4}, Base=0x{1:X4}).", SuperIoChipId, SuperIoBaseAddr);
                 return false;
             }
             if (!IsMutexSafeForLiveWrite())
@@ -1368,25 +1467,28 @@ namespace MiniFanControl
 
             if (activeChannels.Length == 0)
             {
-                summary = string.Format("ITE {0} (0x{1:X4}) detected at 0x{2:X4}, but no active fan tachometer channels (>0 RPM) were observed.",
-                    chipSpec.ModelName, SuperIoChipId, SuperIoBaseAddr);
+                summary = string.Format("{0} (0x{1:X4}) detected at 0x{2:X4}, but no active fan tachometer channels (>0 RPM) were observed.",
+                    chipSpec.FullDisplayName, SuperIoChipId, SuperIoBaseAddr);
                 return false;
             }
 
             List<int> pwmCandidates = new List<int>(activeChannels.Length);
             List<int> tachOnlyChannels = new List<int>();
+            List<int> protectedPumpChannels = new List<int>();
             for (int i = 0; i < activeChannels.Length; i++)
             {
                 int ch = activeChannels[i];
-                if (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
+                if (IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch))
+                    protectedPumpChannels.Add(ch);
+                else if (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
                     pwmCandidates.Add(ch);
                 else
                     tachOnlyChannels.Add(ch);
             }
             if (pwmCandidates.Count == 0)
             {
-                summary = string.Format("Detected {0} tachometer channel(s) on ITE {1}, but none are within its {2} PWM-capable channel(s).",
-                    activeChannels.Length, chipSpec.ModelName, chipSpec.MaxPwmChannels);
+                summary = string.Format("Detected {0} tachometer channel(s) on {1}, but none are eligible writable PWM fan headers.",
+                    activeChannels.Length, chipSpec.FullDisplayName);
                 return false;
             }
 
@@ -1414,7 +1516,17 @@ namespace MiniFanControl
                         summary = "Could not acquire Global\\Access_EC mutex to snapshot BIOS fan registers.";
                         return false;
                     }
-                    CaptureInitialSuperIoBiosStateIfNeeded();
+                    if (chipSpec.IsNuvoton)
+                    {
+                        for (int ci = 0; ci < pwmCandidates.Count; ci++)
+                        {
+                            CaptureNuvotonBiosChannelStateIfNeeded(pwmCandidates[ci]);
+                        }
+                    }
+                    else
+                    {
+                        CaptureInitialSuperIoBiosStateIfNeeded();
+                    }
                 }
 
                 // Probe and restore EVERY discovered PWM-capable channel independently
@@ -1515,15 +1627,15 @@ namespace MiniFanControl
 
             if (failedRestoreChannel != 0)
             {
-                summary = string.Format("Pairing test did not unlock control: ITE {0} Ch{1} probe succeeded, but BIOS state restoration could not be verified after 3 attempts (bus contention or write failure). Remaining in Safe Read-Only Mode.",
-                    chipSpec.ModelName, failedRestoreChannel);
+                summary = string.Format("Pairing test did not unlock control: {0} Ch{1} probe succeeded, but BIOS state restoration could not be verified after 3 attempts (bus contention or write failure). Remaining in Safe Read-Only Mode.",
+                    chipSpec.FullDisplayName, failedRestoreChannel);
                 return false;
             }
 
             if (verifiedWritable.Count == 0)
             {
-                summary = string.Format("Pairing test aborted: no writable PWM channels on ITE {0} accepted register read-back ({1}). Remaining in Safe Read-Only Mode.",
-                    chipSpec.ModelName, string.Join(", ", channelNotes.ToArray()));
+                summary = string.Format("Pairing test aborted: no writable PWM channels on {0} accepted register read-back ({1}). Remaining in Safe Read-Only Mode.",
+                    chipSpec.FullDisplayName, string.Join(", ", channelNotes.ToArray()));
                 return false;
             }
 
@@ -1539,13 +1651,17 @@ namespace MiniFanControl
             verifiedProfile = finalProfile;
 
             string roNote = "";
+            if (protectedPumpChannels.Count > 0)
+            {
+                roNote += " (PUMP FAN kept read-only for AIO pump safety)";
+            }
             if (rejectedChannels.Count > 0 || tachOnlyChannels.Count > 0)
             {
-                roNote = string.Format(" ({0} channel(s) kept read-only)", rejectedChannels.Count + tachOnlyChannels.Count);
+                roNote += string.Format(" ({0} channel(s) kept read-only)", rejectedChannels.Count + tachOnlyChannels.Count);
             }
 
-            summary = string.Format("Paired standard ITE {0} Super I/O @ 0x{1:X4} (User-Paired — board not bench-verified): {2}{3}; BIOS state restored cleanly.",
-                chipSpec.ModelName, SuperIoBaseAddr, string.Join(", ", channelNotes.ToArray()), roNote);
+            summary = string.Format("Paired standard {0} Super I/O @ 0x{1:X4} (User-Paired — board not bench-verified): {2}{3}; BIOS state restored cleanly.",
+                chipSpec.FullDisplayName, SuperIoBaseAddr, string.Join(", ", channelNotes.ToArray()), roNote);
             return true;
         }
 

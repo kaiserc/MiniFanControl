@@ -239,10 +239,10 @@ namespace MiniFanControl
             if (port == 0xCF8 || port == 0xCFC)
                 return true;
 
-            // Hardware monitor base ranges (IT8613E / IT87xx / NCT6779) & AMD SMBus controller
-            if ((port >= 0x0290 && port <= 0x0297) ||
-                (port >= 0x02A0 && port <= 0x02A7) ||
-                (port >= 0x0A00 && port <= 0x0A3F) ||
+            // Hardware monitor base ranges (ITE IT86xx/IT87xx & Nuvoton NCT668x/NCT679x) & AMD SMBus controller
+            if ((port >= 0x0290 && port <= 0x029F) ||
+                (port >= 0x02A0 && port <= 0x02AF) ||
+                (port >= 0x0A00 && port <= 0x0A7F) ||
                 (port >= 0x0B00 && port <= 0x0B3F) ||
                 (port >= 0x0E00 && port <= 0x0E3F))
             {

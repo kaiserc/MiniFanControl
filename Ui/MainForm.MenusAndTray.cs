@@ -336,7 +336,7 @@ namespace MiniFanControl
         {
             try
             {
-                FanCurveProfile cur = (_curveCanvas != null && _curveCanvas.EditSysFan) ? _sysProfile : _apuProfile;
+                FanCurveProfile cur = GetSelectedTabProfile();
                 if (cur == null) return;
 
                 string biosPwrName = (_lastActiveBiosModeCode == 1)
@@ -447,7 +447,7 @@ namespace MiniFanControl
         {
             try
             {
-                FanCurveProfile cur = (_curveCanvas != null && _curveCanvas.EditSysFan) ? _sysProfile : _apuProfile;
+                FanCurveProfile cur = GetSelectedTabProfile();
                 string curveStr = cur.Name + "|" + FormatPointList(cur.ApuPoints) + "|" + FormatPointList(cur.SysPoints);
                 Clipboard.SetText(curveStr);
                 _statusBarLabel.Text = "✓ Copied curve profile '" + cur.Name + "' to clipboard!";
@@ -1171,39 +1171,91 @@ namespace MiniFanControl
                     if (_pwrTile != null) _pwrTile.Visible = false;
                     if (_ambientTile != null) _ambientTile.Visible = false;
 
-                    if (_hasDualFans)
+                    int basicExtraCount = _hasDualFans ? Math.Min(_visibleExtraFanCount, _extraFanTiles.Length) : 0;
+                    if (_hasDualFans && basicExtraCount >= 1)
                     {
-                        const int basicW = 344;
-                        const int basicGap = 7;
+                        // 3 fans (4 tiles): single crisp 4-column row (CPU + Fan 1 + Fan 2 + Fan 3)
+                        // 4-6 fans (5-7 tiles): 2 clean rows (Row 1: CPU + Fans 1..3; Row 2: Fans 4..6)
                         _cpuTile.Location = new Point(S(12), S(row1Y));
-                        _cpuTile.Size = new Size(S(basicW), S(boxH));
+                        _cpuTile.Size = new Size(S(boxW), S(boxH));
                         _cpuTile.Visible = true;
-                        _fan1Tile.Location = new Point(S(12 + basicW + basicGap), S(row1Y));
-                        _fan1Tile.Size = new Size(S(basicW), S(boxH));
+                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row1Y));
+                        _fan1Tile.Size = new Size(S(boxW), S(boxH));
                         _fan1Tile.Visible = true;
-                        _fan2Tile.Location = new Point(S(12 + (basicW + basicGap) * 2), S(row1Y));
-                        _fan2Tile.Size = new Size(S(basicW), S(boxH));
+                        _fan2Tile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row1Y));
+                        _fan2Tile.Size = new Size(S(boxW), S(boxH));
                         _fan2Tile.Visible = true;
+
+                        for (int e = 0; e < _extraFanTiles.Length; e++)
+                        {
+                            TelemetryTileControl et = _extraFanTiles[e];
+                            if (et == null) continue;
+                            if (e < basicExtraCount)
+                            {
+                                if (e == 0)
+                                {
+                                    et.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row1Y));
+                                }
+                                else
+                                {
+                                    et.Location = new Point(S(12 + (boxW + boxGapX) * (e - 1)), S(row2Y));
+                                }
+                                et.Size = new Size(S(boxW), S(boxH));
+                                et.Visible = true;
+                            }
+                            else
+                            {
+                                et.Visible = false;
+                            }
+                        }
+
+                        if (basicExtraCount >= 2)
+                        {
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(254);
+                            SetStatusSummaryRowY(231);
+                        }
+                        else
+                        {
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(144);
+                            SetStatusSummaryRowY(121);
+                        }
                     }
                     else
                     {
-                        const int basicSingleW = 519;
-                        const int basicSingleGap = 8;
-                        _cpuTile.Location = new Point(S(12), S(row1Y));
-                        _cpuTile.Size = new Size(S(basicSingleW), S(boxH));
-                        _cpuTile.Visible = true;
-                        _fan1Tile.Location = new Point(S(12 + basicSingleW + basicSingleGap), S(row1Y));
-                        _fan1Tile.Size = new Size(S(basicSingleW), S(boxH));
-                        _fan1Tile.Visible = true;
-                        _fan2Tile.Visible = false;
-                    }
+                        if (_hasDualFans)
+                        {
+                            const int basicW = 344;
+                            const int basicGap = 7;
+                            _cpuTile.Location = new Point(S(12), S(row1Y));
+                            _cpuTile.Size = new Size(S(basicW), S(boxH));
+                            _cpuTile.Visible = true;
+                            _fan1Tile.Location = new Point(S(12 + basicW + basicGap), S(row1Y));
+                            _fan1Tile.Size = new Size(S(basicW), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Location = new Point(S(12 + (basicW + basicGap) * 2), S(row1Y));
+                            _fan2Tile.Size = new Size(S(basicW), S(boxH));
+                            _fan2Tile.Visible = true;
+                        }
+                        else
+                        {
+                            const int basicSingleW = 519;
+                            const int basicSingleGap = 8;
+                            _cpuTile.Location = new Point(S(12), S(row1Y));
+                            _cpuTile.Size = new Size(S(basicSingleW), S(boxH));
+                            _cpuTile.Visible = true;
+                            _fan1Tile.Location = new Point(S(12 + basicSingleW + basicSingleGap), S(row1Y));
+                            _fan1Tile.Size = new Size(S(basicSingleW), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Visible = false;
+                        }
 
-                    for (int e = 0; e < _extraFanTiles.Length; e++)
-                    {
-                        if (_extraFanTiles[e] != null) _extraFanTiles[e].Visible = false;
+                        for (int e = 0; e < _extraFanTiles.Length; e++)
+                        {
+                            if (_extraFanTiles[e] != null) _extraFanTiles[e].Visible = false;
+                        }
+                        if (_statusCardPanel != null) _statusCardPanel.Height = S(144);
+                        SetStatusSummaryRowY(121);
                     }
-                    if (_statusCardPanel != null) _statusCardPanel.Height = S(144);
-                    SetStatusSummaryRowY(121);
                 }
                 else
                 {
@@ -1255,35 +1307,67 @@ namespace MiniFanControl
                     SetStatusSummaryRowY(_visibleExtraFanCount > 0 ? 345 : 231);
                 }
 
-                // Layout & visibility of adaptive extra manual fan sliders (2-column compact rows below Sys Fan slider)
+                // Layout & visibility of adaptive extra manual fan sliders
+                // Single extra fan (3-fan desktop/NAS): full-width row matching CPU Fan & Sys Fan alignment.
+                // 2..4 extra fans (4..6-fan NAS): compact 2-column rows below Sys Fan slider.
+                bool singleFullWidthExtra = (_visibleExtraFanCount == 1);
                 for (int e = 0; e < _extraFanSliders.Length; e++)
                 {
                     bool showEx = (!_basicDashboardMode && e < _visibleExtraFanCount);
+                    if (singleFullWidthExtra && e == 0)
+                    {
+                        int baseY = 82;
+                        if (_extraFanSliderLabels[e] != null)
+                        {
+                            _extraFanSliderLabels[e].Location = new Point(S(12), S(baseY + 4));
+                            _extraFanSliderLabels[e].Size = new Size(S(118), S(24));
+                            _extraFanSliderLabels[e].Visible = showEx;
+                        }
+                        if (_extraFanSliders[e] != null)
+                        {
+                            _extraFanSliders[e].Location = new Point(S(134), S(baseY));
+                            _extraFanSliders[e].Size = new Size(S(758), S(32));
+                            _extraFanSliders[e].Visible = showEx;
+                        }
+                        if (_extraFanSliderPcts[e] != null)
+                        {
+                            _extraFanSliderPcts[e].Location = new Point(S(898), S(baseY + 4));
+                            _extraFanSliderPcts[e].Size = new Size(S(72), S(24));
+                            _extraFanSliderPcts[e].Visible = showEx;
+                        }
+                        if (_extraFanAutoBtns[e] != null)
+                        {
+                            _extraFanAutoBtns[e].Location = new Point(S(978), S(baseY + 2));
+                            _extraFanAutoBtns[e].Size = new Size(S(86), S(28));
+                            _extraFanAutoBtns[e].Visible = showEx;
+                        }
+                        continue;
+                    }
                     int row = e / 2;
                     int col = e % 2;
                     int baseX = col == 0 ? 12 : 548;
-                    int baseY = 82 + row * 34;
+                    int rowY = 82 + row * 34;
                     if (_extraFanSliderLabels[e] != null)
                     {
-                        _extraFanSliderLabels[e].Location = new Point(S(baseX), S(baseY + 4));
+                        _extraFanSliderLabels[e].Location = new Point(S(baseX), S(rowY + 4));
                         _extraFanSliderLabels[e].Size = new Size(S(96), S(22));
                         _extraFanSliderLabels[e].Visible = showEx;
                     }
                     if (_extraFanSliders[e] != null)
                     {
-                        _extraFanSliders[e].Location = new Point(S(baseX + 100), S(baseY));
+                        _extraFanSliders[e].Location = new Point(S(baseX + 100), S(rowY));
                         _extraFanSliders[e].Size = new Size(S(280), S(30));
                         _extraFanSliders[e].Visible = showEx;
                     }
                     if (_extraFanSliderPcts[e] != null)
                     {
-                        _extraFanSliderPcts[e].Location = new Point(S(baseX + 384), S(baseY + 4));
+                        _extraFanSliderPcts[e].Location = new Point(S(baseX + 384), S(rowY + 4));
                         _extraFanSliderPcts[e].Size = new Size(S(56), S(22));
                         _extraFanSliderPcts[e].Visible = showEx;
                     }
                     if (_extraFanAutoBtns[e] != null)
                     {
-                        _extraFanAutoBtns[e].Location = new Point(S(baseX + 444), S(baseY + 2));
+                        _extraFanAutoBtns[e].Location = new Point(S(baseX + 444), S(rowY + 2));
                         _extraFanAutoBtns[e].Size = new Size(S(72), S(26));
                         _extraFanAutoBtns[e].Visible = showEx;
                     }
@@ -1305,7 +1389,7 @@ namespace MiniFanControl
             if (_statusApuStaticLbl != null) _statusApuStaticLbl.Location = new Point(S(332), sy);
             if (_pct1Label != null) _pct1Label.Location = new Point(S(400), sy);
             if (_statusSysStaticLbl != null) _statusSysStaticLbl.Location = new Point(S(630), sy);
-            if (_pct2Label != null) _pct2Label.Location = new Point(S(694), sy);
+            if (_pct2Label != null) _pct2Label.Location = new Point(S(716), sy);
             if (_extraFansLabel != null) _extraFansLabel.Location = new Point(S(840), sy);
         }
 
@@ -1637,9 +1721,10 @@ namespace MiniFanControl
 
             if (IsReadOnlyMonitoringMode && _hw != null && _hw.SuperIoBaseAddr != 0 && HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
             {
+                string chipLabel = HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo);
                 AddToolMenuItem(menu,
-                    string.Format("🔓 Verify && Enable Standard Super I/O Control (ITE IT{0:X4} — Safe Pairing Test)...", _hw.SuperIoChipId),
-                    "Runs a non-destructive 3-second pairing test on your standard ITE Super I/O chip (captures BIOS state, verifies PWM response, restores BIOS) to unlock independent multi-fan control.",
+                    string.Format("🔓 Verify && Enable Standard Super I/O Control ({0} — Safe Pairing Test)...", chipLabel),
+                    "Runs a non-destructive per-channel pairing test on your standard Super I/O chip (captures BIOS state, verifies PWM response, restores BIOS) to unlock independent multi-fan control.",
                     (s, e) => RunInteractiveSuperIoPairingUnlock());
             }
             else if (IsReadOnlyMonitoringMode && _hw != null && _hw.Profile != null &&

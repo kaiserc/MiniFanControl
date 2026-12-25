@@ -808,7 +808,8 @@ namespace MiniFanControl
             bool hasApuFan = true,
             bool hasSysFan = true,
             bool hasExtraFans = true,
-            bool isReadOnly = false)
+            bool isReadOnly = false,
+            bool useCpuFanLabel = false)
         {
             bool prevSuppress = _suppressEvents;
             _suppressEvents = true;
@@ -840,9 +841,10 @@ namespace MiniFanControl
                 if (_showGpuLoadCb != null) _showGpuLoadCb.Checked = _osd.ShowGpuLoad;
                 if (_showApuFanCb != null)
                 {
+                    string f1OsdLbl = useCpuFanLabel ? "CPU Fan RPM" : "APU Fan RPM";
                     _showApuFanCb.Checked = _osd.ShowApuFan && hasApuFan;
                     _showApuFanCb.Enabled = hasApuFan;
-                    _showApuFanCb.Text = hasApuFan ? "APU Fan RPM" : (isReadOnly ? "APU Fan RPM (Read-Only)" : "APU Fan RPM (N/A)");
+                    _showApuFanCb.Text = hasApuFan ? f1OsdLbl : (isReadOnly ? (f1OsdLbl + " (Read-Only)") : (f1OsdLbl + " (N/A)"));
                 }
                 if (_showSysFanCb != null)
                 {

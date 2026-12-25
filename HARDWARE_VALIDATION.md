@@ -78,6 +78,16 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
   - **Per-Channel Safe Pairing Qualification (`RunSafeSuperIoPairingTest`)**: Pauses controller polling, pulses watchdog keep-alive, snapshots untouched BIOS registers across all chip-supported channels, **probes and restores every discovered PWM-capable channel independently** (exact BIOS SmartGuardian or manual duty restoration with 3-attempt retry), **withholds authorization if any touched channel fails restore**, and marks ONLY verified channels writable (keeping failed or tach-only headers read-only) bound to **`DMI + Chip ID + Base Address`**. Recognizing a standard ITE chip is distinct from full physical motherboard bench-verification.
 - **Tier 3 — SHA-256 & DMI-Bound External Profile Authorization (`UserAuthorizedExternal`, *Not Bench-Verified*)**: External `profiles/*.json` and Differential Scanner profiles load strictly read-only and immutable (`CommunityExternal`/`UserCreated`), reject duplicate physical Super I/O channels or duplicate EC PWM control registers fail-closed, and display an inspectable hardware permissions summary before local consent writes a tamper-evident `(ProfileId + SHA-256 + Local DMI)` record to `hardware-unlocks.cfg`. Any file modification or board mismatch automatically revokes write access back to Safe Read-Only.
 
+### 8. Desktop AM5 / Nuvoton Super I/O Support (`NCT6687D-R`, `NCT6687D`, `NCT6798D`–`NCT6701D`)
+- **Nuvoton eSIO (`NCT6687D-R` & `NCT6687D`/`6686D`/`6683D` — MSI 600/700/800-Series):**
+  - Enters Super I/O config via Nuvoton `0x87, 0x87` unlock (`0x2E` / `0x4E`, LDN `0x0B`), verifies whitelisted eSIO Page/Index/Data ports (`base + 0x04/0x05/0x06`), and enforces the `0xFF` page-release handshake before and after every register access under `Global\Access_ISABUS.HTP.Method`.
+  - **`NCT6687D-R` (MSI AM5/LGA1851 800-series, live-tested on MAG X870E TOMAHAWK WIFI + Ryzen 7 9800X3D):** Supports 11 headers (`CPU FAN`, `PUMP FAN`, `CHIPSET FAN`, `EZ-CONN`, `SYS FAN 1`–`7`), implements the BIOS fan-configuration engine handshake (`0xCF8` status / `0xA01` `CFG_REQ`/`CFG_DONE`) with register read-back verification inside the unlocked `CFG_PHASE`, and enforces **automatic read-only protection on Ch2 (`PUMP FAN`)** so AIO pumps are never stopped or slowed during pairing or calibration.
+  - **Extended Board Telemetry:** Reads real `CPU` (`0x100`), `System/Ambient` (`0x102`), `MOS VRM` (`0x104`), `PCH/Chipset` (`0x106`), `CPU Socket` (`0x108`), and 12-bit ATX/CPU voltage rails (`+12V`, `+5V`, `+3.3V`, `Vcore`, `VSOC` at `0x120..0x132`, fail-closed to `0.0` outside physical plausibility ranges).
+- **Nuvoton Banked `0x4E` (`NCT6798D`, `NCT6799D`, `NCT6701D`, `NCT6797D`, `NCT6796D(-R)`, `NCT6795D`, `NCT6791D`–`6793D`, `NCT6779D` — ASUS / ASRock / Gigabyte):**
+  - Verifies Vendor ID `0x5CA3` at `0x804F/0x004F` (non-floating HWM check on `NCT6701D`), decodes 13-bit fan counters (`1.35e6 / count`) across up to 7 headers, and snapshots/restores exact BIOS SmartFan IV control mode registers (`0x102..0xB02`) and duty outputs.
+- **Desktop 4-Pin PWM Calibration & Per-Fan Tab Isolation:**
+  - Sweeps down to `5%`, `8%`, and `10%` PWM with a `5%` calibrated floor minimum (`MIN_CALIBRATED_FLOOR_PCT = 5`), uses desktop-aware idle power thresholds (`≥90 W` or `30%` TGP on discrete-GPU desktops vs. `25 W` on Mini PCs), and persists independent per-fan assignments (`Fan3Mode`–`Fan6Mode`) and curves (`CustomProfileJson` `fan3`–`fan6`).
+
 ---
 
 ## 🛠️ Automated Hardware Matrix Verification
@@ -91,7 +101,7 @@ You can execute the hardware validation matrix directly from the command line:
 # Export supported hardware profiles & probed Super I/O ID prefixes (JSON or table)
 .\minifan-helper.exe export-profiles --json
 
-# Execute the 202-point automated hardware safety & regression test suite
+# Execute the 210-point automated hardware safety & regression test suite
 .\minifan-helper.exe test
 
 # Dump hardware registers & diagnostic report for new Mini PC qualification

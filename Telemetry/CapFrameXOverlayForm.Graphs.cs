@@ -676,7 +676,7 @@ namespace MiniFanControl
                     rStr,
                     TelemetrySessionStats.ToDisplayTemp(n, UseFahrenheit), p);
                 if (ShowAmbient && amb > 0) hud += string.Format(" • CHAS {0}°", TelemetrySessionStats.ToDisplayTemp(amb, UseFahrenheit));
-                if (f1 > 0) hud += string.Format(" • APU {0}", f1);
+                if (f1 > 0) hud += string.Format(UseCpuFanLabel ? " • CPU FAN {0}" : " • APU {0}", f1);
                 if (HasDualFans && ShowSysFan && f2 > 0) hud += string.Format(" • SYS {0}", f2);
 
                 DrawHoverHudBox(g, rect, plot, hud, _fontTrace, _hoverMouseX, _hoverMouseY, sc);

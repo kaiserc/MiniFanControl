@@ -37,6 +37,7 @@ namespace MiniFanControl
                 if (existing != null)
                 {
                     existing.IsProtectedExample = true;
+                    existing.ShortTag = ex.ShortTag;
                     existing.DefaultApuPoints = FanCurveProfile.ClonePoints(ex.DefaultApuPoints);
                     existing.DefaultSysPoints = FanCurveProfile.ClonePoints(ex.DefaultSysPoints);
                 }
@@ -153,33 +154,68 @@ namespace MiniFanControl
                         RunGuiFanCalibration(() =>
                         {
                             if (!IsDisposed && !string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate))
-                                RunAutoTuneCurve();
+                                RunAutoTuneCurve(fromSetupAssistant);
                         });
                         return false;
                     }
                 }
             }
 
-            RunAutoTuneCurve();
+            RunAutoTuneCurve(fromSetupAssistant);
             return true;
         }
 
         public void RunAutoTuneCurve()
         {
+            RunAutoTuneCurve(false);
+        }
+
+        public void RunAutoTuneCurve(bool applyToAllFans)
+        {
             string summary;
             int biosCode = GetActiveBiosPowerModeCode();
             FanCurveProfile tuned = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, biosCode);
+            int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
 
             FanCurveProfile target = FindAutoTunedProfile();
             if (target != null)
             {
                 target.Name = tuned.Name;
-                target.ApuPoints = FanCurveProfile.ClonePoints(tuned.ApuPoints);
-                target.SysPoints = FanCurveProfile.ClonePoints(tuned.SysPoints);
+                if (applyToAllFans)
+                {
+                    target.ApuPoints = FanCurveProfile.ClonePoints(tuned.ApuPoints);
+                    target.SysPoints = FanCurveProfile.ClonePoints(tuned.SysPoints);
+                    for (int fid = 3; fid <= 6; fid++)
+                    {
+                        if (fid <= 2 + _visibleExtraFanCount || (target.ExtraPoints != null && target.ExtraPoints[fid - 3] != null))
+                            target.SetPointsForFan(fid, FanCurveProfile.BuildExtraAutoTunedPoints(tuned.SysPoints, fid));
+                    }
+                }
+                else if (editFanId == 1)
+                {
+                    target.ApuPoints = FanCurveProfile.ClonePoints(tuned.ApuPoints);
+                }
+                else if (editFanId == 2)
+                {
+                    target.SysPoints = FanCurveProfile.ClonePoints(tuned.SysPoints);
+                }
+                else
+                {
+                    target.SetPointsForFan(editFanId, FanCurveProfile.BuildExtraAutoTunedPoints(tuned.SysPoints, editFanId));
+                }
             }
             else
             {
                 target = tuned;
+                if (applyToAllFans)
+                {
+                    for (int fid = 3; fid <= 2 + _visibleExtraFanCount && fid <= 6; fid++)
+                        target.SetPointsForFan(fid, FanCurveProfile.BuildExtraAutoTunedPoints(tuned.SysPoints, fid));
+                }
+                else if (editFanId >= 3)
+                {
+                    target.SetPointsForFan(editFanId, FanCurveProfile.BuildExtraAutoTunedPoints(tuned.SysPoints, editFanId));
+                }
                 _customProfiles.Add(target);
             }
 
@@ -188,17 +224,48 @@ namespace MiniFanControl
                 SetGraphViewMode(false, false, 0);
             }
 
-            // Apply Auto-Tuned curve to BOTH APU Fan and Sys Fan automatically
-            if (_controller != null)
+            string rampDesc;
+            int rampFanId = 0;
+            if (applyToAllFans)
             {
-                _controller.SetProfileTarget(target, false);
-                if (_hasDualFans)
-                    _controller.SetProfileTarget(target, true);
+                if (_controller != null)
+                {
+                    _controller.SetProfileTarget(target, false);
+                    if (_hasDualFans)
+                        _controller.SetProfileTarget(target, true);
+                    for (int fid = 3; fid <= 2 + _visibleExtraFanCount && fid <= 6; fid++)
+                    {
+                        _controller.SetExtraFanProfile(fid, target);
+                        SyncExtraFanSliderVisual(fid, 0);
+                    }
+                }
+                rampDesc = _visibleExtraFanCount > 0
+                    ? ("All Fans → " + target.Name)
+                    : (_hasDualFans ? (PrimaryFanDisplayName + " + " + SecondaryFanDisplayName + " → " + target.Name) : (PrimaryFanDisplayName + " → " + target.Name));
             }
+            else if (editFanId >= 3)
+            {
+                if (_controller != null)
+                    _controller.SetExtraFanProfile(editFanId, target);
+                SyncExtraFanSliderVisual(editFanId, 0);
+                rampDesc = GetExtraFanShortLabel(editFanId) + " → " + target.Name;
+                rampFanId = editFanId;
+            }
+            else
+            {
+                bool editSys = (editFanId == 2);
+                if (_controller != null)
+                    _controller.SetProfileTarget(target, editSys);
+                rampDesc = (editSys ? SecondaryFanDisplayName : PrimaryFanDisplayName) + " → " + target.Name;
+                rampFanId = editFanId;
+            }
+
             if (_curveCanvas != null)
             {
                 _curveCanvas.ApuProfile = _apuProfile;
                 _curveCanvas.SysProfile = _sysProfile;
+                if (_curveCanvas.EditFanId >= 3 && _controller != null)
+                    _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(_curveCanvas.EditFanId);
                 _curveCanvas.Invalidate();
             }
             PopulateCustomCombo();
@@ -206,7 +273,7 @@ namespace MiniFanControl
             UpdateModeButtonStyles(_lastSelectedModeCode);
             UpdateCurveHint();
             SaveSettings();
-            StartRampIndication(_hasDualFans ? "APU + Sys Fans → " + target.Name : "APU Fan → " + target.Name, 0);
+            StartRampIndication(rampDesc, rampFanId);
 
             if (_statusBarLabel != null)
             {
@@ -216,6 +283,17 @@ namespace MiniFanControl
             {
                 _curveHintLabel.Text = summary;
             }
+        }
+
+        private bool IsAnyExtraFanUsingProfile(FanCurveProfile profile)
+        {
+            if (profile == null || _controller == null) return false;
+            for (int fid = 3; fid <= 6; fid++)
+            {
+                if (_controller.GetExtraFanProfile(fid) == profile)
+                    return true;
+            }
+            return false;
         }
 
         private void RefreshAutoTunedCurveAfterCalibration()
@@ -229,9 +307,16 @@ namespace MiniFanControl
             target.Name = tuned.Name;
             target.ApuPoints = FanCurveProfile.ClonePoints(tuned.ApuPoints);
             target.SysPoints = FanCurveProfile.ClonePoints(tuned.SysPoints);
+            for (int fid = 3; fid <= 6; fid++)
+            {
+                bool usedByExtra = (_controller != null && _controller.GetExtraFanProfile(fid) == target);
+                bool hasExtraPts = (target.ExtraPoints != null && (fid - 3) < target.ExtraPoints.Length && target.ExtraPoints[fid - 3] != null);
+                if (usedByExtra || hasExtraPts)
+                    target.SetPointsForFan(fid, FanCurveProfile.BuildExtraAutoTunedPoints(tuned.SysPoints, fid));
+            }
 
             PopulateCustomCombo();
-            if (_apuProfile == target || _sysProfile == target)
+            if (_apuProfile == target || _sysProfile == target || IsAnyExtraFanUsingProfile(target))
             {
                 if (_controller != null) _controller.InvalidateAppliedCache();
                 if (_curveCanvas != null)
@@ -344,7 +429,7 @@ namespace MiniFanControl
             UpdateModeButtonStyles(_lastSelectedModeCode);
             RebuildTrayContextMenus();
             SaveSettings();
-            string fanLabel = editFanId >= 3 ? GetExtraFanShortLabel(editFanId) : (editFanId == 2 ? "Sys Fan" : "APU Fan");
+            string fanLabel = editFanId >= 3 ? GetExtraFanShortLabel(editFanId) : (editFanId == 2 ? SecondaryFanDisplayName : PrimaryFanDisplayName);
             StartRampIndication(fanLabel + " → " + profile.Name, editFanId);
         }
 
@@ -404,6 +489,8 @@ namespace MiniFanControl
             {
                 _curveCanvas.ApuProfile = _apuProfile;
                 _curveCanvas.SysProfile = _sysProfile;
+                if (_curveCanvas.EditFanId >= 3 && _controller != null)
+                    _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(_curveCanvas.EditFanId);
                 _curveCanvas.Invalidate();
             }
             PopulateCustomCombo();
@@ -418,10 +505,14 @@ namespace MiniFanControl
             if (_tabApuCurveBtn == null || _tabSysCurveBtn == null || _curveCanvas == null)
                 return;
 
+            string priShort = PrimaryFanShortTag;
+            string priFull = PrimaryFanDisplayName;
+            string secFull = SecondaryFanDisplayName;
+            string secShort = (secFull != "Sys Fan") ? LiveTelemetryCanvas.FormatShortFanPillLabel(secFull, 2) : "Sys";
             if (IsReadOnlyMonitoringMode)
             {
-                const string roApu = "● APU: Read-Only";
-                const string roSys = "● Sys: Read-Only";
+                string roApu = string.Format("● {0}: Read-Only", priShort);
+                string roSys = string.Format("● {0}: Read-Only", secShort);
                 if (_tabApuCurveBtn.Text != roApu) _tabApuCurveBtn.Text = roApu;
                 if (_tabSysCurveBtn.Text != roSys) _tabSysCurveBtn.Text = roSys;
             }
@@ -430,8 +521,8 @@ namespace MiniFanControl
                 string apuTag = _apuManualOverride ? "Manual" : ShortModeTag(_apuProfile, "Balanced");
                 string sysTag = _sysManualOverride ? "Manual" : ShortModeTag(_sysProfile, "Balanced");
                 bool compactTabs = (_visibleExtraFanCount >= 2 && !_basicDashboardMode);
-                string apuTxt = compactTabs ? string.Format("● APU: {0}", apuTag) : string.Format("● APU Fan: {0}", apuTag);
-                string sysTxt = compactTabs ? string.Format("● Sys: {0}", sysTag) : string.Format("● Sys Fan: {0}", sysTag);
+                string apuTxt = compactTabs ? string.Format("● {0}: {1}", priShort, apuTag) : string.Format("● {0}: {1}", priFull, apuTag);
+                string sysTxt = compactTabs ? string.Format("● {0}: {1}", secShort, sysTag) : string.Format("● {0}: {1}", secFull, sysTag);
                 if (_tabApuCurveBtn.Text != apuTxt) _tabApuCurveBtn.Text = apuTxt;
                 if (_tabSysCurveBtn.Text != sysTxt) _tabSysCurveBtn.Text = sysTxt;
             }
@@ -572,9 +663,10 @@ namespace MiniFanControl
                     : (_highlightedMetric == 6 ? "NVMe Temp"
                     : (_highlightedMetric == 3 ? "APU Power"
                     : (_highlightedMetric == 9 ? "Chassis Ambient Temp"
-                    : (_highlightedMetric == 4 ? "APU Fan Speed"
-                    : (_highlightedMetric == 5 ? "System Fan Speed"
-                    : (_highlightedMetric >= 10 && _highlightedMetric <= 13 ? (GetExtraFanShortLabel(_highlightedMetric - 7) + " Speed") : "CPU Temp"))))))));
+                    : (_highlightedMetric == 4 ? (PrimaryFanDisplayName + " Speed")
+                    : (_highlightedMetric == 5 ? (SecondaryFanDisplayName + " Speed")
+                    : (_highlightedMetric >= 10 && _highlightedMetric <= 13 ? (GetExtraFanShortLabel(_highlightedMetric - 7) + " Speed")
+                    : (_highlightedMetric == 14 ? "GPU Fan Speed" : "CPU Temp")))))))));
                 nextHint = string.Format("Spotlighting {0} — click pills to toggle • Shift+click to solo • Space/P = Pause • right-click for PNG export", hlName);
             }
             else if (_biosAutoControlActive)
@@ -584,7 +676,7 @@ namespace MiniFanControl
             else
             {
                 FanCurveProfile prof = GetSelectedTabProfile();
-                string whichFan = _curveCanvas.EditFanId >= 3 ? GetExtraFanShortLabel(_curveCanvas.EditFanId) : (_curveCanvas.EditSysFan ? "Sys Fan" : "APU Fan");
+                string whichFan = _curveCanvas.EditFanId >= 3 ? GetExtraFanShortLabel(_curveCanvas.EditFanId) : (_curveCanvas.EditSysFan ? SecondaryFanDisplayName : PrimaryFanDisplayName);
                 if (prof.IsBuiltIn)
                 {
                     nextHint = string.Format("{0}: '{1}' — drag points to customize (Shift = 5°/5% snap • PgUp/PgDn + Arrows = nudge)", whichFan, prof.Name);
@@ -784,16 +876,22 @@ namespace MiniFanControl
                 UpdateBiosPowerModeStyles(code);
                 RebuildTrayContextMenus();
 
-                // If Auto-Tuned is active on either fan, adapt its TDP knee automatically for the new Power Mode
+                // If Auto-Tuned is active on any fan, adapt its TDP knee automatically for the new Power Mode
                 // while leaving hand-edited custom curves and protected reference presets untouched.
                 FanCurveProfile autoTuned = FindAutoTunedProfile();
-                if (autoTuned != null && (_apuProfile == autoTuned || _sysProfile == autoTuned))
+                if (autoTuned != null && (_apuProfile == autoTuned || _sysProfile == autoTuned || IsAnyExtraFanUsingProfile(autoTuned)))
                 {
                     string summary;
                     FanCurveProfile adapted = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, code);
                     autoTuned.Name = adapted.Name;
                     autoTuned.ApuPoints = FanCurveProfile.ClonePoints(adapted.ApuPoints);
                     autoTuned.SysPoints = FanCurveProfile.ClonePoints(adapted.SysPoints);
+                    for (int fid = 3; fid <= 6; fid++)
+                    {
+                        if ((_controller != null && _controller.GetExtraFanProfile(fid) == autoTuned) ||
+                            (autoTuned.ExtraPoints != null && (fid - 3) < autoTuned.ExtraPoints.Length && autoTuned.ExtraPoints[fid - 3] != null))
+                            autoTuned.SetPointsForFan(fid, FanCurveProfile.BuildExtraAutoTunedPoints(adapted.SysPoints, fid));
+                    }
                     if (_controller != null) _controller.InvalidateAppliedCache();
                     PopulateCustomCombo();
                     UpdateCurveTabStyles();

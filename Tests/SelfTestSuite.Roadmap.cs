@@ -5499,6 +5499,713 @@ namespace MiniFanControl
             Check(fpsAvgLayoutOk,
                 "Vertical OSD FPS Session Avg Anti-Clipping Layout & Read-Only Mode OSD Fan Option Gating",
                 fpsAvgLayoutDetail);
+
+            // 203. Desktop AM5 Nuvoton Super I/O Chip Catalog, MSI 800-Series NCT6687D-R Detection & Port Whitelist
+            bool nctCatalogOk = false;
+            string nctCatalogDetail = "";
+            try
+            {
+                SystemHardwareInfo msiX870e = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro-Star International Co., Ltd.",
+                    ProductName = "MS-7E59",
+                    BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)",
+                    CpuName = "AMD Ryzen 7 9800X3D 8-Core Processor"
+                };
+                SystemHardwareInfo msiB650 = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro-Star International Co., Ltd.",
+                    ProductName = "MS-7D75",
+                    BaseBoard = "MAG B650 TOMAHAWK WIFI (MS-7D75)",
+                    CpuName = "AMD Ryzen 7 7800X3D"
+                };
+
+                SuperIoChipSpec x870Spec, b650Spec, nct98Spec, nct99Spec, nct01Spec, nct79Spec;
+                bool okX870 = HardwareBackend.TryGetSuperIoChipSpec(0xD592, msiX870e, out x870Spec);
+                bool okB650 = HardwareBackend.TryGetSuperIoChipSpec(0xD592, msiB650, out b650Spec);
+                bool ok98 = HardwareBackend.TryGetSuperIoChipSpec(0xD42B, out nct98Spec);
+                bool ok99 = HardwareBackend.TryGetSuperIoChipSpec(0xD802, out nct99Spec);
+                bool ok01 = HardwareBackend.TryGetSuperIoChipSpec(0xD806, out nct01Spec);
+                bool ok79 = HardwareBackend.TryGetSuperIoChipSpec(0xC561, out nct79Spec);
+
+                bool x870Match = okX870 && x870Spec.Vendor == SuperIoVendor.NuvotonNct6687Dr
+                    && x870Spec.ModelName == "NCT6687D-R" && x870Spec.MaxTachChannels == 11 && x870Spec.MaxPwmChannels == 11
+                    && HardwareBackend.IsNuvotonProtectedPumpChannel(x870Spec.Vendor, 2)
+                    && !HardwareBackend.IsNuvotonProtectedPumpChannel(x870Spec.Vendor, 1);
+                bool b650Match = okB650 && b650Spec.Vendor == SuperIoVendor.NuvotonNct6687
+                    && b650Spec.ModelName == "NCT6687D" && b650Spec.MaxTachChannels == 8 && b650Spec.MaxPwmChannels == 8;
+                bool asusMatch = ok98 && nct98Spec.Vendor == SuperIoVendor.NuvotonNct679x && nct98Spec.MaxTachChannels == 7 && nct98Spec.UseNct6797PwmOut
+                    && ok99 && nct99Spec.ModelName == "NCT6799D" && nct99Spec.MaxPwmChannels == 7
+                    && ok01 && nct01Spec.ModelName == "NCT6701D" && nct01Spec.MaxPwmChannels == 7
+                    && ok79 && nct79Spec.ModelName == "NCT6779D" && nct79Spec.MaxPwmChannels == 5;
+
+                bool portsOk = NativeInpOut.IsPortWhitelisted(0x0A24, true)
+                    && NativeInpOut.IsPortWhitelisted(0x0A25, true)
+                    && NativeInpOut.IsPortWhitelisted(0x0A26, false)
+                    && NativeInpOut.IsPortWhitelisted(0x0295, true)
+                    && NativeInpOut.IsPortWhitelisted(0x0A65, true)
+                    && !NativeInpOut.IsPortWhitelisted(0x70, true)
+                    && !NativeInpOut.IsPortWhitelisted(0xCF9, true);
+
+                nctCatalogOk = x870Match && b650Match && asusMatch && portsOk
+                    && HardwareBackend.IsSupportedStandardSuperIoChip(0xD592)
+                    && HardwareBackend.IsSupportedStandardSuperIoChip(0xD42B)
+                    && HardwareBackend.IsSupportedStandardSuperIoChip(0xD802)
+                    && HardwareBackend.GetSuperIoChipDisplayName(0xD592, msiX870e) == "Nuvoton NCT6687D-R";
+                nctCatalogDetail = string.Format("X870E={0}({1}), B650={2}({3}), NCT679x={4}, Ports={5}",
+                    x870Match, x870Spec.ModelName, b650Match, b650Spec.ModelName, asusMatch, portsOk);
+            }
+            catch (Exception ex) { nctCatalogDetail = ex.Message; }
+            Check(nctCatalogOk,
+                "Desktop AM5 Nuvoton Super I/O Catalog (MSI NCT6687D-R vs NCT6687D, ASUS/ASRock NCT6798D/99D/01D) & Port Whitelist",
+                nctCatalogDetail);
+
+            // 204. MSI X870E NCT6687D-R Read-Only Telemetry, BIOS Fan-Engine Handshake, AIO Pump Protection & Tier 2 Pairing/Restore
+            bool nct6687DrOk = false;
+            string nct6687DrDetail = "";
+            string tempNctStorePath = Path.Combine(Path.GetTempPath(), "mfc_nct6687dr_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(tempNctStorePath);
+                SystemHardwareInfo x870Sys = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro-Star International Co., Ltd.",
+                    ProductName = "MS-7E59",
+                    BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)",
+                    CpuName = "AMD Ryzen 7 9800X3D 8-Core Processor"
+                };
+
+                HardwareBackend nctHw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                nctHw.EnableSimulationMode();
+                nctHw.SetDetectedBoardInfo(x870Sys);
+                nctHw.SuperIoChipId = 0xD592;
+                nctHw.SuperIoBaseAddr = 0x0A20;
+                nctHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+
+                // Seed NCT6687D-R live fans: Ch1 CPU (1250 RPM), Ch2 PUMP (2850 RPM), Ch5 SYS1 (980 RPM), Ch6 SYS2 (920 RPM)
+                nctHw.SetSimulatedNuvotonRegForTest(0x140, (byte)(1250 >> 8)); nctHw.SetSimulatedNuvotonRegForTest(0x141, (byte)(1250 & 0xFF));
+                nctHw.SetSimulatedNuvotonRegForTest(0x142, (byte)(2850 >> 8)); nctHw.SetSimulatedNuvotonRegForTest(0x143, (byte)(2850 & 0xFF));
+                nctHw.SetSimulatedNuvotonRegForTest(0x15E, (byte)(980 >> 8));  nctHw.SetSimulatedNuvotonRegForTest(0x15F, (byte)(980 & 0xFF));
+                nctHw.SetSimulatedNuvotonRegForTest(0x15C, (byte)(920 >> 8));  nctHw.SetSimulatedNuvotonRegForTest(0x15D, (byte)(920 & 0xFF));
+
+                // Live PWM duty outputs & initial BIOS SmartFan registers (manual bits = 0)
+                nctHw.SetSimulatedNuvotonRegForTest(0x160, 102); // CPU 40%
+                nctHw.SetSimulatedNuvotonRegForTest(0x161, 217); // PUMP 85%
+                nctHw.SetSimulatedNuvotonRegForTest(0xE05, 89);  // SYS1 35%
+                nctHw.SetSimulatedNuvotonRegForTest(0xE04, 89);  // SYS2 35%
+                nctHw.SetSimulatedNuvotonRegForTest(0xA00, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0x80F, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0xA28, 0x55);
+                nctHw.SetSimulatedNuvotonRegForTest(0xA29, 0xD9);
+                nctHw.SetSimulatedNuvotonRegForTest(0x265, 0x44);
+                nctHw.SetSimulatedNuvotonRegForTest(0x264, 0x40);
+                nctHw.SetSimulatedNuvotonRegForTest(0xCF8, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0xA01, 0x00);
+
+                // Seed motherboard temps: CPU=52C, System=36C, MOS(VRM)=47C
+                nctHw.SetSimulatedNuvotonRegForTest(0x100, 52);
+                nctHw.SetSimulatedNuvotonRegForTest(0x102, 36);
+                nctHw.SetSimulatedNuvotonRegForTest(0x104, 47);
+
+                // 1) Unpaired Safe Read-Only telemetry must expose all 4 fans + MOS VRM + System temps, while refusing writes
+                FanStatus roSt = nctHw.GetStatus();
+                bool roTelemetryOk = roSt.Fan1Rpm == 1250 && roSt.Fan2Rpm == 2850
+                    && roSt.ExtraFans != null && roSt.ExtraFans.Length == 2
+                    && roSt.ExtraFans[0].Rpm == 980 && roSt.ExtraFans[1].Rpm == 920
+                    && roSt.VrmTemp == 47 && !roSt.IsVrmEstimated
+                    && roSt.AmbientTemp == 36 && !roSt.IsAmbientEstimated
+                    && !nctHw.SetFan(1, 60);
+
+                // 2) Fail-closed pairing abort when BIOS restore fails
+                nctHw.SimulatePairingRestoreFailure = true;
+                DeviceProfile failedProf;
+                string failedSum;
+                bool restoreFailBlocked = !nctHw.RunSafeSuperIoPairingTest(x870Sys, out failedProf, out failedSum)
+                    && failedProf == null && HardwareUnlockStore.FindAuthorizedSuperIo(x870Sys, 0xD592, 0x0A20) == null;
+                nctHw.SimulatePairingRestoreFailure = false;
+                nctHw.ResetNuvotonState();
+                nctHw.SetSimulatedNuvotonRegForTest(0xA00, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0x80F, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0xA28, 0x55);
+                nctHw.SetSimulatedNuvotonRegForTest(0x265, 0x44);
+                nctHw.SetSimulatedNuvotonRegForTest(0x264, 0x40);
+                nctHw.SetSimulatedNuvotonRegForTest(0xCF8, 0x00);
+                nctHw.SetSimulatedNuvotonRegForTest(0xA01, 0x00);
+
+                // 3) Successful Tier 2 per-channel pairing: CPU(1), SYS1(5), SYS2(6) writable; PUMP(2) protected read-only and ordered last
+                DeviceProfile pairedProf;
+                string pairSum;
+                bool pairedOk = nctHw.RunSafeSuperIoPairingTest(x870Sys, out pairedProf, out pairSum);
+                bool biosRestoredAfterPair = nctHw.GetSimulatedNuvotonRegForTest(0xA00) == 0x00
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x80F) == 0x00
+                    && nctHw.GetSimulatedNuvotonRegForTest(0xA28) == 0x55
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x265) == 0x44
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x264) == 0x40;
+
+                FanChannelDescriptor ch1 = pairedProf != null ? pairedProf.GetFanChannel(1) : null;
+                FanChannelDescriptor ch2 = pairedProf != null ? pairedProf.GetFanChannel(2) : null;
+                FanChannelDescriptor ch3 = pairedProf != null ? pairedProf.GetFanChannel(3) : null;
+                FanChannelDescriptor ch4 = pairedProf != null ? pairedProf.GetFanChannel(4) : null;
+                bool pumpProtectedOrderOk = ch1 != null && ch1.SuperIoChannel == 1 && ch1.Label == "CPU FAN" && ch1.IsWritable
+                    && ch2 != null && ch2.SuperIoChannel == 5 && ch2.Label == "SYS FAN 1" && ch2.IsWritable
+                    && ch3 != null && ch3.SuperIoChannel == 6 && ch3.Label == "SYS FAN 2" && ch3.IsWritable
+                    && ch4 != null && ch4.SuperIoChannel == 2 && ch4.Label == "PUMP FAN" && !ch4.IsWritable;
+
+                // 4) Active PWM control via fan-engine handshake + Pump write refusal + SetAuto exact BIOS restore
+                nctHw.Profile = pairedProf;
+                bool writeCpuOk = nctHw.SetFan(1, 70);
+                bool writeSys1Ok = nctHw.SetFan(2, 60);
+                bool pumpWriteRefused = !nctHw.SetFan(4, 50);
+                bool manualRegsOk = (nctHw.GetSimulatedNuvotonRegForTest(0xA00) & 0x01) == 0x01
+                    && nctHw.GetSimulatedNuvotonRegForTest(0xA28) == 178
+                    && (nctHw.GetSimulatedNuvotonRegForTest(0x80F) & 0x80) == 0x80
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x265) == 153
+                    && nctHw.GetSimulatedNuvotonRegForTest(0xA29) == 0xD9; // Pump untouched
+
+                bool autoRestoreOk = nctHw.SetAuto()
+                    && nctHw.GetSimulatedNuvotonRegForTest(0xA00) == 0x00
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x80F) == 0x00
+                    && nctHw.GetSimulatedNuvotonRegForTest(0xA28) == 0x55
+                    && nctHw.GetSimulatedNuvotonRegForTest(0x265) == 0x44;
+
+                // 5) HardwareUnlockStore reload persistence check (channels > 6 supported too)
+                HardwareUnlockStore.SetStorePathForTest(tempNctStorePath);
+                SuperIoUnlockRecord reloaded = HardwareUnlockStore.FindAuthorizedSuperIo(x870Sys, 0xD592, 0x0A20);
+                bool storeReloadOk = reloaded != null && reloaded.ActiveChannels != null && reloaded.ActiveChannels.Length == 4
+                    && reloaded.WritableChannels != null && reloaded.WritableChannels.Length == 3;
+
+                nct6687DrOk = roTelemetryOk && restoreFailBlocked && pairedOk && biosRestoredAfterPair
+                    && pumpProtectedOrderOk && writeCpuOk && writeSys1Ok && pumpWriteRefused && manualRegsOk
+                    && autoRestoreOk && storeReloadOk;
+                nct6687DrDetail = string.Format("RO={0}, FailClosed={1}, Pair={2}, BiosRest={3}, PumpRO={4}, Write={5}, Auto={6}, Store={7}",
+                    roTelemetryOk, restoreFailBlocked, pairedOk, biosRestoredAfterPair, pumpProtectedOrderOk,
+                    writeCpuOk && writeSys1Ok && pumpWriteRefused && manualRegsOk, autoRestoreOk, storeReloadOk);
+            }
+            catch (Exception ex) { nct6687DrDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempNctStorePath)) File.Delete(tempNctStorePath); } catch { }
+            }
+            Check(nct6687DrOk,
+                "MSI X870E NCT6687D-R Live Telemetry, BIOS Fan-Engine Handshake, AIO Pump Protection & Tier 2 Pairing/Restore",
+                nct6687DrDetail);
+
+            // 205. ASUS/ASRock NCT6798D 13-Bit Tachometer Decoding, 7-Channel Manual Control & Exact BIOS SmartFan IV Restore
+            bool nct6798Ok = false;
+            string nct6798Detail = "";
+            string temp98StorePath = Path.Combine(Path.GetTempPath(), "mfc_nct6798_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(temp98StorePath);
+                SystemHardwareInfo asusSys = new SystemHardwareInfo
+                {
+                    Manufacturer = "ASUSTeK COMPUTER INC.",
+                    ProductName = "ROG STRIX X870E-E GAMING WIFI",
+                    BaseBoard = "ROG STRIX X870E-E GAMING WIFI",
+                    CpuName = "AMD Ryzen 7 9800X3D 8-Core Processor"
+                };
+
+                HardwareBackend hw98 = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                hw98.EnableSimulationMode();
+                hw98.SetDetectedBoardInfo(asusSys);
+                hw98.SuperIoChipId = 0xD42B; // NCT6798D (7 fans)
+                hw98.SuperIoBaseAddr = 0x0290;
+                hw98.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+
+                // Seed 13-bit fan counter: count = 900 -> 1,350,000 / 900 = 1500 RPM on Ch1 (0x4B0/0x4B1) and count = 1125 -> 1200 RPM on Ch7 (0x4CC/0x4CD)
+                hw98.SetSimulatedNuvotonRegForTest(0x4B0, (byte)(900 >> 5));   hw98.SetSimulatedNuvotonRegForTest(0x4B1, (byte)(900 & 0x1F));
+                hw98.SetSimulatedNuvotonRegForTest(0x4CC, (byte)(1125 >> 5));  hw98.SetSimulatedNuvotonRegForTest(0x4CD, (byte)(1125 & 0x1F));
+                // Seed BIOS SmartFan IV mode (0x05) and initial PWM commands
+                hw98.SetSimulatedNuvotonRegForTest(0x102, 0x05); hw98.SetSimulatedNuvotonRegForTest(0x109, 0x60); hw98.SetSimulatedNuvotonRegForTest(0x001, 0x60);
+                hw98.SetSimulatedNuvotonRegForTest(0xB02, 0x05); hw98.SetSimulatedNuvotonRegForTest(0xB09, 0x70);
+
+                int rpm1 = hw98.ReadSuperIoDirectChannelRpm(1);
+                int rpm7 = hw98.ReadSuperIoDirectChannelRpm(7);
+
+                DeviceProfile prof98;
+                string sum98;
+                bool pair98Ok = hw98.RunSafeSuperIoPairingTest(asusSys, out prof98, out sum98);
+                bool ch7Persisted = prof98 != null && prof98.FanCount == 2
+                    && prof98.GetFanChannel(1).SuperIoChannel == 1 && prof98.GetFanChannel(2).SuperIoChannel == 7;
+
+                hw98.Profile = prof98;
+                bool w1 = hw98.SetFan(1, 65);
+                bool w7 = hw98.SetFan(2, 55);
+                bool manualOk = w1 && w7
+                    && hw98.GetSimulatedNuvotonRegForTest(0x102) == 0x00 && hw98.GetSimulatedNuvotonRegForTest(0x109) == 166
+                    && hw98.GetSimulatedNuvotonRegForTest(0xB02) == 0x00 && hw98.GetSimulatedNuvotonRegForTest(0xB09) == 140;
+
+                bool restore98Ok = hw98.SetAuto()
+                    && hw98.GetSimulatedNuvotonRegForTest(0x102) == 0x05 && hw98.GetSimulatedNuvotonRegForTest(0x109) == 0x60
+                    && hw98.GetSimulatedNuvotonRegForTest(0xB02) == 0x05 && hw98.GetSimulatedNuvotonRegForTest(0xB09) == 0x70;
+
+                // Reload 7th channel from HardwareUnlockStore (validates >6 channel storage)
+                HardwareUnlockStore.SetStorePathForTest(temp98StorePath);
+                SuperIoUnlockRecord rec98 = HardwareUnlockStore.FindAuthorizedSuperIo(asusSys, 0xD42B, 0x0290);
+                bool storeCh7Ok = rec98 != null && rec98.WritableChannels != null
+                    && Array.IndexOf(rec98.WritableChannels, 7) >= 0;
+
+                nct6798Ok = rpm1 == 1500 && rpm7 == 1200 && pair98Ok && ch7Persisted && manualOk && restore98Ok && storeCh7Ok;
+                nct6798Detail = string.Format("Rpm1={0}, Rpm7={1}, Pair={2}, Ch7={3}, Manual={4}, SmartFanRestore={5}, StoreCh7={6}",
+                    rpm1, rpm7, pair98Ok, ch7Persisted, manualOk, restore98Ok, storeCh7Ok);
+            }
+            catch (Exception ex) { nct6798Detail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(temp98StorePath)) File.Delete(temp98StorePath); } catch { }
+            }
+            Check(nct6798Ok,
+                "ASUS/ASRock NCT6798D 13-Bit Tachometer Decoding, 7-Channel Control & Exact BIOS SmartFan IV Restore",
+                nct6798Detail);
+
+            // 206. Desktop 4-Pin PWM Low-Speed Calibration Steps (5%/8%/10%), 5% Floor Clamp & Read-Only Pump Skip
+            bool lowPwmCalOk = false;
+            string lowPwmCalDetail = "";
+            int origApuMin206 = FanCurveProfile.ApuMinSpinPct;
+            int origSysMin206 = FanCurveProfile.SysMinSpinPct;
+            try
+            {
+                bool stepsStartLow = FanCalibrationResult.CalibrationSteps != null
+                    && FanCalibrationResult.CalibrationSteps.Length >= 4
+                    && FanCalibrationResult.CalibrationSteps[0] == 5
+                    && FanCalibrationResult.CalibrationSteps[1] == 8
+                    && FanCalibrationResult.CalibrationSteps[2] == 10
+                    && FanCalibrationResult.CalibrationSteps[3] == 12;
+
+                // Floor clamp accepts 5..50% (clamping <5 up to 5%) and persists via AppSettings
+                FanCurveProfile.SetMinSpinPct(1, 7);
+                FanCurveProfile.SetMinSpinPct(2, 3); // clamps to 5%
+                bool setClampOk = FanCurveProfile.ApuMinSpinPct == 7 && FanCurveProfile.SysMinSpinPct == 5;
+
+                AppSettings lowSet = new AppSettings();
+                bool parseLowOk = lowSet.TryParseLines(new string[]
+                {
+                    "ApuMinSpinPct=7",
+                    "SysMinSpinPct=10",
+                    "ExtraFanMinSpinPct=8,12"
+                }, null, null, null)
+                    && lowSet.LoadedApuMinSpinPct == 7
+                    && lowSet.LoadedSysMinSpinPct == 10
+                    && lowSet.LoadedExtraMinSpinPct != null
+                    && lowSet.LoadedExtraMinSpinPct[0] == 8;
+
+                // Auto-Tune honors a 7% desktop PWM calibrated floor without forcing it back up to 14%
+                FanCurveProfile.ApuMinSpinPct = 7;
+                FanCurveProfile.SysMinSpinPct = 10;
+                string autoSummary;
+                FanCurveProfile autoDesktop = FanCurveProfile.SynthesizeAutoTunedCurve(
+                    new FanStatus { CpuTemp = 40, ApuPowerWatts = 35 }, null, out autoSummary, -1);
+                bool autoHonorsLowFloor = autoDesktop != null && autoDesktop.ApuPoints != null
+                    && autoDesktop.ApuPoints.Length >= 2
+                    && autoDesktop.ApuPoints[0].Pct == 7
+                    && autoDesktop.ApuPoints[1].Pct == 9;
+
+                // Read-only PUMP FAN channel on Fan 2 (1 CPU fan + 1 protected Pump) is skipped cleanly during calibration
+                SystemHardwareInfo x870PumpOnly = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro-Star International Co., Ltd.",
+                    ProductName = "MS-7E59",
+                    BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)",
+                    CpuName = "AMD Ryzen 7 9800X3D"
+                };
+                DeviceProfile cpuPlusPump = DeviceProfile.CreateVerifiedSuperIoProfile(
+                    0xD592, 0x0A20, new int[] { 1, 2 }, x870PumpOnly, new int[] { 1 });
+                HardwareBackend calHw = new HardwareBackend(cpuPlusPump);
+                calHw.EnableSimulationMode();
+                calHw.SetDetectedBoardInfo(x870PumpOnly);
+                calHw.SuperIoChipId = 0xD592;
+                calHw.SuperIoBaseAddr = 0x0A20;
+                calHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                calHw.SetSimulatedNuvotonRegForTest(0x140, (byte)(500 >> 8));  calHw.SetSimulatedNuvotonRegForTest(0x141, (byte)(500 & 0xFF));
+                calHw.SetSimulatedNuvotonRegForTest(0x142, (byte)(2800 >> 8)); calHw.SetSimulatedNuvotonRegForTest(0x143, (byte)(2800 & 0xFF));
+                calHw.SetSimulatedNuvotonRegForTest(0xA29, 0xD9); // Initial Pump command must remain untouched
+                calHw.SetSimulatedNuvotonRegForTest(0x100, 42);
+
+                FanCalibrationResult calDesktopRes = FanCalibrationResult.RunCalibration(calHw, null, false, 0, 1);
+                bool pumpUntouched = calHw.GetSimulatedNuvotonRegForTest(0xA29) == 0xD9 && !calDesktopRes.WasCanceled;
+
+                lowPwmCalOk = stepsStartLow && setClampOk && parseLowOk && autoHonorsLowFloor && pumpUntouched;
+                lowPwmCalDetail = string.Format("Steps5_8_10={0}, Clamp={1}, Parse7={2}, AutoTune7={3}, PumpSkipped={4}",
+                    stepsStartLow, setClampOk, parseLowOk, autoHonorsLowFloor, pumpUntouched);
+            }
+            catch (Exception ex) { lowPwmCalDetail = ex.Message; }
+            finally
+            {
+                FanCurveProfile.ApuMinSpinPct = origApuMin206;
+                FanCurveProfile.SysMinSpinPct = origSysMin206;
+            }
+            Check(lowPwmCalOk,
+                "Desktop 4-Pin PWM Low-Speed Calibration Steps (5%/8%/10%), 5% Floor Clamp & Read-Only Pump Skip",
+                lowPwmCalDetail);
+
+            // 207. Basic Mode Multi-Fan Tile Layout (CPU + All Active Fans Across 3-Fan Single Row & 4-6 Fan 2-Row Grid)
+            bool basicMultiFanOk = false;
+            string basicMultiFanDetail = "";
+            try
+            {
+                using (MainForm mf = new MainForm(true, true))
+                {
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1200, 900);
+                        mf.TestSetBasicDashboardMode(true);
+
+                        // 3-fan desktop/NAS (1 extra fan): 4 tiles in one single compact 144px row (CPU + Fan1 + Fan2 + Fan3)
+                        mf.TestSetVisibleExtraFanCount(1);
+                        Rectangle c3 = mf.TestCpuTempBox.Bounds;
+                        Rectangle f1_3 = mf.TestFan1Tile.Bounds;
+                        Rectangle f2_3 = mf.TestFan2Tile.Bounds;
+                        Rectangle e0_3 = mf.TestExtraFanTiles[0].Bounds;
+                        bool threeFanOk = mf.TestStatusCardPanel.Height == 144
+                            && mf.TestCpuTempBox.Visible && mf.TestFan1Tile.Visible && mf.TestFan2Tile.Visible
+                            && mf.TestExtraFanTiles[0].Visible && !mf.TestExtraFanTiles[1].Visible
+                            && !mf.TestGpuTile.Visible
+                            && c3.Top == e0_3.Top
+                            && !c3.IntersectsWith(f1_3) && !f1_3.IntersectsWith(f2_3) && !f2_3.IntersectsWith(e0_3);
+
+                        // 5-fan desktop/NAS (3 extra fans): 2 clean rows (Row 1: CPU + Fans 1..3; Row 2: Fans 4..5), statusCard=254px
+                        mf.TestSetVisibleExtraFanCount(3);
+                        Rectangle e0_5 = mf.TestExtraFanTiles[0].Bounds;
+                        Rectangle e1_5 = mf.TestExtraFanTiles[1].Bounds;
+                        Rectangle e2_5 = mf.TestExtraFanTiles[2].Bounds;
+                        bool fiveFanOk = mf.TestStatusCardPanel.Height == 254
+                            && mf.TestExtraFanTiles[0].Visible && mf.TestExtraFanTiles[1].Visible && mf.TestExtraFanTiles[2].Visible
+                            && !mf.TestExtraFanTiles[3].Visible
+                            && !mf.TestGpuTile.Visible
+                            && e1_5.Top > e0_5.Bottom
+                            && e1_5.Top == e2_5.Top && !e1_5.IntersectsWith(e2_5)
+                            && mf.TestModeCardPanel.Top > mf.TestStatusCardPanel.Bottom;
+
+                        basicMultiFanOk = threeFanOk && fiveFanOk;
+                        basicMultiFanDetail = string.Format("3FanRow1(H={0},E0Vis={1})={2}, 5Fan2Rows(H={3},ModeTop={4}>StatusBot={5})={6}",
+                            144, mf.TestExtraFanTiles[0].Visible, threeFanOk,
+                            mf.TestStatusCardPanel.Height, mf.TestModeCardPanel.Top, mf.TestStatusCardPanel.Bottom, fiveFanOk);
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+            }
+            catch (Exception ex) { basicMultiFanDetail = ex.Message; }
+            Check(basicMultiFanOk,
+                "Basic Mode Multi-Fan Hero Layout (CPU Temp + All Active Fans in 1-Row 3-Fan & 2-Row 4-6 Fan Grids)",
+                basicMultiFanDetail);
+
+            // 208. Desktop Discrete-GPU Idle Power Advisory Threshold (No False Active-Load Warning at 48W Idle)
+            bool desktopIdleAdvOk = false;
+            string desktopIdleAdvDetail = "";
+            try
+            {
+                // Desktop 9800X3D + RX 9070 at 4% CPU, 1% GPU, 48W discrete GPU idle board power -> must pass idle check
+                string deskIdleSum;
+                bool deskIdleBusy = FanCalibrationResult.EvaluateTuningLoadAdvisory(new FanStatus
+                {
+                    CpuTemp = 55,
+                    CpuLoadPct = 4,
+                    GfxActivityPct = 1,
+                    ApuPowerWatts = 48,
+                    ApuPowerLimitWatts = 245,
+                    IsDiscreteGpu = true
+                }, out deskIdleSum);
+
+                // Desktop gaming/rendering at 185W -> must still warn active load
+                string deskLoadSum;
+                bool deskLoadBusy = FanCalibrationResult.EvaluateTuningLoadAdvisory(new FanStatus
+                {
+                    CpuTemp = 62,
+                    CpuLoadPct = 22,
+                    GfxActivityPct = 25,
+                    ApuPowerWatts = 185,
+                    ApuPowerLimitWatts = 245,
+                    IsDiscreteGpu = true
+                }, out deskLoadSum);
+
+                // Mini PC (iGPU, IsDiscreteGpu=false) at 32W -> must still warn active load (>= 25W)
+                string miniLoadSum;
+                bool miniLoadBusy = FanCalibrationResult.EvaluateTuningLoadAdvisory(new FanStatus
+                {
+                    CpuTemp = 54,
+                    CpuLoadPct = 15,
+                    GfxActivityPct = 10,
+                    ApuPowerWatts = 32,
+                    ApuPowerLimitWatts = 54,
+                    IsDiscreteGpu = false
+                }, out miniLoadSum);
+
+                desktopIdleAdvOk = !deskIdleBusy && deskLoadBusy && miniLoadBusy;
+                desktopIdleAdvDetail = string.Format("DesktopIdle48W={0}({1}), DesktopLoad185W={2}, MiniPcLoad32W={3}",
+                    !deskIdleBusy, deskIdleSum, deskLoadBusy, miniLoadBusy);
+            }
+            catch (Exception ex) { desktopIdleAdvDetail = ex.Message; }
+            Check(desktopIdleAdvOk,
+                "Desktop Discrete-GPU Idle Power Advisory Threshold (48W Idle OK, 185W Desktop & 32W Mini PC Warn)",
+                desktopIdleAdvDetail);
+
+            // 209. Per-Fan Tab Profile & Curve Isolation (No Cross-Fan Leak + Fan3-6 Persistence & Low-PWM Floor)
+            bool perFanIsoOk = false;
+            string perFanIsoDetail = "";
+            int savedApuFloor209 = FanCurveProfile.ApuMinSpinPct;
+            int savedSysFloor209 = FanCurveProfile.SysMinSpinPct;
+            int savedFan3Floor209 = FanCurveProfile.GetMinSpinPct(3);
+            try
+            {
+                // A. FanControllerService extra fans must NOT alias SysProfile
+                FanCurveProfile[] bi209 = FanCurveProfile.CreateBuiltInProfiles();
+                FanCurveProfile custom209 = new FanCurveProfile("My CPU Custom", false, -1,
+                    new CurvePoint[] { new CurvePoint(40, 14), new CurvePoint(65, 50), new CurvePoint(88, 100) },
+                    new CurvePoint[] { new CurvePoint(40, 20), new CurvePoint(65, 45), new CurvePoint(88, 85) });
+                bool svcIsoOk = false;
+                using (FanControllerService svc209 = new FanControllerService(new HardwareBackend(), new DemoBackend(), bi209, true))
+                {
+                    svc209.SetProfileTarget(custom209, false);
+                    svc209.SetProfileTarget(bi209[1], true); // Fan 2 -> Performance
+                    bool fan3StillBal = svc209.GetExtraFanProfile(3) == bi209[0];
+
+                    // Assign custom209 to Fan 3 -> gets independent ExtraPoints[0] copy
+                    svc209.SetExtraFanProfile(3, custom209);
+                    custom209.SysPoints[0] = new CurvePoint(40, 55); // mutate Fan 2 curve
+                    bool fan3PtsIsolated = custom209.GetPointsForFan(3)[0].Pct == 20;
+
+                    // Deleting custom209 resets both Fan 1 and Fan 3 back to Balanced
+                    svc209.OnProfileRemoved(custom209);
+                    bool removedResetOk = (svc209.ApuProfile == bi209[0] && svc209.GetExtraFanProfile(3) == bi209[0]);
+                    svcIsoOk = fan3StillBal && fan3PtsIsolated && removedResetOk;
+                }
+
+                // B. MainForm per-tab actions (ActivateCustomProfile, RunAutoTuneCurve(false), ApplyMode) stay strictly on selected tab
+                bool uiIsoOk = false;
+                using (MainForm mf209 = new MainForm(true, false, true, 3))
+                {
+                    mf209.Show();
+                    try
+                    {
+                        mf209.TestSetVisibleExtraFanCount(1);
+                        FanCurveProfile tabCustom = new FanCurveProfile("Tab1 Only Custom", false, -1,
+                            new CurvePoint[] { new CurvePoint(40, 14), new CurvePoint(65, 52), new CurvePoint(88, 100) },
+                            new CurvePoint[] { new CurvePoint(40, 22), new CurvePoint(65, 48), new CurvePoint(88, 86) });
+                        mf209.CustomProfiles.Add(tabCustom);
+
+                        mf209.TestSelectCurveFanTab(1);
+                        mf209.TestActivateCustomProfile(tabCustom);
+                        bool afterCustomTab1 = mf209.ApuProfile == tabCustom
+                            && mf209.TestSysProfile.Name == "Balanced"
+                            && mf209.TestGetExtraFanProfile(3).Name == "Balanced";
+
+                        mf209.TestRunAutoTuneCurve(false); // single-tab Auto-Tune on Fan 1
+                        bool afterAutoTuneTab1 = mf209.ApuProfile.Name.StartsWith("✨ Auto-Tuned")
+                            && mf209.TestSysProfile.Name == "Balanced"
+                            && mf209.TestGetExtraFanProfile(3).Name == "Balanced";
+
+                        mf209.TestSelectCurveFanTab(2);
+                        mf209.TestApplyMode(1); // Performance on Fan 2 only
+                        bool afterPerfTab2 = mf209.ApuProfile.Name.StartsWith("✨ Auto-Tuned")
+                            && mf209.TestSysProfile.Name == "Performance"
+                            && mf209.TestGetExtraFanProfile(3).Name == "Balanced";
+
+                        mf209.TestSelectCurveFanTab(3);
+                        mf209.TestActivateCustomProfile(tabCustom);
+                        bool afterCustomTab3 = mf209.ApuProfile.Name.StartsWith("✨ Auto-Tuned")
+                            && mf209.TestSysProfile.Name == "Performance"
+                            && mf209.TestGetExtraFanProfile(3) == tabCustom;
+
+                        uiIsoOk = afterCustomTab1 && afterAutoTuneTab1 && afterPerfTab2 && afterCustomTab3;
+                    }
+                    finally
+                    {
+                        mf209.Hide();
+                    }
+                }
+
+                // C. AppSettings round-trip for Fan3Mode..Fan6Mode + CustomProfileJson fan3..fan6 ExtraPoints (and fail-closed on unknown key)
+                FanCurveProfile serProf = new FanCurveProfile("Desktop 3-Fan Custom", false, -1,
+                    new CurvePoint[] { new CurvePoint(40, 14), new CurvePoint(88, 100) },
+                    new CurvePoint[] { new CurvePoint(40, 20), new CurvePoint(88, 85) });
+                serProf.SetPointsForFan(3, new CurvePoint[] { new CurvePoint(40, 12), new CurvePoint(85, 78) });
+                string json209 = AppSettings.SerializeCustomProfileJson(serProf);
+                FanCurveProfile parsed209;
+                string parseErr209;
+                bool jsonRoundTrip = AppSettings.TryParseCustomProfileJson(json209, out parsed209, out parseErr209)
+                    && parsed209 != null
+                    && parsed209.GetPointsForFan(3).Length == 2
+                    && parsed209.GetPointsForFan(3)[0].Pct == 12
+                    && parsed209.GetPointsForFan(3)[1].Pct == 78;
+
+                FanCurveProfile badProf;
+                string badErr;
+                bool unknownRejected = !AppSettings.TryParseCustomProfileJson(
+                    "{\"schemaVersion\":1,\"name\":\"Bad\",\"apu\":\"40:20;80:90\",\"sys\":\"40:20;80:90\",\"fan7\":\"40:20;80:90\"}",
+                    out badProf, out badErr);
+
+                AppSettings cfg209 = new AppSettings();
+                List<FanCurveProfile> loadedCustoms209 = new List<FanCurveProfile>();
+                bool modesParsed = cfg209.TryParseLines(new string[]
+                {
+                    "ApuMode=Desktop 3-Fan Custom",
+                    "SysMode=Performance",
+                    "Fan3Mode=Silent",
+                    "Fan4Mode=Balanced",
+                    "CustomProfileJson=" + json209
+                }, null, null, loadedCustoms209)
+                    && cfg209.ApuModeName == "Desktop 3-Fan Custom"
+                    && cfg209.SysModeName == "Performance"
+                    && cfg209.ExtraModeNames[0] == "Silent"
+                    && cfg209.ExtraModeNames[1] == "Balanced"
+                    && loadedCustoms209.Count == 1
+                    && loadedCustoms209[0].GetPointsForFan(3)[0].Pct == 12;
+
+                // D. Desktop low-PWM 12% calibrated floor honored on Fan 3 (EvaluateCurve & ClampManualFanDuty)
+                FanCurveProfile.ApuMinSpinPct = 14;
+                FanCurveProfile.SysMinSpinPct = 20;
+                FanCurveProfile.SetMinSpinPct(3, 12);
+                int eval12 = FanCurveProfile.EvaluateCurve(
+                    new CurvePoint[] { new CurvePoint(40, 12), new CurvePoint(80, 70) }, 40, 12);
+                bool wasClamped3;
+                int floor3;
+                int clamped3 = FanControllerService.ClampManualFanDuty(3, 10, false, out wasClamped3, out floor3);
+                bool lowFloorOk = (eval12 == 12) && wasClamped3 && (floor3 == 12) && (clamped3 == 12);
+
+                perFanIsoOk = svcIsoOk && uiIsoOk && jsonRoundTrip && unknownRejected && modesParsed && lowFloorOk;
+                perFanIsoDetail = string.Format("SvcIso={0}, UiTabIso={1}, JsonFan3={2}, RejectFan7={3}, FanModeCfg={4}, LowFloor12={5}",
+                    svcIsoOk, uiIsoOk, jsonRoundTrip, unknownRejected, modesParsed, lowFloorOk);
+            }
+            catch (Exception ex) { perFanIsoDetail = ex.Message; }
+            finally
+            {
+                FanCurveProfile.ApuMinSpinPct = savedApuFloor209;
+                FanCurveProfile.SysMinSpinPct = savedSysFloor209;
+                FanCurveProfile.SetMinSpinPct(3, savedFan3Floor209);
+            }
+            Check(perFanIsoOk,
+                "Per-Fan Tab Profile & Curve Isolation (No Cross-Fan Leak, Fan3-6 Persistence & Desktop 12% Floor)",
+                perFanIsoDetail);
+
+            // 210. Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total System Power & Mini PC Preservation)
+            bool desktopExtTelOk = false;
+            string desktopExtTelDetail = "";
+            try
+            {
+                // A. NCT6687D-R simulated temperatures (CPU/System/MOS/PCH/Socket) & ATX voltage rails (+12V/+5V/+3.3V/Vcore/VSOC)
+                HardwareBackend nctTelHw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                nctTelHw.EnableSimulationMode();
+                nctTelHw.SuperIoChipId = 0xD592;
+                nctTelHw.SuperIoBaseAddr = 0x0A20;
+                nctTelHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo4E;
+                nctTelHw.SetDetectedBoardInfo("Micro-Star International Co., Ltd.", "MAG X870E TOMAHAWK WIFI (MS-7E59)", "MAG X870E TOMAHAWK WIFI (MS-7E59)");
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x100, 54); // CPU
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x102, 41); // Board Ambient
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x104, 46); // VRM MOS
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x106, 57); // X870E PCH
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x108, 49); // CPU Socket
+
+                // Encode 12-bit mV pairs ((hi << 4) | (lo >> 4)):
+                // +12V: 1003 mV * 12 = 12.04V -> hi = 0x3E, lo = 0xB0 (0x3EB = 1003)
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x120, 0x3E);
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x121, 0xB0);
+                // +5V: 1004 mV * 5 = 5.02V -> 0x3EC -> hi = 0x3E, lo = 0xC0
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x122, 0x3E);
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x123, 0xC0);
+                // Vcore: 1120 mV -> 0x460 -> hi = 0x46, lo = 0x00
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x124, 0x46);
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x125, 0x00);
+                // VSOC: 1240 mV -> 0x4D8 -> hi = 0x4D, lo = 0x80
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x12C, 0x4D);
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x12D, 0x80);
+                // +3.3V (3VCC *2): 1656 mV * 2 = 3.31V -> 0x678 -> hi = 0x67, lo = 0x80
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x130, 0x67);
+                nctTelHw.SetSimulatedNuvotonRegForTest(0x131, 0x80);
+
+                int nCpu, nVrm, nAmb, nPch, nSock;
+                nctTelHw.ReadNuvotonTemperatures(out nCpu, out nVrm, out nAmb, out nPch, out nSock);
+                double r12, r5, r33, rCore, rSoc;
+                nctTelHw.ReadNuvotonVoltages(out r12, out r5, out r33, out rCore, out rSoc);
+
+                bool nctSensorsOk = (nCpu == 54 && nAmb == 41 && nVrm == 46 && nPch == 57 && nSock == 49)
+                    && (Math.Abs(r12 - 12.04) < 0.03)
+                    && (Math.Abs(r5 - 5.02) < 0.03)
+                    && (Math.Abs(r33 - 3.31) < 0.03)
+                    && (Math.Abs(rCore - 1.12) < 0.01)
+                    && (Math.Abs(rSoc - 1.24) < 0.01);
+
+                // B. AMD RAPL MSR 0xC001029B allowlist + 32-bit unsigned counter wrap-around watt calculation
+                double esu16 = Math.Pow(0.5, 16); // 1/65536 J per tick
+                int raplNormal = HardwareBackend.ComputeRaplPackageWatts(1000000U, 1000000U + (uint)(65 * 65536), esu16, 1.0);
+                int raplWrap = HardwareBackend.ComputeRaplPackageWatts(0xFFFF0000U, 0x00000000U + (uint)(35 * 65536) - 0x00010000U, esu16, 1.0);
+                bool raplOk = PawnIoDriver.IsAmdMsrReadAllowed(0xC001029BU)
+                    && raplNormal == 65 && raplWrap == 35;
+
+                // C. Total System Power on Desktop vs untouched APU Power on Mini PC + SessionStats tracking
+                FanStatus deskSt = new FanStatus
+                {
+                    CpuTemp = 55,
+                    GpuTemp = 53,
+                    GpuHotspotTemp = 64,
+                    GpuMemTemp = 58,
+                    GpuFanRpm = 1150,
+                    GpuFanPct = 36,
+                    GpuFanSupported = true,
+                    IsDiscreteGpu = true,
+                    GpuName = "AMD Radeon RX 9070",
+                    CpuPackagePowerWatts = 28,
+                    GfxPowerWatts = 48,
+                    ApuPowerWatts = 48,
+                    RamTotalGb = 64.0,
+                    RamLoadPct = 40,
+                    NvmeTemp = 54,
+                    PchTemp = 57,
+                    CpuSocketTemp = 49,
+                    VrmTemp = 46,
+                    AmbientTemp = 41,
+                    Rail12V = 12.04,
+                    Rail5V = 5.02,
+                    Rail33V = 3.31,
+                    VcoreVolts = 1.12,
+                    VsocVolts = 1.24
+                };
+                int expectedDeskTotal = 28 + 48 + (int)Math.Round(deskSt.RamPowerWatts + deskSt.NvmePowerWatts);
+                FanStatus miniSt = new FanStatus
+                {
+                    CpuTemp = 52,
+                    GpuTemp = 48,
+                    IsDiscreteGpu = false,
+                    ApuPowerWatts = 34,
+                    RamTotalGb = 32.0,
+                    RamLoadPct = 30,
+                    NvmeTemp = 48
+                };
+                TelemetrySessionStats deskStats = new TelemetrySessionStats();
+                deskStats.Record(deskSt);
+                string deskPwrTip = deskSt.FormatPowerTooltip(deskStats);
+                string deskGpuTip = deskSt.FormatIgpuTooltip(deskStats);
+                string miniPwrTip = miniSt.FormatPowerTooltip(null);
+
+                bool totalPowerOk = deskSt.TotalSystemPowerWatts == expectedDeskTotal
+                    && expectedDeskTotal > 76                          // includes CPU + GPU + RAM + NVMe
+                    && miniSt.TotalSystemPowerWatts == 34              // Mini PC untouched APU power
+                    && deskStats.MaxPowerWatts == expectedDeskTotal
+                    && deskStats.MaxPchTemp == 57
+                    && deskStats.MaxGpuHotspotTemp == 64
+                    && deskStats.MaxGpuMemTemp == 58
+                    && deskStats.MaxGpuFanRpm == 1150
+                    && Math.Abs(deskStats.MinRail12V - 12.04) < 0.01
+                    && deskPwrTip.Contains("Total Measured System Power: " + expectedDeskTotal + " W")
+                    && deskPwrTip.Contains("ATX +12V Rail")
+                    && deskGpuTip.Contains("VRAM / Memory Temp")
+                    && deskGpuTip.Contains("1150 RPM (36%)")
+                    && miniPwrTip.Contains("Total APU Package Power (PPT): 34 W");
+
+                desktopExtTelOk = nctSensorsOk && raplOk && totalPowerOk;
+                desktopExtTelDetail = string.Format("NctPchRails={0}(PCH={1},12V={2:0.00},Vcore={3:0.00}), Rapl={4}({5}W/{6}W), TotalPwr={7}(Desk={8}W,Mini={9}W)",
+                    nctSensorsOk, nPch, r12, rCore, raplOk, raplNormal, raplWrap, totalPowerOk,
+                    deskSt.TotalSystemPowerWatts, miniSt.TotalSystemPowerWatts);
+            }
+            catch (Exception ex) { desktopExtTelDetail = ex.Message; }
+            Check(desktopExtTelOk,
+                "Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total Power & Mini PC Preservation)",
+                desktopExtTelDetail);
         }
     }
 }

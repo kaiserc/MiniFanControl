@@ -259,6 +259,11 @@ Directly below the primary gauge boxes, MiniFanControl renders a high-density ha
 - **Multi-Drive NVMe Telemetry & R/W Throughput**: Live SMART drive temperature, drive health (e.g. `92% Health`), and real-time disk Read/Write transfer rates (MB/s).
 - **VRM Power Stage Current & Peaks**: Live VRM current draw ($A$) and MOSFET peak thermal tracking (`VRM MAX`).
 
+- **Basic vs. Advanced Dashboard Mode**:
+  - **Basic Mode**: Displays **CPU Temp** plus **all active fans** (`1–2` fans in 1 row of 2–3 tiles, `3` fans in 1 row of 4 tiles, `4–6` fans across 2 rows), alongside the guided curve tabs, presets, **`✨ Auto-Tune`**, and **`🎯 Calibrate Fans (3-Pass)`**.
+  - **Advanced Mode**: Adds GPU/iGPU, DDR4/DDR5 RAM, NVMe/SATA Storage, Power/Total Power, Chassis/PCH/VRM tiles, Live Trend & Live Perf graphs, OSD Studio, and Manual Fan Sliders.
+  - **Desktop Extended Telemetry (Advanced Mode, Desktop Only)**: On discrete-GPU / Nuvoton desktop PCs (Mini PCs keep their original APU/iGPU layout untouched), the **POWER** box upgrades to **`TOTAL POWER`** (summing AMD RAPL CPU Package Power + GPU Board Power + RAM + NVMe, plus live ATX `+12V / +5V / +3.3V` rails and `Vcore / VSOC`), the **GPU** box surfaces **Hotspot, VRAM Temp, GPU Fan RPM/%, Watts, and mV** (plus an optional `GPU Fan` RPM trace on Live Trend), the **CPU** box adds **CPU W + Vcore/VSOC** (and Socket Temp in tooltip), and the **CHASSIS** box adds **Chipset / PCH Temp** with desktop `55°C / 65°C` warning thresholds.
+
 > **Interactive Feature**: 
 > - **Click any box** to spotlight that metric in the live telemetry trend graph and highlight its trendline.
 > - **Click to reset peaks**: Clicking a temperature or power box resets its session peak tracker.
@@ -283,6 +288,7 @@ Mini PC cooling architectures can be controlled via built-in BIOS modes or custo
   - Drag points directly on the curve canvas to shape your target response curve.
   - Click **`Use Curve`** to activate the profile.
   - Use **`⬇ Import`** and **`⬆ Export`** (or **Tools & Drivers ▾**) to share curves as strict versioned JSON (`schemaVersion: 1`, starter library in `profiles/curves/`). Imported non-zero points are automatically clamped up to your machine's local calibrated anti-stall floor.
+  - **Strict Per-Fan Tab Isolation**: Every curve button (`Balanced`, `Performance`, `Silent`, `AI Workload`, `Use Curve`, `+ New`, **`✨ Auto-Tune`**, and point drags) applies **only to the currently selected fan tab** (`CPU/APU Fan`, `Sys Fan`, or `Fan 3–6`), and each fan's assigned profile and custom curve points persist independently across restarts (`Fan3Mode`–`Fan6Mode` and `CustomProfileJson` `fan3`–`fan6`).
   - The software applies a **4°C asymmetric cooldown hysteresis buffer** so fan speeds do not rapidly oscillate under intermittent burst workloads.
 
 ### Combined Live Telemetry Graph & Metric Spotlighting
@@ -547,7 +553,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 202-point automated hardware safety & curve verification suite
+# Execute the 210-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
@@ -592,10 +598,10 @@ MiniFanControl balances **fail-closed hardware safety** with **instant adoption 
 
 1. **Tier 1 — Physically Bench-Verified Motherboard (`BuiltInVerified`):** Bench-verified profiles shipped in the binary (GMKtec NucBox K12, TOPC TS-12C, KTHIN K8) unlock active control automatically on DMI match.
 2. **Tier 2 — Standard Super I/O — User-Paired (`VerifiedStandardSuperIo`, *Board Not Bench-Verified*):**
-   - Applies to **unlisted Mini PCs or NAS systems** (and awaiting-verification IT8613E models like **GMKtec NucBox K8 Plus** / **EVO-X1**) equipped with a datasheet-standard **ITE IT86xx / IT87xx** hardware monitor chip (`IT8613E`, `IT8625E`, `IT8728F`, etc. — such as **AOOSTAR WTR MAX**, **WTR Pro**, or **CWWK N7**; programmable `0x55xx` ECs are strictly excluded).
-   - **Important distinction:** Recognizing a standard ITE Super I/O chip is **not** full motherboard bench-certification; the UI clearly labels these systems **User-Paired (Board Not Bench-Verified)**.
-   - On launch with PawnIO installed, MiniFanControl performs strictly **read-only discovery**, displays live RPMs across **all active tachometer channels (Ch1–Ch6)**, and prompts on first launch to run the **3-second Safe Pairing Test** (also always available under **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control**).
-   - The **Per-Channel Safe Pairing Test** pauses active curve writes, pulses the watchdog keep-alive, snapshots your untouched BIOS registers across all chip-supported channels, **independently probes and restores every discovered PWM-capable channel** (exact BIOS SmartGuardian or manual duty restoration with 3-attempt retry; **withholding ALL authorization if any touched channel's BIOS restore cannot be verified**), and marks ONLY verified channels writable while keeping failed or tach-only headers read-only — using each chip's exact register map (`IT8613E`/`IT8622E`: 5-PWM `0x1E`/`0x1F`; `IT8625E`/`IT8665E`: 6-PWM `0x1E`/`0x1F`/`0x92` + Ch6 tach `0x93`/`0x94`; `IT8620E`–`IT8696E`: 6-PWM `0x7F`/`0xA7`/`0xAF`; `IT8728F`: 5-tach / 3-PWM) bound locally to **`DMI + Chip ID + Base Address`**.
+   - Applies to **unlisted Mini PCs, NAS systems, and desktop AM5/AM4/Intel motherboards** (including awaiting-verification IT8613E models like **GMKtec NucBox K8 Plus** / **EVO-X1**, NAS boards like **AOOSTAR WTR MAX** / **WTR Pro** / **CWWK N7**, and desktop **Nuvoton** boards like **MSI MAG X870E TOMAHAWK WIFI**) equipped with a datasheet-standard **ITE IT86xx / IT87xx** or **Nuvoton NCT6687D-R / NCT6687D / NCT6798D–NCT6701D** hardware monitor chip (programmable `0x55xx` ECs are strictly excluded).
+   - **Important distinction:** Recognizing a standard ITE or Nuvoton Super I/O chip is **not** full motherboard bench-certification; the UI clearly labels these systems **User-Paired (Board Not Bench-Verified)**.
+   - On launch with PawnIO installed, MiniFanControl performs strictly **read-only discovery**, displays live RPMs across **all active tachometer channels**, and prompts on first launch to run the **Per-Channel Safe Pairing Test** (also always available under **Tools & Drivers ▾ → 🔓 Verify & Enable Standard Super I/O Control**).
+   - The **Per-Channel Safe Pairing Test** pauses active curve writes, pulses the watchdog keep-alive, snapshots your untouched BIOS registers across all chip-supported channels, **independently probes and restores every eligible PWM-capable channel** (keeping AIO **`PUMP FAN`** headers strictly read-only on Nuvoton boards, with exact BIOS SmartGuardian / SmartFan restoration and 3-attempt retry; **withholding ALL authorization if any touched channel's BIOS restore cannot be verified**), and marks ONLY verified channels writable while keeping failed or tach-only headers read-only — bound locally to **`DMI + Chip ID + Base Address`**.
 3. **Tier 3 — Community & Scanned Profiles — Locally User-Authorized (`UserAuthorizedExternal`, *Not Bench-Verified*):**
    - Drop community JSON profiles into `profiles\` (supporting 1–4 channels, custom labels like `HDD BAY`/`SSD FAN`/`PCIe FAN`, and `"fan4HasTachometer": false` for PWM-only headers such as the **Minisforum N5** PCIe fan — clearly labeled **`30% assumed`** because spin-up/stall cannot be verified without RPM feedback) or generate `custom-profile.json` with the **EC Differential Scanner**.
    - External profiles always start **Read-Only** (JSON files can never self-assert write permission, and profiles with duplicate physical Super I/O channels or duplicate EC PWM control registers are rejected fail-closed). Select the profile under **Tools & Drivers ▾ → Hardware Profile & EC Target**, inspect the **Hardware Permissions Preview** (controller path, exact writable registers/channels, tachometer vs. PWM-only count, and SHA-256 hash), and click **🔓 Unlock Experimental Control**.
@@ -709,10 +715,11 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 ### Fan Motor Calibration & Curves
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `ApuMinSpinPct` / `SysMinSpinPct` | Integer | `24` / `22` | Calibrated minimum PWM spin-up floor % (prevents motor stall) |
+| `ApuMinSpinPct` / `SysMinSpinPct` | Integer | `30` / `30` | Calibrated minimum PWM spin-up floor % (`5%`–`45%`; supports `5%`/`8%`/`10%` desktop 4-pin PWM steps) |
+| `ExtraFanMinSpinPct` / `ExtraFanMaxRpm` | CSV | `30,30,30,30` | Per-channel calibrated minimum spin floor % and max RPM for Fans 3–6 |
 | `ApuMaxRpm` / `SysMaxRpm` | Integer | `3150` / `1940` | Calibrated max fan RPM |
-| `ApuMode` / `SysMode` | String | `Balanced` | Active curve mode (`Balanced`, `Performance`, `Silent`, `AI Workload`, or custom name) |
-| `CustomProfileJson` | JSON | — | Versioned single-line curve JSON (`schemaVersion: 1`; legacy `CustomProfile=` also readable) |
+| `ApuMode` / `SysMode` / `Fan3Mode`–`Fan6Mode` | String | `Balanced` | Active curve mode per fan (`Balanced`, `Performance`, `Silent`, `AI Workload`, or custom name) |
+| `CustomProfileJson` | JSON | — | Versioned single-line curve JSON (`schemaVersion: 1`, optional per-channel `fan3`–`fan6` point lists; legacy `CustomProfile=` also readable) |
 
 ### MQTT & Home Assistant Telemetry (Opt-In Read-Only)
 | Key | Type | Default | Description |

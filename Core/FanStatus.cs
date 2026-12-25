@@ -14,6 +14,7 @@ namespace MiniFanControl
         public string GpuShortLabel { get { return IsDiscreteGpu ? "GPU" : "iGPU"; } }
         public int ApuPowerWatts;
         public int CpuPowerWatts;
+        public int CpuPackagePowerWatts; // Measured CPU package power (AMD RAPL MSR 0xC001029B / SMU PPT)
         public int GfxPowerWatts;
         public int SocPowerWatts;
         public int ApuPowerLimitWatts;
@@ -37,6 +38,10 @@ namespace MiniFanControl
         public int GfxVoltageMv;
         public int MemClockMhz;
         public int GpuHotspotTemp;
+        public int GpuMemTemp;                // Discrete GPU VRAM / GDDR6 junction temperature (°C)
+        public int GpuFanRpm;                 // Discrete GPU onboard fan tachometer (RPM)
+        public int GpuFanPct;                 // Discrete GPU onboard fan duty (%, -1 if unsupported)
+        public bool GpuFanSupported;          // True when GPU fan telemetry is reported by driver (including 0 RPM fan stop)
         public int NpuClockMhz;
         public int NpuActivityPct;
         public int RtssFps;
@@ -78,6 +83,54 @@ namespace MiniFanControl
         public bool IsVrmEstimated;  // True if VRM temp is modeled from core load rather than discrete thermistor
         public int AmbientTemp;      // Chassis / Motherboard ambient thermistor (°C)
         public bool IsAmbientEstimated; // True if ambient temp is modeled rather than discrete thermistor
+        public int PchTemp;          // Desktop motherboard Chipset / PCH thermistor (°C, e.g. X870E NCT6687D-R 0x106)
+        public int CpuSocketTemp;    // Motherboard CPU socket thermistor (°C, e.g. NCT6687D-R 0x108)
+        public double Rail12V;       // Desktop ATX +12V PSU rail (V)
+        public double Rail5V;        // Desktop ATX +5V PSU rail (V)
+        public double Rail33V;       // Desktop ATX +3.3V PSU rail (V)
+        public double VcoreVolts;    // CPU Vcore rail (V)
+        public double VsocVolts;     // CPU SoC / VSOC rail (V)
+
+        /// <summary>
+        /// Effective CPU package power (RAPL MSR PPT on desktop CPUs, or ADL SVI2 CPU power on APUs).
+        /// </summary>
+        public int EffectiveCpuPowerWatts
+        {
+            get { return CpuPackagePowerWatts > 0 ? CpuPackagePowerWatts : CpuPowerWatts; }
+        }
+
+        /// <summary>
+        /// Effective discrete GPU board power in Watts when a discrete GPU is active.
+        /// </summary>
+        public int EffectiveGpuPowerWatts
+        {
+            get
+            {
+                if (!IsDiscreteGpu) return GfxPowerWatts;
+                return GfxPowerWatts > 0 ? GfxPowerWatts : ApuPowerWatts;
+            }
+        }
+
+        /// <summary>
+        /// Total measured component power usage in Watts.
+        /// On discrete-GPU desktops sums CPU Package + GPU Board + RAM + NVMe;
+        /// on integrated APU Mini PCs returns APU Package Power.
+        /// </summary>
+        public int TotalSystemPowerWatts
+        {
+            get
+            {
+                if (IsDiscreteGpu)
+                {
+                    int cpuW = EffectiveCpuPowerWatts;
+                    int gpuW = EffectiveGpuPowerWatts;
+                    int auxW = (int)Math.Round(Math.Max(0.0, RamPowerWatts) + Math.Max(0.0, NvmePowerWatts));
+                    int sum = cpuW + gpuW + auxW;
+                    return sum > 0 ? sum : ApuPowerWatts;
+                }
+                return ApuPowerWatts > 0 ? ApuPowerWatts : (CpuPowerWatts + GfxPowerWatts + SocPowerWatts);
+            }
+        }
         public int DdrTemp;          // RAM / SODIMM thermistor (°C) - primary/hotter module
         public int DdrTemp1;         // Stick 1 / DIMM 0 (Bottom/Slot 0) SPD Hub Temperature (°C)
         public int DdrTemp2;         // Stick 2 / DIMM 1 (Top/Slot 1) SPD Hub Temperature (°C)
@@ -232,6 +285,65 @@ namespace MiniFanControl
 
         public string FormatPowerTooltip(TelemetrySessionStats stats = null)
         {
+            if (IsDiscreteGpu)
+            {
+                StringBuilder dsb = new StringBuilder();
+                int totalW = TotalSystemPowerWatts;
+                int cpuW = EffectiveCpuPowerWatts;
+                int gpuW = EffectiveGpuPowerWatts;
+                double ramW = Math.Max(0.0, RamPowerWatts);
+                double nvmeW = Math.Max(0.0, NvmePowerWatts);
+
+                dsb.AppendFormat("Total Measured System Power: {0} W\r\n", totalW);
+                if (stats != null && stats.SampleCount > 0 && stats.MaxPowerWatts > 0)
+                {
+                    dsb.AppendFormat("Session Power (Min / Avg / Peak): {0}W / {1:0.0}W / {2}W  (Right-click to reset)\r\n",
+                        stats.MinPowerWatts, stats.AvgPowerWatts, stats.MaxPowerWatts);
+                }
+                dsb.AppendLine("────────────────────────────────────────────");
+                dsb.AppendLine("Component Power Breakdown (Desktop System):");
+                if (cpuW > 0)
+                    dsb.AppendFormat("  • CPU Package Power (RAPL PPT)          : {0} W{1}\r\n",
+                        cpuW, CpuClockMhz > 0 ? string.Format("  ({0} MHz)", CpuClockMhz) : "");
+                if (gpuW > 0)
+                    dsb.AppendFormat("  • Discrete GPU Board Power              : {0} W{1}\r\n",
+                        gpuW, ApuPowerLimitWatts > 0 ? string.Format("  (/ {0}W Limit)", ApuPowerLimitWatts) : "");
+                if (ramW > 0.05)
+                    dsb.AppendFormat("  • DDR5 Memory Modules                   : ~{0:0.0} W\r\n", ramW);
+                if (nvmeW > 0.05)
+                    dsb.AppendFormat("  • NVMe Storage                          : ~{0:0.0} W\r\n", nvmeW);
+
+                if (Rail12V > 0 || Rail5V > 0 || Rail33V > 0 || VcoreVolts > 0 || VsocVolts > 0)
+                {
+                    dsb.AppendLine("────────────────────────────────────────────");
+                    dsb.AppendLine("Motherboard ATX PSU & CPU Voltage Rails (Super I/O):");
+                    if (Rail12V > 0)
+                    {
+                        string r12Range = (stats != null && stats.MaxRail12V > 0 && stats.MinRail12V < double.MaxValue)
+                            ? string.Format("  (Min {0:0.00}V / Max {1:0.00}V)", stats.MinRail12V, stats.MaxRail12V)
+                            : "";
+                        dsb.AppendFormat("  • ATX +12V Rail                         : {0:0.00} V{1}\r\n", Rail12V, r12Range);
+                    }
+                    if (Rail5V > 0) dsb.AppendFormat("  • ATX +5V Rail                          : {0:0.00} V\r\n", Rail5V);
+                    if (Rail33V > 0) dsb.AppendFormat("  • ATX +3.3V Rail                        : {0:0.00} V\r\n", Rail33V);
+                    if (VcoreVolts > 0) dsb.AppendFormat("  • CPU Vcore                             : {0:0.000} V\r\n", VcoreVolts);
+                    if (VsocVolts > 0) dsb.AppendFormat("  • CPU SoC (VSOC)                        : {0:0.000} V\r\n", VsocVolts);
+                }
+
+                if (VrmTemp > 0 || PchTemp > 0 || AmbientTemp > 0)
+                {
+                    dsb.AppendLine("────────────────────────────────────────────");
+                    dsb.AppendLine("Motherboard Power Delivery & Thermals:");
+                    if (VrmTemp > 0) dsb.AppendFormat("  • VRM MOS Temperature                   : {0} °C\r\n", VrmTemp);
+                    if (PchTemp > 0) dsb.AppendFormat("  • Chipset / PCH Temperature             : {0} °C\r\n", PchTemp);
+                    if (AmbientTemp > 0) dsb.AppendFormat("  • Board Ambient Temperature             : {0} °C\r\n", AmbientTemp);
+                }
+
+                dsb.AppendLine("────────────────────────────────────────────");
+                dsb.Append("Note: Sums measured CPU + GPU + RAM + NVMe power (excludes PSU AC/DC efficiency loss, fans & RGB).");
+                return dsb.ToString();
+            }
+
             string modeTdpDesc = ApuPowerLimitWatts > 0
                 ? string.Format("{0} ({1}W SmartShift Limit)", Mode ?? "Balanced", ApuPowerLimitWatts)
                 : (ModeCode == 1 ? "Performance (~65W BIOS limit)"
@@ -306,12 +418,21 @@ namespace MiniFanControl
         public string FormatCpuTooltip(TelemetrySessionStats stats = null)
         {
             StringBuilder sb = new StringBuilder();
-            sb.AppendFormat("APU / CPU Package Temperature: {0}°C (EC Register 0x70 • Tctl/Tdie)\r\n", CpuTemp);
-            if (CpuClockMhz > 0 || CpuPowerWatts > 0 || CpuLoadPct >= 0)
+            string cpuTitle = IsDiscreteGpu
+                ? string.Format("CPU Package Temperature: {0}°C (AMD SMN Tctl/Tdie)\r\n", CpuTemp)
+                : string.Format("APU / CPU Package Temperature: {0}°C (EC Register 0x70 • Tctl/Tdie)\r\n", CpuTemp);
+            sb.Append(cpuTitle);
+            int effCpuW = EffectiveCpuPowerWatts;
+            if (CpuClockMhz > 0 || effCpuW > 0 || CpuLoadPct >= 0 || CpuSocketTemp > 0 || VcoreVolts > 0)
             {
                 if (CpuLoadPct >= 0) sb.AppendFormat("  • CPU Total Load                      : {0}%\r\n", CpuLoadPct);
-                if (CpuClockMhz > 0) sb.AppendFormat("  • CPU Effective Clock (PMLOG_CLK_CPUCLK): {0} MHz ({1:0.00} GHz)\r\n", CpuClockMhz, CpuClockMhz / 1000.0);
-                if (CpuPowerWatts > 0) sb.AppendFormat("  • CPU Core Power (PMLOG_CPU_POWER)     : {0} W\r\n", CpuPowerWatts);
+                if (CpuClockMhz > 0) sb.AppendFormat("  • CPU Effective Clock{0}: {1} MHz ({2:0.00} GHz)\r\n",
+                    IsDiscreteGpu ? "                 " : " (PMLOG_CLK_CPUCLK)", CpuClockMhz, CpuClockMhz / 1000.0);
+                if (effCpuW > 0) sb.AppendFormat("  • CPU Package Power ({0})     : {1} W\r\n",
+                    CpuPackagePowerWatts > 0 ? "RAPL PPT" : "PMLOG_CPU_POWER", effCpuW);
+                if (CpuSocketTemp > 0) sb.AppendFormat("  • Motherboard CPU Socket Temp         : {0}°C\r\n", CpuSocketTemp);
+                if (VcoreVolts > 0) sb.AppendFormat("  • CPU Vcore                           : {0:0.000} V\r\n", VcoreVolts);
+                if (VsocVolts > 0) sb.AppendFormat("  • CPU SoC (VSOC)                      : {0:0.000} V\r\n", VsocVolts);
                 sb.AppendFormat("  • Thermal Throttling (HTC / PROCHOT)   : {0}\r\n", IsThermalThrottling ? "⚠️ YES (Active)" : "No (Normal)");
             }
             if (stats != null && stats.SampleCount > 0 && stats.MaxCpuTemp > 0)
@@ -329,30 +450,54 @@ namespace MiniFanControl
         {
             StringBuilder sb = new StringBuilder();
             string hotspotPart = GpuHotspotTemp > 0 ? string.Format(" (Hotspot: {0}°C)", GpuHotspotTemp) : "";
-            sb.AppendFormat("Integrated Radeon Graphics Temperature: {0}°C{1}\r\n", GpuTemp, hotspotPart);
-            if (GfxClockMhz > 0 || GfxActivityPct >= 0 || GfxVoltageMv > 0 || GfxPowerWatts > 0 || GpuHotspotTemp > 0 || NpuActivityPct >= 0)
+            string gpuHeader = IsDiscreteGpu
+                ? (!string.IsNullOrEmpty(GpuName) ? GpuName : "Discrete GPU")
+                : "Integrated Radeon Graphics";
+            sb.AppendFormat("{0} Temperature: {1}°C{2}\r\n", gpuHeader, GpuTemp, hotspotPart);
+            int effGpuW = EffectiveGpuPowerWatts;
+            if (GfxClockMhz > 0 || GfxActivityPct >= 0 || GfxVoltageMv > 0 || effGpuW > 0 || GpuHotspotTemp > 0 || GpuMemTemp > 0 || GpuFanSupported || NpuActivityPct >= 0)
             {
                 sb.AppendLine("────────────────────────────────────────────");
                 if (GfxClockMhz > 0) sb.AppendFormat("  • Core Clock (PMLOG_CLK_GFXCLK)         : {0} MHz\r\n", GfxClockMhz);
-                if (GfxActivityPct >= 0) sb.AppendFormat("  • iGPU Activity (PMLOG_ACTIVITY_GFX)    : {0}%\r\n", GfxActivityPct);
-                if (GfxPowerWatts > 0) sb.AppendFormat("  • iGPU Power (PMLOG_GFX_POWER)          : {0} W\r\n", GfxPowerWatts);
+                if (GfxActivityPct >= 0) sb.AppendFormat("  • {0} Activity (PMLOG_ACTIVITY_GFX)     : {1}%\r\n", IsDiscreteGpu ? "GPU" : "iGPU", GfxActivityPct);
+                if (effGpuW > 0) sb.AppendFormat("  • {0} Power                             : {1} W{2}\r\n",
+                    IsDiscreteGpu ? "GPU Board" : "iGPU", effGpuW,
+                    (IsDiscreteGpu && ApuPowerLimitWatts > 0) ? string.Format(" (/ {0}W Limit)", ApuPowerLimitWatts) : "");
                 if (GfxVoltageMv > 0) sb.AppendFormat("  • Core Voltage (PMLOG_GFX_VOLTAGE)      : {0} mV\r\n", GfxVoltageMv);
-                if (GpuHotspotTemp > 0) sb.AppendFormat("  • Junction Hotspot (PMLOG_HOTSPOT)      : {0} °C\r\n", GpuHotspotTemp);
+                if (GpuHotspotTemp > 0)
+                {
+                    string hsDelta = (GpuTemp > 0 && GpuHotspotTemp >= GpuTemp) ? string.Format(" (Δ+{0}°C)", GpuHotspotTemp - GpuTemp) : "";
+                    sb.AppendFormat("  • Junction Hotspot (PMLOG_HOTSPOT)      : {0} °C{1}\r\n", GpuHotspotTemp, hsDelta);
+                }
+                if (GpuMemTemp > 0) sb.AppendFormat("  • VRAM / Memory Temp (PMLOG_TEMP_MEM)   : {0} °C\r\n", GpuMemTemp);
+                if (GpuFanSupported)
+                {
+                    string fanPctPart = GpuFanPct >= 0 ? string.Format(" ({0}%)", GpuFanPct) : "";
+                    sb.AppendFormat("  • GPU Onboard Fan                       : {0} RPM{1}\r\n", GpuFanRpm, fanPctPart);
+                }
                 if (NpuActivityPct >= 0 || NpuClockMhz > 0) sb.AppendFormat("  • Ryzen AI NPU (PMLOG_NPU_BUSY_AVG)     : {0}%{1}\r\n",
                     NpuActivityPct >= 0 ? NpuActivityPct : 0, NpuClockMhz > 0 ? string.Format(" @ {0} MHz", NpuClockMhz) : "");
             }
             if (stats != null && stats.SampleCount > 0 && stats.MaxGpuTemp > 0)
             {
                 sb.AppendLine("────────────────────────────────────────────");
-                sb.AppendFormat("Session iGPU Temp (Min / Avg / Peak): {0}°C / {1:0.0}°C / {2}°C  (Click box to reset)\r\n",
-                    stats.MinGpuTemp, stats.AvgGpuTemp, stats.MaxGpuTemp);
+                sb.AppendFormat("Session {0} Temp (Min / Avg / Peak): {1}°C / {2:0.0}°C / {3}°C  (Click box to reset)\r\n",
+                    IsDiscreteGpu ? "GPU" : "iGPU", stats.MinGpuTemp, stats.AvgGpuTemp, stats.MaxGpuTemp);
+                if (stats.MaxGpuHotspotTemp > 0 || stats.MaxGpuMemTemp > 0)
+                {
+                    sb.AppendFormat("Session Peaks: Hotspot ▲{0}°C{1}\r\n",
+                        stats.MaxGpuHotspotTemp > 0 ? stats.MaxGpuHotspotTemp : GpuHotspotTemp,
+                        stats.MaxGpuMemTemp > 0 ? string.Format(" • VRAM ▲{0}°C", stats.MaxGpuMemTemp) : "");
+                }
             }
             if (!string.IsNullOrEmpty(RadeonSoftwareVer))
             {
                 sb.AppendLine("────────────────────────────────────────────");
                 sb.AppendFormat("Radeon Software Driver: {0}\r\n", RadeonSoftwareVer);
             }
-            sb.Append("Reads live Radeon iGPU telemetry via AMD ADL2 (atiadlxx.dll).");
+            sb.Append(IsDiscreteGpu
+                ? "Reads live discrete GPU telemetry via AMD ADL2 / NVIDIA NVML."
+                : "Reads live Radeon iGPU telemetry via AMD ADL2 (atiadlxx.dll).");
             return sb.ToString();
         }
 

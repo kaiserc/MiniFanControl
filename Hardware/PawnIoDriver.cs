@@ -721,7 +721,45 @@ namespace MiniFanControl
             }
         }
 
+        private static readonly ulong[] EmptyUlongs = new ulong[0];
+
+        private sealed class ThreadIoBuffers
+        {
+            public readonly ulong[] In1 = new ulong[1];
+            public readonly ulong[] In2 = new ulong[2];
+            public readonly ulong[] In4 = new ulong[4];
+            public readonly ulong[] Out1 = new ulong[1];
+            public readonly byte[] DirectIn = new byte[FN_NAME_LENGTH + (8 * sizeof(ulong))];
+            public readonly byte[] DirectOut = new byte[8 * sizeof(ulong)];
+        }
+
+        [ThreadStatic]
+        private static ThreadIoBuffers _tlsBuffers;
+
+        private static ThreadIoBuffers GetThreadBuffers()
+        {
+            ThreadIoBuffers b = _tlsBuffers;
+            if (b == null)
+            {
+                b = new ThreadIoBuffers();
+                _tlsBuffers = b;
+            }
+            return b;
+        }
+
         private static bool ExecuteModuleFunction(IntPtr handle, string fnName, ulong[] input, ulong[] output, out ulong returnSize)
+        {
+            return ExecuteModuleFunction(
+                handle,
+                fnName,
+                input,
+                input != null ? input.Length : 0,
+                output,
+                output != null ? output.Length : 0,
+                out returnSize);
+        }
+
+        private static bool ExecuteModuleFunction(IntPtr handle, string fnName, ulong[] input, int inCount, ulong[] output, int outCount, out ulong returnSize)
         {
             returnSize = 0;
             if (handle == IntPtr.Zero || handle == INVALID_HANDLE_VALUE || string.IsNullOrEmpty(fnName))
@@ -731,30 +769,48 @@ namespace MiniFanControl
             {
                 if (IsDirectDeviceMode)
                 {
-                    int inCount = input != null ? input.Length : 0;
-                    int outCount = output != null ? output.Length : 0;
-                    byte[] totalIn = new byte[FN_NAME_LENGTH + (inCount * sizeof(ulong))];
-                    byte[] nameBytes = Encoding.ASCII.GetBytes(fnName);
-                    Buffer.BlockCopy(nameBytes, 0, totalIn, 0, Math.Min(FN_NAME_LENGTH - 1, nameBytes.Length));
-                    if (inCount > 0)
+                    if (inCount < 0) inCount = 0;
+                    if (outCount < 0) outCount = 0;
+                    int inBytesLen = FN_NAME_LENGTH + (inCount * sizeof(ulong));
+                    int outBytesLen = outCount * sizeof(ulong);
+                    byte[] totalIn;
+                    byte[] rawOut;
+                    if (inCount <= 8 && outCount <= 8)
+                    {
+                        ThreadIoBuffers b = GetThreadBuffers();
+                        totalIn = b.DirectIn;
+                        Array.Clear(totalIn, 0, FN_NAME_LENGTH);
+                        rawOut = outCount > 0 ? b.DirectOut : null;
+                    }
+                    else
+                    {
+                        totalIn = new byte[inBytesLen];
+                        rawOut = outCount > 0 ? new byte[outBytesLen] : null;
+                    }
+
+                    int copyName = Math.Min(FN_NAME_LENGTH - 1, fnName.Length);
+                    for (int i = 0; i < copyName; i++)
+                    {
+                        totalIn[i] = (byte)fnName[i];
+                    }
+                    if (inCount > 0 && input != null)
                         Buffer.BlockCopy(input, 0, totalIn, FN_NAME_LENGTH, inCount * sizeof(ulong));
 
-                    byte[] rawOut = outCount > 0 ? new byte[outCount * sizeof(ulong)] : null;
                     uint bytesRet;
                     bool ok = DeviceIoControl(
                         handle,
                         IOCTL_PIO_EXECUTE_FN,
                         totalIn,
-                        (uint)totalIn.Length,
+                        (uint)inBytesLen,
                         rawOut,
-                        rawOut != null ? (uint)rawOut.Length : 0u,
+                        (uint)outBytesLen,
                         out bytesRet,
                         IntPtr.Zero);
                     if (!ok) return false;
 
                     if (rawOut != null && output != null && bytesRet > 0)
                     {
-                        int copyBytes = Math.Min((int)bytesRet, output.Length * sizeof(ulong));
+                        int copyBytes = Math.Min((int)bytesRet, outCount * sizeof(ulong));
                         Buffer.BlockCopy(rawOut, 0, output, 0, copyBytes);
                         returnSize = (ulong)(copyBytes / sizeof(ulong));
                     }
@@ -763,10 +819,10 @@ namespace MiniFanControl
                 else
                 {
                     if (_fnExecute == null) return false;
-                    ulong[] safeIn = input ?? new ulong[0];
-                    ulong[] safeOut = output ?? new ulong[0];
+                    ulong[] safeIn = input ?? EmptyUlongs;
+                    ulong[] safeOut = output ?? EmptyUlongs;
                     UIntPtr retSz;
-                    int hr = _fnExecute(handle, fnName, safeIn, new UIntPtr((uint)safeIn.Length), safeOut, new UIntPtr((uint)safeOut.Length), out retSz);
+                    int hr = _fnExecute(handle, fnName, safeIn, new UIntPtr((uint)inCount), safeOut, new UIntPtr((uint)outCount), out retSz);
                     if (hr == 0)
                     {
                         returnSize = retSz.ToUInt64();
@@ -795,11 +851,12 @@ namespace MiniFanControl
             }
 
             if (!HasAcpiEcModule || _hAcpiEcModule == IntPtr.Zero) return false;
-            ulong[] outp = new ulong[1];
+            ThreadIoBuffers b = GetThreadBuffers();
+            b.In1[0] = port;
             ulong retSize;
-            if (ExecuteModuleFunction(_hAcpiEcModule, "ioctl_pio_read", new ulong[] { port }, outp, out retSize) && retSize >= 1)
+            if (ExecuteModuleFunction(_hAcpiEcModule, "ioctl_pio_read", b.In1, 1, b.Out1, 1, out retSize) && retSize >= 1)
             {
-                value = (byte)(outp[0] & 0xFF);
+                value = (byte)(b.Out1[0] & 0xFF);
                 return true;
             }
             return false;
@@ -816,8 +873,11 @@ namespace MiniFanControl
             }
 
             if (!HasAcpiEcModule || _hAcpiEcModule == IntPtr.Zero) return false;
+            ThreadIoBuffers b = GetThreadBuffers();
+            b.In2[0] = port;
+            b.In2[1] = value;
             ulong retSize;
-            return ExecuteModuleFunction(_hAcpiEcModule, "ioctl_pio_write", new ulong[] { port, value }, null, out retSize);
+            return ExecuteModuleFunction(_hAcpiEcModule, "ioctl_pio_write", b.In2, 2, null, 0, out retSize);
         }
 
         /// <summary>
@@ -906,11 +966,12 @@ namespace MiniFanControl
                 }
 
                 if (!HasLpcModule || _hLpcModule == IntPtr.Zero) return false;
-                ulong[] outp = new ulong[1];
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In1[0] = port;
                 ulong retSize;
-                if (ExecuteModuleFunction(_hLpcModule, "ioctl_pio_inb", new ulong[] { port }, outp, out retSize) && retSize >= 1)
+                if (ExecuteModuleFunction(_hLpcModule, "ioctl_pio_inb", b.In1, 1, b.Out1, 1, out retSize) && retSize >= 1)
                 {
-                    value = (byte)(outp[0] & 0xFF);
+                    value = (byte)(b.Out1[0] & 0xFF);
                     return true;
                 }
                 return false;
@@ -946,8 +1007,11 @@ namespace MiniFanControl
                 }
 
                 if (!HasLpcModule || _hLpcModule == IntPtr.Zero) return false;
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In2[0] = port;
+                b.In2[1] = value;
                 ulong retSize;
-                return ExecuteModuleFunction(_hLpcModule, "ioctl_pio_outb", new ulong[] { port, value }, null, out retSize);
+                return ExecuteModuleFunction(_hLpcModule, "ioctl_pio_outb", b.In2, 2, null, 0, out retSize);
             }
             finally
             {
@@ -1094,11 +1158,12 @@ namespace MiniFanControl
                 }
 
                 if (!HasAmdSmnModule || _hAmdSmnModule == IntPtr.Zero) return false;
-                ulong[] outp = new ulong[1];
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In1[0] = smnAddress;
                 ulong retSize;
-                if (ExecuteModuleFunction(_hAmdSmnModule, "ioctl_read_smn", new ulong[] { smnAddress }, outp, out retSize) && retSize >= 1)
+                if (ExecuteModuleFunction(_hAmdSmnModule, "ioctl_read_smn", b.In1, 1, b.Out1, 1, out retSize) && retSize >= 1)
                 {
-                    value = unchecked((uint)(outp[0] & 0xFFFFFFFFUL));
+                    value = unchecked((uint)(b.Out1[0] & 0xFFFFFFFFUL));
                     return true;
                 }
                 return false;
@@ -1120,7 +1185,8 @@ namespace MiniFanControl
                 || msr == 0xC0010064U // MSR_PSTATE_0
                 || msr == 0xC0010293U // MSR_HARDWARE_PSTATE_STATUS
                 || msr == 0xC0010299U // MSR_PWR_UNIT
-                || msr == 0xC001029AU; // MSR_CORE_ENERGY_STAT
+                || msr == 0xC001029AU // MSR_CORE_ENERGY_STAT
+                || msr == 0xC001029BU; // MSR_PKG_ENERGY_STAT (CPU Package RAPL Power)
         }
 
         /// <summary>
@@ -1147,11 +1213,12 @@ namespace MiniFanControl
                 }
 
                 if (!HasAmdSmnModule || _hAmdSmnModule == IntPtr.Zero) return false;
-                ulong[] outp = new ulong[1];
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In1[0] = msr;
                 ulong retSize;
-                if (ExecuteModuleFunction(_hAmdSmnModule, "ioctl_read_msr", new ulong[] { msr }, outp, out retSize) && retSize >= 1)
+                if (ExecuteModuleFunction(_hAmdSmnModule, "ioctl_read_msr", b.In1, 1, b.Out1, 1, out retSize) && retSize >= 1)
                 {
-                    value = outp[0];
+                    value = b.Out1[0];
                     return true;
                 }
                 return false;
@@ -1275,9 +1342,9 @@ namespace MiniFanControl
             _ioLock.EnterReadLock();
             try
             {
-                ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA };
                 if (SimulatedAvailable && SimulatedExecuteHook != null)
                 {
+                    ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA };
                     ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
                     if (res != null && res.Length > 0)
                     {
@@ -1288,11 +1355,15 @@ namespace MiniFanControl
                 }
 
                 if (!HasSmbusPiix4Module || _hSmbusPiix4Module == IntPtr.Zero) return false;
-                ulong[] outp = new ulong[1];
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In4[0] = slaveAddr;
+                b.In4[1] = I2C_SMBUS_READ;
+                b.In4[2] = register;
+                b.In4[3] = I2C_SMBUS_BYTE_DATA;
                 ulong retSize;
-                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize) && retSize >= 1)
+                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", b.In4, 4, b.Out1, 1, out retSize) && retSize >= 1)
                 {
-                    value = (byte)(outp[0] & 0xFFUL);
+                    value = (byte)(b.Out1[0] & 0xFFUL);
                     return true;
                 }
                 return false;
@@ -1315,9 +1386,9 @@ namespace MiniFanControl
             _ioLock.EnterReadLock();
             try
             {
-                ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_WORD_DATA };
                 if (SimulatedAvailable && SimulatedExecuteHook != null)
                 {
+                    ulong[] inp = new ulong[] { slaveAddr, I2C_SMBUS_READ, register, I2C_SMBUS_WORD_DATA };
                     ulong[] res = SimulatedExecuteHook("ioctl_smbus_xfer", inp);
                     if (res != null && res.Length > 0)
                     {
@@ -1328,11 +1399,15 @@ namespace MiniFanControl
                 }
 
                 if (!HasSmbusPiix4Module || _hSmbusPiix4Module == IntPtr.Zero) return false;
-                ulong[] outp = new ulong[1];
+                ThreadIoBuffers b = GetThreadBuffers();
+                b.In4[0] = slaveAddr;
+                b.In4[1] = I2C_SMBUS_READ;
+                b.In4[2] = register;
+                b.In4[3] = I2C_SMBUS_WORD_DATA;
                 ulong retSize;
-                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", inp, outp, out retSize) && retSize >= 1)
+                if (ExecuteModuleFunction(_hSmbusPiix4Module, "ioctl_smbus_xfer", b.In4, 4, b.Out1, 1, out retSize) && retSize >= 1)
                 {
-                    value = (ushort)(outp[0] & 0xFFFFUL);
+                    value = (ushort)(b.Out1[0] & 0xFFFFUL);
                     return true;
                 }
                 return false;

@@ -333,7 +333,7 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(trendSeriesMenu, "NVMe Temp", () => TrendNvme, v => TrendNvme = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "APU Power (W)", () => TrendPower, v => TrendPower = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "Chassis Ambient", () => TrendAmbient, v => TrendAmbient = v);
-            AddMetricToggleMenuItem(trendSeriesMenu, "APU Fan RPM", () => TrendApuFan, v => TrendApuFan = v);
+            AddMetricToggleMenuItem(trendSeriesMenu, UseCpuFanLabel ? "CPU Fan RPM" : "APU Fan RPM", () => TrendApuFan, v => TrendApuFan = v);
             ToolStripItem trendApuFanItem = trendSeriesMenu.DropDownItems[trendSeriesMenu.DropDownItems.Count - 1];
             ToolStripItem trendSysFanItem = null;
             if (HasDualFans)
@@ -449,7 +449,7 @@ namespace MiniFanControl
             AddMetricToggleMenuItem(metricsMenu, "FPS & Frametime", () => ShowFps, v => ShowFps = v);
             AddMetricToggleMenuItem(metricsMenu, "0.1% Low & Avg FPS", () => ShowLows, v => ShowLows = v);
             AddMetricToggleMenuItem(metricsMenu, "GPU Load & Clock", () => ShowGpuLoad, v => ShowGpuLoad = v);
-            AddMetricToggleMenuItem(metricsMenu, "APU Fan Speed", () => ShowApuFan, v => ShowApuFan = v);
+            AddMetricToggleMenuItem(metricsMenu, UseCpuFanLabel ? "CPU Fan Speed" : "APU Fan Speed", () => ShowApuFan, v => ShowApuFan = v);
             ToolStripItem apuFanMenuItem = metricsMenu.DropDownItems[metricsMenu.DropDownItems.Count - 1];
             ToolStripItem sysFanMenuItem = null;
             if (HasDualFans)

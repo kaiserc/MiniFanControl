@@ -391,7 +391,7 @@ namespace MiniFanControl
                     }
                     if (ShouldShowApuFanRow())
                     {
-                        DrawVertRowAtY(g, vertY, row++, rowH, "APU Fan", f1Val + " RPM", null, bLabel, bApu, bPeak, showSpark ? (Stats != null ? Stats.Fan1RpmHistory : null) : null, apuCol, sc);
+                        DrawVertRowAtY(g, vertY, row++, rowH, UseCpuFanLabel ? "CPU Fan" : "APU Fan", f1Val + " RPM", null, bLabel, bApu, bPeak, showSpark ? (Stats != null ? Stats.Fan1RpmHistory : null) : null, apuCol, sc);
                         vertY += rowH;
                     }
                     if (ShouldShowSysFanRow())

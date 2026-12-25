@@ -46,6 +46,7 @@ namespace MiniFanControl
         public ThemePreference ThemePref = ThemePreference.System;
         public string ApuModeName = "Balanced";
         public string SysModeName = "Balanced";
+        public readonly string[] ExtraModeNames = new string[] { null, null, null, null }; // Fan 3..6
         public int BiosPowerMode = -1; // -1 = follow profile/BIOS default, 0 = Balanced, 1 = Performance, 2 = Silent
         public string LegacyCustomName = null;
 
@@ -178,7 +179,7 @@ namespace MiniFanControl
 
         private static readonly HashSet<string> CustomProfileJsonAllowedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "schemaVersion", "name", "apu", "sys"
+            "schemaVersion", "name", "apu", "sys", "fan3", "fan4", "fan5", "fan6"
         };
 
         /// <summary>
@@ -187,12 +188,28 @@ namespace MiniFanControl
         public static string SerializeCustomProfileJson(FanCurveProfile cp)
         {
             if (cp == null) return "";
-            return string.Format(CultureInfo.InvariantCulture,
-                "{{\"schemaVersion\":{0},\"name\":\"{1}\",\"apu\":\"{2}\",\"sys\":\"{3}\"}}",
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "{{\"schemaVersion\":{0},\"name\":\"{1}\",\"apu\":\"{2}\",\"sys\":\"{3}\"",
                 CUSTOM_PROFILE_SCHEMA_VERSION,
                 SimpleJson.Escape(cp.Name ?? "Custom"),
                 SimpleJson.Escape(FormatPointList(cp.ApuPoints)),
                 SimpleJson.Escape(FormatPointList(cp.SysPoints)));
+            if (cp.ExtraPoints != null)
+            {
+                for (int ei = 0; ei < 4 && ei < cp.ExtraPoints.Length; ei++)
+                {
+                    if (cp.ExtraPoints[ei] != null && cp.ExtraPoints[ei].Length >= 2)
+                    {
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            ",\"fan{0}\":\"{1}\"",
+                            3 + ei,
+                            SimpleJson.Escape(FormatPointList(cp.ExtraPoints[ei])));
+                    }
+                }
+            }
+            sb.Append('}');
+            return sb.ToString();
         }
 
         /// <summary>
@@ -238,6 +255,16 @@ namespace MiniFanControl
             if (sysPts.Length < 2) sysPts = FanCurveProfile.ClonePoints(apuPts);
 
             profile = new FanCurveProfile(name.Trim(), false, -1, apuPts, sysPts);
+            for (int ei = 0; ei < 4; ei++)
+            {
+                string extraRaw;
+                if (fields.TryGetValue("fan" + (3 + ei).ToString(CultureInfo.InvariantCulture), out extraRaw))
+                {
+                    CurvePoint[] extraPts = ParsePointList(extraRaw);
+                    if (extraPts.Length >= 2)
+                        profile.SetPointsForFan(3 + ei, extraPts);
+                }
+            }
             return true;
         }
 
@@ -309,6 +336,8 @@ namespace MiniFanControl
                 ExtraSoftMaxPct[ei] = src.ExtraSoftMaxPct[ei];
             for (int ei = 0; ei < ExtraAvoidBands.Length && ei < src.ExtraAvoidBands.Length; ei++)
                 ExtraAvoidBands[ei] = src.ExtraAvoidBands[ei] ?? "";
+            for (int ei = 0; ei < ExtraModeNames.Length && ei < src.ExtraModeNames.Length; ei++)
+                ExtraModeNames[ei] = src.ExtraModeNames[ei];
 
             FieldInfo[] osdFields = typeof(OsdOverlayConfig).GetFields(BindingFlags.Public | BindingFlags.Instance);
             for (int i = 0; i < osdFields.Length; i++)
@@ -447,6 +476,7 @@ namespace MiniFanControl
             LegacyCustomName = null;
             ApuModeName = null;
             SysModeName = null;
+            for (int ei = 0; ei < ExtraModeNames.Length; ei++) ExtraModeNames[ei] = null;
             LoadedLanguage = null;
             LoadedApuMinSpinPct = null;
             LoadedSysMinSpinPct = null;
@@ -620,8 +650,8 @@ namespace MiniFanControl
                     }
                 }
                 else if (k == "RefreshIntervalMs" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { RefreshIntervalMs = Math.Max(100, Math.Min(10000, intVal)); validEntries++; }
-                else if (k == "ApuMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMinSpinPct = Math.Max(14, Math.Min(45, intVal)); validEntries++; }
-                else if (k == "SysMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMinSpinPct = Math.Max(14, Math.Min(45, intVal)); validEntries++; }
+                else if (k == "ApuMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMinSpinPct = Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, intVal)); validEntries++; }
+                else if (k == "SysMinSpinPct" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMinSpinPct = Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, intVal)); validEntries++; }
                 else if (k == "ApuMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedApuMaxRpm = Math.Max(500, Math.Min(6000, intVal)); validEntries++; }
                 else if (k == "SysMaxRpm" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal)) { LoadedSysMaxRpm = Math.Max(0, Math.Min(6000, intVal)); validEntries++; }
                 else if (k == "ExtraFanMinSpinPct")
@@ -632,7 +662,7 @@ namespace MiniFanControl
                     {
                         int pv;
                         arr[pi] = (int.TryParse(parts[pi].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pv))
-                            ? Math.Max(14, Math.Min(50, pv)) : 30;
+                            ? Math.Max(FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT, Math.Min(50, pv)) : 30;
                     }
                     if (arr.Length > 0) { LoadedExtraMinSpinPct = arr; validEntries++; }
                 }
@@ -657,6 +687,11 @@ namespace MiniFanControl
                 else if (k == "ActiveCustom") { LegacyCustomName = v; validEntries++; }
                 else if (k == "ApuMode") { ApuModeName = v; validEntries++; }
                 else if (k == "SysMode") { SysModeName = v; validEntries++; }
+                else if (k.Length == 8 && k.StartsWith("Fan", StringComparison.Ordinal) && k.EndsWith("Mode", StringComparison.Ordinal) && k[3] >= '3' && k[3] <= '6')
+                {
+                    ExtraModeNames[k[3] - '3'] = v;
+                    validEntries++;
+                }
                 else if (k == "BiosPowerMode" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= -1 && intVal <= 2) { BiosPowerMode = intVal; validEntries++; }
                 else if (k == "RegModeStatus" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeStatus = regByte; validEntries++; }
                 else if (k == "RegModeCmd" && TryParseHexOrDecByte(v, out regByte)) { ensureClonedProfile(); prof.RegModeCmd = regByte; validEntries++; }
@@ -939,6 +974,11 @@ namespace MiniFanControl
                 lines.Add("Theme=" + ((int)ThemePref).ToString(CultureInfo.InvariantCulture));
                 lines.Add("ApuMode=" + (apuProfile != null ? apuProfile.Name : "Balanced"));
                 lines.Add("SysMode=" + (sysProfile != null ? sysProfile.Name : "Balanced"));
+                for (int ei = 0; ei < ExtraModeNames.Length; ei++)
+                {
+                    if (!string.IsNullOrWhiteSpace(ExtraModeNames[ei]))
+                        lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}Mode={1}", 3 + ei, ExtraModeNames[ei]));
+                }
                 if (BiosPowerMode >= 0 && BiosPowerMode <= 2)
                     lines.Add("BiosPowerMode=" + BiosPowerMode.ToString(CultureInfo.InvariantCulture));
 

@@ -94,6 +94,9 @@ namespace MiniFanControl
         private static readonly Font AxisFont = new Font("Segoe UI", 7.25f, FontStyle.Regular);
         private static readonly Font PointTipFont = new Font("Segoe UI", 7.5f, FontStyle.Bold);
 
+        public bool UseCpuFanLabel { get; set; }
+        public string SecondaryFanLabel { get; set; }
+
         public FanCurveCanvas()
         {
             DoubleBuffered = true;
@@ -107,9 +110,11 @@ namespace MiniFanControl
 
         private void SyncPointAccessibility(CurvePoint pt, int index, int total)
         {
+            string priName = UseCpuFanLabel ? "CPU Fan" : "APU Fan";
+            string secName = !string.IsNullOrEmpty(SecondaryFanLabel) ? SecondaryFanLabel : "System Fan";
             string fanTag = _editFanId >= 3
                 ? (string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
-                : (_editFanId == 2 ? "System Fan" : "APU Fan");
+                : (_editFanId == 2 ? secName : priName);
             string unit = TelemetrySessionStats.TempUnit(UseFahrenheit);
             int dispT = TelemetrySessionStats.ToDisplayTemp(pt.Temp, UseFahrenheit);
             AccessibleName = string.Format("{0} Curve Editor - Point {1} of {2}: {3}{4} at {5}%",
@@ -691,9 +696,11 @@ namespace MiniFanControl
 
                     if (activePt)
                     {
+                        string priShort = UseCpuFanLabel ? "CPU" : "APU";
+                        string secShort = !string.IsNullOrEmpty(SecondaryFanLabel) ? SecondaryFanLabel : "Sys";
                         string fanTag = _editFanId >= 3
                             ? (string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
-                            : (_editFanId == 2 ? "Sys" : "APU");
+                            : (_editFanId == 2 ? secShort : priShort);
                         int estRpm = (maxRpm > 0 && activePts[i].Pct > 0) ? (int)Math.Round((activePts[i].Pct / 100.0) * maxRpm) : 0;
                         string rpmPart = estRpm > 0 ? string.Format(" (~{0} RPM)", estRpm) : "";
                         string axisTag = "";
@@ -732,12 +739,14 @@ namespace MiniFanControl
             // Inline Curve Legend (top-left of plot) so primary vs dashed secondary reference curve is unmistakable
             if (plot.Width > 220)
             {
+                string priName = UseCpuFanLabel ? "CPU Fan" : "APU Fan";
+                string secName = !string.IsNullOrEmpty(SecondaryFanLabel) ? SecondaryFanLabel : "Sys Fan";
                 string priLabel = _editFanId >= 3
                     ? string.Format("{0} (Editing)", string.IsNullOrEmpty(ActiveExtraFanLabel) ? ("Fan " + _editFanId) : ActiveExtraFanLabel)
-                    : (_editFanId == 2 ? "Sys Fan (Editing)" : "APU Fan (Editing)");
+                    : (_editFanId == 2 ? (secName + " (Editing)") : (priName + " (Editing)"));
                 string secLabel = _editFanId >= 3
-                    ? "Sys Fan (Ref)"
-                    : (_editFanId == 2 ? "APU Fan (Ref)" : "Sys Fan (Ref)");
+                    ? (secName + " (Ref)")
+                    : (_editFanId == 2 ? (priName + " (Ref)") : (secName + " (Ref)"));
                 bool hasSec = (secPts != null && secPts.Length > 0);
 
                 float legSc = DpiScaler.GetControlScale(this);

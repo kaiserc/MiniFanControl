@@ -222,7 +222,8 @@ namespace MiniFanControl
                     hasApuFan,
                     hasSysFan,
                     hasExtraFans,
-                    IsReadOnlyMonitoringMode);
+                    IsReadOnlyMonitoringMode,
+                    UseDesktopCpuFanLabel);
             }
 
             UpdateOsdStudioStyles();

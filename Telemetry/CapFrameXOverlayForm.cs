@@ -184,6 +184,8 @@ namespace MiniFanControl
             catch { }
         }
 
+        public bool UseCpuFanLabel { get; set; }
+
         private bool IsEffectivelyReadOnly()
         {
             return IsReadOnlyMode || string.Equals(_modeSummary, "Read-Only", StringComparison.OrdinalIgnoreCase);
@@ -1003,7 +1005,7 @@ namespace MiniFanControl
                 hash = hash * 31 + (IsReadOnlyMode ? 1 : 0);
                 hash = hash * 31 + st.GfxClockMhz;
                 hash = hash * 31 + st.GfxActivityPct;
-                hash = hash * 31 + st.ApuPowerWatts;
+                hash = hash * 31 + (st.IsDiscreteGpu ? st.TotalSystemPowerWatts : st.ApuPowerWatts);
                 hash = hash * 31 + st.Fan1Rpm;
                 hash = hash * 31 + st.Fan2Rpm;
                 hash = hash * 31 + (ShowExtraFans ? 1 : 0);

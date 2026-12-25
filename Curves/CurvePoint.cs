@@ -19,6 +19,7 @@ namespace MiniFanControl
     public class FanCurveProfile
     {
         public const int MIN_SPIN_PCT = 30;
+        public const int MIN_CALIBRATED_FLOOR_PCT = 5; // Desktop 4-pin PWM fans often spin cleanly at 5-10% PWM
         public static int ApuMinSpinPct = 30;
         public static int SysMinSpinPct = 30;
         public static int ApuMaxRpm = 3150;
@@ -37,7 +38,7 @@ namespace MiniFanControl
 
         public static void SetMinSpinPct(int fanId, int pct)
         {
-            int clamped = Math.Max(14, Math.Min(50, pct));
+            int clamped = Math.Max(MIN_CALIBRATED_FLOOR_PCT, Math.Min(50, pct));
             if (fanId == 1) ApuMinSpinPct = clamped;
             else if (fanId == 2) SysMinSpinPct = clamped;
             else
@@ -172,6 +173,7 @@ namespace MiniFanControl
             }
             if (string.IsNullOrEmpty(Name)) return "Auto";
             string clean = Name.Replace("🔒 ", "").Replace("✨ ", "").Trim();
+            if (clean.StartsWith("Auto-Tuned", StringComparison.OrdinalIgnoreCase)) return "AutoTune";
             return clean.Length > 10 ? clean.Substring(0, 10).TrimEnd() : clean;
         }
 
@@ -253,8 +255,8 @@ namespace MiniFanControl
         public static FanCurveProfile SynthesizeAutoTunedCurve(FanStatus status, TelemetrySessionStats stats, out string summary, int biosPowerModeCode = -1)
         {
             // 1. Calibrated Anti-Stall Floor
-            int apuFloor = Math.Max(14, Math.Min(45, ApuMinSpinPct));
-            int sysFloor = Math.Max(14, Math.Min(45, SysMinSpinPct));
+            int apuFloor = Math.Max(MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, ApuMinSpinPct));
+            int sysFloor = Math.Max(MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, SysMinSpinPct));
 
             // 2. Idle Baseline Anchor (Anti-Hunting)
             int rawIdle = 42;
@@ -397,6 +399,35 @@ namespace MiniFanControl
             return copy;
         }
 
+        public static CurvePoint[] BuildExtraAutoTunedPoints(CurvePoint[] baseSysPoints, int fanId)
+        {
+            int floor = Math.Max(MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, GetMinSpinPct(fanId)));
+            if (baseSysPoints == null || baseSysPoints.Length < 2)
+            {
+                return new CurvePoint[]
+                {
+                    new CurvePoint(42, floor),
+                    new CurvePoint(50, Math.Min(100, floor + 5)),
+                    new CurvePoint(68, Math.Min(100, Math.Max(floor + 14, 48))),
+                    new CurvePoint(80, Math.Min(100, Math.Max(floor + 26, 64))),
+                    new CurvePoint(90, Math.Min(100, Math.Max(floor + 38, 80)))
+                };
+            }
+            CurvePoint[] pts = ClonePoints(baseSysPoints);
+            int p0 = floor;
+            int p1 = Math.Min(100, Math.Max(p0 + 4, floor + 5));
+            int p2 = Math.Min(100, Math.Max(p1 + 6, Math.Max(floor + 14, pts[Math.Min(2, pts.Length - 1)].Pct)));
+            int p3 = Math.Min(100, Math.Max(p2 + 8, Math.Max(floor + 26, pts[Math.Min(3, pts.Length - 1)].Pct)));
+            int p4 = Math.Min(100, Math.Max(p3 + 8, Math.Max(floor + 38, pts[pts.Length - 1].Pct)));
+            int[] targets = new int[] { p0, p1, p2, p3, p4 };
+            for (int i = 0; i < pts.Length; i++)
+            {
+                int pct = i < targets.Length ? targets[i] : Math.Max(floor, pts[i].Pct);
+                pts[i] = new CurvePoint(pts[i].Temp, Math.Max(floor, Math.Min(100, pct)));
+            }
+            return pts;
+        }
+
         public static int EvaluateCurve(CurvePoint[] points, int tempC)
         {
             return EvaluateCurve(points, tempC, MIN_SPIN_PCT);
@@ -407,7 +438,7 @@ namespace MiniFanControl
             if (points == null || points.Length == 0)
                 return 40;
 
-            if (minSpinFloor < 14 || minSpinFloor > 50)
+            if (minSpinFloor < MIN_CALIBRATED_FLOOR_PCT || minSpinFloor > 50)
                 minSpinFloor = MIN_SPIN_PCT;
 
             // Defensive thermal safety: ensure points are ordered by ascending temperature
@@ -476,9 +507,9 @@ namespace MiniFanControl
             if (rawPct == 0)
                 return 0;
 
-            // Fan motors stall below minSpinFloor (default 30% PWM on K12, or down to 14% after calibration).
+            // Fan motors stall below minSpinFloor (default 30% PWM on Mini PCs, or down to 5% on desktop PWM fans after calibration).
             // On a 0%->spin ramp, stay at 0% (Idle) until past midpoint, then step to >= minSpinFloor so the fan spins cleanly.
-            int stepThreshold = Math.Max(8, (minSpinFloor * 3) / 5);
+            int stepThreshold = Math.Max(4, (minSpinFloor * 3) / 5);
             if (fromZeroSegment && rawPct < stepThreshold)
                 return 0;
             if (rawPct > 0 && rawPct < minSpinFloor)

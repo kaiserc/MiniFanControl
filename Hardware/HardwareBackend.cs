@@ -164,6 +164,7 @@ namespace MiniFanControl
             {
                 SystemHardwareInfo info = SystemHardwareInfo.Detect();
                 hw.Profile = info.MatchedProfile ?? DeviceProfile.FindProfile("unknown-safe");
+                hw.SetDetectedBoardInfo(info);
             }
             catch
             {
@@ -173,13 +174,13 @@ namespace MiniFanControl
             {
                 bool profileWritable = (hw.Profile != null && !hw.Profile.IsReadOnly);
                 // Allow strictly non-destructive read-only Super I/O discovery (allowConfigWrites = false)
-                // on unlisted hardware so standard ITE IT86xx/IT87xx NAS & Mini PCs immediately report
-                // live multi-fan RPMs and offer Tier 2 Safe Pairing Unlock.
+                // on unlisted hardware so standard ITE IT86xx/IT87xx and Nuvoton NCT668x/NCT679x boards
+                // immediately report live multi-fan RPMs and offer Tier 2 Safe Pairing Unlock.
                 if (NativeInpOut.IsDriverOpen())
                 {
                     ushort cId, hBase;
                     bool allowWrites = (profileWritable && hw.Profile.UsesSuperIoControl);
-                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
+                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowWrites) && VerifySuperIoHwBase(cId, hBase, allowWrites))
                     {
                         if (profileWritable || IsSupportedStandardSuperIoChip(cId))
                         {
@@ -188,7 +189,7 @@ namespace MiniFanControl
                             hw.AccessMethod = EcAccessMethod.SuperIo2E;
                         }
                     }
-                    else if (ProbeSuperIo(0x4E, out cId, out hBase, allowWrites) && VerifyIt87HwBase(hBase, allowWrites))
+                    else if (ProbeSuperIo(0x4E, out cId, out hBase, allowWrites) && VerifySuperIoHwBase(cId, hBase, allowWrites))
                     {
                         if (profileWritable || IsSupportedStandardSuperIoChip(cId))
                         {
@@ -266,9 +267,9 @@ namespace MiniFanControl
 
                     case EcAccessMethod.PortIo6C: return "ACPI EC Port I/O (0x6C / 0x6E)";
 
-                    case EcAccessMethod.SuperIo2E: return string.Format("Super I/O IT{0:X4} @ LPC 0x2E (HW Monitor Base: 0x{1:X4})", SuperIoChipId, SuperIoBaseAddr);
+                    case EcAccessMethod.SuperIo2E: return string.Format("Super I/O {0} @ LPC 0x2E (HW Monitor Base: 0x{1:X4})", GetSuperIoChipDisplayName(SuperIoChipId, DetectedBoardManufacturer, DetectedBoardProductName, DetectedBoardName), SuperIoBaseAddr);
 
-                    case EcAccessMethod.SuperIo4E: return string.Format("Super I/O IT{0:X4} @ LPC 0x4E (HW Monitor Base: 0x{1:X4})", SuperIoChipId, SuperIoBaseAddr);
+                    case EcAccessMethod.SuperIo4E: return string.Format("Super I/O {0} @ LPC 0x4E (HW Monitor Base: 0x{1:X4})", GetSuperIoChipDisplayName(SuperIoChipId, DetectedBoardManufacturer, DetectedBoardProductName, DetectedBoardName), SuperIoBaseAddr);
 
                     case EcAccessMethod.Mmio: return string.Format("Physical MMIO (0x{0:X8})", Profile != null ? Profile.EcBaseAddress : EC_BASE);
 
@@ -347,6 +348,7 @@ namespace MiniFanControl
             InvalidateAcpiEcPollCache();
             ResetTachometerFilterState();
             ResetSuperIoChannelLatch();
+            ResetNuvotonState();
             ResetSpdBackoffState();
             SetSuperIoPolarityOverride(null);
             ResetSuperIoPolarityCache();
@@ -438,7 +440,7 @@ namespace MiniFanControl
 
                     ushort cId, hBase;
 
-                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
+                    if (ProbeSuperIo(0x2E, out cId, out hBase, allowSioConfigWrites) && VerifySuperIoHwBase(cId, hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
 
                     {
 
@@ -458,7 +460,7 @@ namespace MiniFanControl
 
                     // 2. Probe LPC Super I/O on Port 0x4E
 
-                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowSioConfigWrites) && VerifyIt87HwBase(hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
+                    if (ProbeSuperIo(0x4E, out cId, out hBase, allowSioConfigWrites) && VerifySuperIoHwBase(cId, hBase, allowSioConfigWrites) && (profileIsWritable || IsSupportedStandardSuperIoChip(cId)))
 
                     {
 
@@ -658,6 +660,75 @@ namespace MiniFanControl
         private DateTime _lastEcReadUtc = DateTime.MinValue;
         private byte _cachedF1h, _cachedF1l, _cachedF2h, _cachedF2l, _cachedModeVal = 0xFF, _cachedF1Ctrl, _cachedF2Ctrl;
         private byte _cachedEcVrmTemp, _cachedEcAmbientTemp, _cachedEcDdrTemp, _cachedEcDcAdc;
+        private int _cachedEcPchTemp, _cachedEcSocketTemp;
+        private double _cachedRail12V, _cachedRail5V, _cachedRail33V, _cachedVcoreVolts, _cachedVsocVolts;
+        private double _raplEnergyUnitJoules = 0.0;
+        private bool _hasPrevRaplPkg = false;
+        private uint _prevRaplPkgRaw = 0;
+        private long _prevRaplTicks = 0;
+        private int _lastRaplCpuWatts = 0;
+
+        /// <summary>
+        /// Computes AMD RAPL CPU package power in Watts from two 32-bit MSR_PKG_ENERGY_STAT snapshots.
+        /// Handles 32-bit unsigned counter wrap-around and rejects implausible spikes fail-closed.
+        /// </summary>
+        internal static int ComputeRaplPackageWatts(uint prevRaw, uint curRaw, double energyUnitJoules, double elapsedSec)
+        {
+            if (energyUnitJoules <= 0.0 || elapsedSec < 0.05 || elapsedSec > 30.0)
+                return 0;
+            uint delta = unchecked(curRaw - prevRaw);
+            double watts = (delta * energyUnitJoules) / elapsedSec;
+            if (watts < 1.0 || watts > 400.0)
+                return 0;
+            return (int)Math.Round(watts);
+        }
+
+        private int SampleAmdCpuPackagePowerWatts()
+        {
+            if (_isSimulatedMode || !IsAmdCpuPlatform()) return 0;
+            if (NativeInpOut.ActiveDriver != HardwareDriverEngine.PawnIO || !PawnIoDriver.HasAmdSmnModule) return 0;
+
+            try
+            {
+                if (_raplEnergyUnitJoules <= 0.0)
+                {
+                    ulong unitReg;
+                    if (!PawnIoDriver.TryReadAmdMsr(0xC0010299U, out unitReg))
+                        return _lastRaplCpuWatts;
+                    int esu = (int)((unitReg >> 8) & 0x1F);
+                    if (esu <= 0 || esu > 31) return 0;
+                    _raplEnergyUnitJoules = Math.Pow(0.5, esu);
+                }
+
+                ulong energyReg;
+                if (!PawnIoDriver.TryReadAmdMsr(0xC001029BU, out energyReg))
+                    return _lastRaplCpuWatts;
+
+                uint curRaw = (uint)(energyReg & 0xFFFFFFFFUL);
+                long nowTicks = Stopwatch.GetTimestamp();
+                if (!_hasPrevRaplPkg)
+                {
+                    _prevRaplPkgRaw = curRaw;
+                    _prevRaplTicks = nowTicks;
+                    _hasPrevRaplPkg = true;
+                    return _lastRaplCpuWatts;
+                }
+
+                double elapsedSec = (double)(nowTicks - _prevRaplTicks) / Stopwatch.Frequency;
+                if (elapsedSec >= 0.08)
+                {
+                    int w = ComputeRaplPackageWatts(_prevRaplPkgRaw, curRaw, _raplEnergyUnitJoules, elapsedSec);
+                    _prevRaplPkgRaw = curRaw;
+                    _prevRaplTicks = nowTicks;
+                    if (w > 0) _lastRaplCpuWatts = w;
+                }
+                return _lastRaplCpuWatts;
+            }
+            catch
+            {
+                return _lastRaplCpuWatts;
+            }
+        }
         private int _cachedEcCpuTemp, _cachedEcGpuTemp, _cachedSioFan1, _cachedSioFan2;
         private int _cachedFan3Rpm, _cachedFan3Pct, _cachedFan3Manual;
         private int _cachedFan4Rpm, _cachedFan4Pct, _cachedFan4Manual;
@@ -704,7 +775,8 @@ namespace MiniFanControl
 
             byte f1h = 0, f1l = 0, f2h = 0, f2l = 0, modeVal = 0xFF, f1Ctrl = 0, f2Ctrl = 0;
             byte ecVrmTemp = 0, ecAmbientTemp = 0, ecDdrTemp = 0, ecDcAdc = 0;
-            int ecCpuTemp = 0, ecGpuTemp = 0;
+            int ecCpuTemp = 0, ecGpuTemp = 0, ecPchTemp = 0, ecSocketTemp = 0;
+            double rail12V = 0.0, rail5V = 0.0, rail33V = 0.0, vcoreVolts = 0.0, vsocVolts = 0.0;
             int sioFan1 = 0, sioFan2 = 0;
             int fan3Rpm = 0, fan3Pct = 0, fan3Manual = 0;
             int fan4Rpm = 0, fan4Pct = 0, fan4Manual = 0;
@@ -739,6 +811,13 @@ namespace MiniFanControl
                     f2Ctrl = _cachedF2Ctrl;
                     ecVrmTemp = _cachedEcVrmTemp;
                     ecAmbientTemp = _cachedEcAmbientTemp;
+                    ecPchTemp = _cachedEcPchTemp;
+                    ecSocketTemp = _cachedEcSocketTemp;
+                    rail12V = _cachedRail12V;
+                    rail5V = _cachedRail5V;
+                    rail33V = _cachedRail33V;
+                    vcoreVolts = _cachedVcoreVolts;
+                    vsocVolts = _cachedVsocVolts;
                     ecDdrTemp = _cachedEcDdrTemp;
                     ecDcAdc = _cachedEcDcAdc;
                     sioFan1 = _cachedSioFan1;
@@ -773,6 +852,13 @@ namespace MiniFanControl
                             f2Ctrl = _cachedF2Ctrl;
                             ecVrmTemp = _cachedEcVrmTemp;
                             ecAmbientTemp = _cachedEcAmbientTemp;
+                            ecPchTemp = _cachedEcPchTemp;
+                            ecSocketTemp = _cachedEcSocketTemp;
+                            rail12V = _cachedRail12V;
+                            rail5V = _cachedRail5V;
+                            rail33V = _cachedRail33V;
+                            vcoreVolts = _cachedVcoreVolts;
+                            vsocVolts = _cachedVsocVolts;
                             ecDdrTemp = _cachedEcDdrTemp;
                             ecDcAdc = _cachedEcDcAdc;
                             sioFan1 = _cachedSioFan1;
@@ -857,6 +943,78 @@ namespace MiniFanControl
                                     }
                                 }
                             }
+                            else if (IsActiveSuperIoNuvoton)
+                            {
+                                // Unpaired Nuvoton desktop motherboard (Safe Read-Only live telemetry):
+                                // Discover all active tachometer headers non-destructively and latch observed channels
+                                // so fans spinning down to 0 RPM remain anchored to their assigned tiles.
+                                SuperIoChipSpec nctSpec;
+                                if (TryGetActiveSuperIoChipSpec(out nctSpec))
+                                {
+                                    for (int physCh = 1; physCh <= nctSpec.MaxTachChannels; physCh++)
+                                    {
+                                        int chRpm = ReadNuvotonDirectChannelRpm(physCh);
+                                        if (chRpm > 0 && !_latchedNuvotonActiveChannels.Contains(physCh))
+                                        {
+                                            _latchedNuvotonActiveChannels.Add(physCh);
+                                        }
+                                    }
+
+                                    for (int i = 0; i < _latchedNuvotonActiveChannels.Count; i++)
+                                    {
+                                        int fanId = i + 1;
+                                        int physCh = _latchedNuvotonActiveChannels[i];
+                                        int chRpm = ReadNuvotonDirectChannelRpm(physCh);
+                                        int chPct;
+                                        bool chMan;
+                                        ReadNuvotonChannelDuty(physCh, out chPct, out chMan);
+                                        byte encodedCtrl = (byte)(chMan ? (0x80 | (chPct & 0x7F)) : (chPct & 0x7F));
+
+                                        if (fanId == 1)
+                                        {
+                                            sioFan1 = chRpm;
+                                            f1Ctrl = encodedCtrl;
+                                        }
+                                        else if (fanId == 2)
+                                        {
+                                            sioFan2 = chRpm;
+                                            f2Ctrl = encodedCtrl;
+                                        }
+                                        else
+                                        {
+                                            string chLabel;
+                                            FanChannelRole chRole;
+                                            FanThermalSource chSrc;
+                                            GetSuperIoChannelMetadata(nctSpec, physCh, fanId, out chLabel, out chRole, out chSrc);
+                                            if (fanId == 3)
+                                            {
+                                                fan3Rpm = chRpm;
+                                                fan3Pct = chPct;
+                                                fan3Manual = chMan ? 1 : 0;
+                                            }
+                                            else if (fanId == 4)
+                                            {
+                                                fan4Rpm = chRpm;
+                                                fan4Pct = chPct;
+                                                fan4Manual = chMan ? 1 : 0;
+                                            }
+                                            sioExtras.Add(new FanChannelReading
+                                            {
+                                                FanId = fanId,
+                                                Label = chLabel,
+                                                Role = chRole,
+                                                Rpm = chRpm,
+                                                DutyPct = chPct,
+                                                IsManual = chMan,
+                                                HasTachometer = true,
+                                                IsWritable = false, // Read-only until paired via VerifiedStandardSuperIo
+                                                SuperIoChannel = physCh
+                                            });
+                                        }
+                                    }
+                                    detectedFanCount = Math.Max(p.FanCount, _latchedNuvotonActiveChannels.Count);
+                                }
+                            }
                             else
                             {
                                 sioFan1 = ReadSuperIoFanRpm(1);
@@ -925,51 +1083,69 @@ namespace MiniFanControl
                                 extraFans = sioExtras.ToArray();
                             }
 
-                            // IT87 hardware monitor temperature channels:
-                            // Channel 1: 0x29
-                            // Channel 2: 0x2A
-                            // Channel 3: 0x2B (HWiNFO64 Temperature 3 - CPU diode on TOPC TS-12C / IT8613, matches Tctl)
-                            // Channel 4: 0x2C (HWiNFO64 Temperature 4)
-                            // Channel 5: 0x2D (HWiNFO64 Temperature 5 - VRM MOSFET thermistor)
-                            // Channel 6: 0x2E (HWiNFO64 Temperature 6 - Motherboard / Chassis Ambient thermistor)
-                            // Channel 7: 0x2F (Extended thermistor channel)
-                            byte t1 = ReadSuperIoHwReg(0x29);
-                            byte t2 = ReadSuperIoHwReg(0x2A);
-                            byte t3 = ReadSuperIoHwReg(0x2B);
-                            byte t4 = ReadSuperIoHwReg(0x2C);
-                            byte t5 = ReadSuperIoHwReg(0x2D);
-                            byte t6 = ReadSuperIoHwReg(0x2E);
-                            byte t7 = ReadSuperIoHwReg(0x2F);
+                            if (IsActiveSuperIoNuvoton)
+                            {
+                                int nctCpu, nctVrm, nctAmb, nctPch, nctSock;
+                                ReadNuvotonTemperatures(out nctCpu, out nctVrm, out nctAmb, out nctPch, out nctSock);
+                                ecCpuTemp = nctCpu;
+                                if (nctVrm >= MIN_VALID_SENSOR_TEMP_C && nctVrm <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)nctVrm;
+                                if (nctAmb >= MIN_VALID_SENSOR_TEMP_C && nctAmb <= 95) ecAmbientTemp = (byte)nctAmb;
+                                ecPchTemp = nctPch;
+                                ecSocketTemp = nctSock;
+                                if (!LeanServiceMode)
+                                {
+                                    ReadNuvotonVoltages(out rail12V, out rail5V, out rail33V, out vcoreVolts, out vsocVolts);
+                                }
+                                ecGpuTemp = 0;
+                            }
+                            else
+                            {
+                                // IT87 hardware monitor temperature channels:
+                                // Channel 1: 0x29
+                                // Channel 2: 0x2A
+                                // Channel 3: 0x2B (HWiNFO64 Temperature 3 - CPU diode on TOPC TS-12C / IT8613, matches Tctl)
+                                // Channel 4: 0x2C (HWiNFO64 Temperature 4)
+                                // Channel 5: 0x2D (HWiNFO64 Temperature 5 - VRM MOSFET thermistor)
+                                // Channel 6: 0x2E (HWiNFO64 Temperature 6 - Motherboard / Chassis Ambient thermistor)
+                                // Channel 7: 0x2F (Extended thermistor channel)
+                                byte t1 = ReadSuperIoHwReg(0x29);
+                                byte t2 = ReadSuperIoHwReg(0x2A);
+                                byte t3 = ReadSuperIoHwReg(0x2B);
+                                byte t4 = ReadSuperIoHwReg(0x2C);
+                                byte t5 = ReadSuperIoHwReg(0x2D);
+                                byte t6 = ReadSuperIoHwReg(0x2E);
+                                byte t7 = ReadSuperIoHwReg(0x2F);
 
-                            int temp1 = (sbyte)t1;
-                            int temp2 = (sbyte)t2;
-                            int temp3 = (sbyte)t3;
-                            int temp4 = (sbyte)t4;
-                            int temp5 = (sbyte)t5;
-                            int temp6 = (sbyte)t6;
-                            int temp7 = (sbyte)t7;
+                                int temp1 = (sbyte)t1;
+                                int temp2 = (sbyte)t2;
+                                int temp3 = (sbyte)t3;
+                                int temp4 = (sbyte)t4;
+                                int temp5 = (sbyte)t5;
+                                int temp6 = (sbyte)t6;
+                                int temp7 = (sbyte)t7;
 
-                            // Prioritize connected channel 3 (0x2B) if valid (5..115°C), else channel 1 (0x29)
-                            if (temp3 >= MIN_VALID_SENSOR_TEMP_C && temp3 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp3;
-                            else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp1;
-                            else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp2;
-                            else ecCpuTemp = 0;
+                                // Prioritize connected channel 3 (0x2B) if valid (5..115°C), else channel 1 (0x29)
+                                if (temp3 >= MIN_VALID_SENSOR_TEMP_C && temp3 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp3;
+                                else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp1;
+                                else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecCpuTemp = temp2;
+                                else ecCpuTemp = 0;
 
-                            // Motherboard / Chassis Ambient thermistor:
-                            // Channel 6 (0x2E) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 6 (41..49°C)
-                            if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp6;
-                            else if (temp7 >= MIN_VALID_SENSOR_TEMP_C && temp7 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp7;
-                            else if (temp4 >= MIN_VALID_SENSOR_TEMP_C && temp4 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp4;
-                            else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp2;
-                            else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp1;
-                            else if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)Math.Max(25, temp5 - 12);
+                                // Motherboard / Chassis Ambient thermistor:
+                                // Channel 6 (0x2E) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 6 (41..49°C)
+                                if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp6;
+                                else if (temp7 >= MIN_VALID_SENSOR_TEMP_C && temp7 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp7;
+                                else if (temp4 >= MIN_VALID_SENSOR_TEMP_C && temp4 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp4;
+                                else if (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp2;
+                                else if (temp1 >= MIN_VALID_SENSOR_TEMP_C && temp1 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)temp1;
+                                else if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecAmbientTemp = (byte)Math.Max(25, temp5 - 12);
 
-                            // VRM MOSFET thermistor:
-                            // Channel 5 (0x2D) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 5 (43..65°C)
-                            if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp5;
-                            else if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp6;
+                                // VRM MOSFET thermistor:
+                                // Channel 5 (0x2D) on TOPC TS-12C / IT8613 = HWiNFO64 Temperature 5 (43..65°C)
+                                if (temp5 >= MIN_VALID_SENSOR_TEMP_C && temp5 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp5;
+                                else if (temp6 >= MIN_VALID_SENSOR_TEMP_C && temp6 <= MAX_VALID_SENSOR_TEMP_C) ecVrmTemp = (byte)temp6;
 
-                            ecGpuTemp = (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ? temp2 : 0;
+                                ecGpuTemp = (temp2 >= MIN_VALID_SENSOR_TEMP_C && temp2 <= MAX_VALID_SENSOR_TEMP_C) ? temp2 : 0;
+                            }
                         }
                         else
                         {
@@ -1067,6 +1243,13 @@ namespace MiniFanControl
                         _cachedF2Ctrl = f2Ctrl;
                         _cachedEcVrmTemp = ecVrmTemp;
                         _cachedEcAmbientTemp = ecAmbientTemp;
+                        _cachedEcPchTemp = ecPchTemp;
+                        _cachedEcSocketTemp = ecSocketTemp;
+                        _cachedRail12V = rail12V;
+                        _cachedRail5V = rail5V;
+                        _cachedRail33V = rail33V;
+                        _cachedVcoreVolts = vcoreVolts;
+                        _cachedVsocVolts = vsocVolts;
                         _cachedEcDdrTemp = ecDdrTemp;
                         _cachedEcDcAdc = ecDcAdc;
                         _cachedEcCpuTemp = ecCpuTemp;
@@ -1087,6 +1270,8 @@ namespace MiniFanControl
 
             int adlTemp = 0, adlCpuTemp = 0, adlPowerWatts = 0, cpuPwr = 0, gfxPwr = 0, socPwr = 0, pwrLim = 0, cpuClk = 0, gfxClk = 0, gfxAct = 0, gfxVolt = 0, memClk = 0, hotspot = 0, npuClk = 0, npuAct = 0;
             int adlFclk = 0, adlGfxCurr = 0, adlSocCurr = 0;
+            int gpuMemTemp = 0, gpuFanRpm = 0, gpuFanPct = -1;
+            bool gpuFanSupported = false;
             string pwrSrc = "";
             NvmlTelemetry nvml = default(NvmlTelemetry);
 
@@ -1102,7 +1287,8 @@ namespace MiniFanControl
             {
                 _adlSensor.ReadTelemetryDetailed(out adlTemp, out adlCpuTemp, out adlPowerWatts, out cpuPwr, out gfxPwr, out socPwr,
                     out pwrLim, out cpuClk, out gfxClk, out gfxAct, out gfxVolt, out pwrSrc,
-                    out memClk, out hotspot, out npuClk, out npuAct, out adlFclk, out adlGfxCurr, out adlSocCurr);
+                    out memClk, out hotspot, out npuClk, out npuAct, out adlFclk, out adlGfxCurr, out adlSocCurr,
+                    out gpuMemTemp, out gpuFanRpm, out gpuFanPct, out gpuFanSupported);
 
                 // Multi-vendor desktop fallback: read WHQL NVIDIA NVML (nvml.dll) when AMD ADL2 reports no GPU
                 if (adlTemp <= 0 && adlPowerWatts <= 0 && gfxClk <= 0)
@@ -1375,6 +1561,8 @@ namespace MiniFanControl
                 }
             }
 
+            int cpuPkgRaplWatts = (!_isSimulatedMode && !LeanServiceMode) ? SampleAmdCpuPackagePowerWatts() : 0;
+
             string resolvedGpuName = !string.IsNullOrEmpty(nvml.GpuName) ? nvml.GpuName : rad.GpuDesc;
             bool isDiscreteGpu = nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(resolvedGpuName) ||
                 (Profile != null && Profile.IsReadOnly && (rad.SmartAccessMemory || adlPowerWatts > 95 || gfxClk > 2950));
@@ -1401,7 +1589,8 @@ namespace MiniFanControl
                 IsDiscreteGpu = isDiscreteGpu,
                 ApuPowerWatts = apuPower,
                 CpuPowerWatts = cpuPwr,
-                GfxPowerWatts = gfxPwr,
+                CpuPackagePowerWatts = cpuPkgRaplWatts,
+                GfxPowerWatts = (isDiscreteGpu && gfxPwr <= 0 && adlPowerWatts > 0) ? adlPowerWatts : gfxPwr,
                 SocPowerWatts = socPwr,
                 ApuPowerLimitWatts = pwrLim,
                 CpuClockMhz = cpuClk,
@@ -1410,6 +1599,10 @@ namespace MiniFanControl
                 GfxVoltageMv = gfxVolt,
                 MemClockMhz = memClk,
                 GpuHotspotTemp = hotspot,
+                GpuMemTemp = gpuMemTemp,
+                GpuFanRpm = gpuFanRpm,
+                GpuFanPct = gpuFanPct,
+                GpuFanSupported = gpuFanSupported,
                 NpuClockMhz = npuClk,
                 NpuActivityPct = npuAct,
                 RtssFps = rtss.IsAvailable ? rtss.Fps : (etw.HasLiveFrames && etw.Fps > 0 ? etw.Fps : -1),
@@ -1450,6 +1643,13 @@ namespace MiniFanControl
                     ? (int)ecAmbientTemp
                     : (cpuTemp > 0 ? (int)Math.Max(25, Math.Min(65, Math.Round(32.0 + (cpuTemp - 35.0) * 0.22))) : 0),
                 IsAmbientEstimated = !(ecAmbientTemp >= MIN_VALID_SENSOR_TEMP_C && ecAmbientTemp <= 95),
+                PchTemp = ecPchTemp,
+                CpuSocketTemp = ecSocketTemp,
+                Rail12V = rail12V,
+                Rail5V = rail5V,
+                Rail33V = rail33V,
+                VcoreVolts = vcoreVolts,
+                VsocVolts = vsocVolts,
                 DdrStickCount = ddrCount,
                 DdrTemp1 = ddrTemp1,
                 DdrTemp2 = ddrTemp2,
@@ -1570,7 +1770,7 @@ namespace MiniFanControl
             }
             DeviceProfile p = Profile ?? DeviceProfile.KnownProfiles[0];
             byte cmdByte = EncodeModeCommand(code);
-            using (var lockScope = EcBusMutex.AcquireEc(35))
+            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 80 : 35))
             {
                 if (!lockScope.Acquired) return false;
                 CaptureInitialEcBiosStateIfNeeded();
@@ -1608,16 +1808,23 @@ namespace MiniFanControl
             {
                 reg = channelDesc.EcCtrlReg;
             }
-            using (var lockScope = EcBusMutex.AcquireEc(35))
+            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 80 : 35))
             {
                 if (!lockScope.Acquired)
                 {
                     return false; // Fail-closed: do not write to fan control registers on contention
                 }
 
-                // If hardware is controlled via Super I/O (e.g. IT8613E on HX 370 / TS-12C / WTR MAX)
+                // If hardware is controlled via Super I/O (ITE IT86xx/IT87xx or Nuvoton NCT668x/NCT679x)
                 if (SuperIoBaseAddr != 0 || AccessMethod == EcAccessMethod.SuperIo2E || AccessMethod == EcAccessMethod.SuperIo4E)
                 {
+                    if (IsActiveSuperIoNuvoton)
+                    {
+                        if (!p.HasExplicitSuperIoChannelMap() || channelDesc == null || channelDesc.SuperIoChannel <= 0 || !channelDesc.IsWritable)
+                            return false;
+                        return WriteNuvotonChannelDuty(channelDesc.SuperIoChannel, pct, authority);
+                    }
+
                     CaptureInitialSuperIoBiosStateIfNeeded();
 
                     // Independent per-channel Super I/O control (Tier 2 VerifiedStandardSuperIo or explicit channel map):

@@ -381,10 +381,11 @@ namespace MiniFanControl
 
         private string FormatPowerOverlayValue()
         {
-            if (_status.ApuPowerWatts <= 0) return "--W";
-            return (ShowPowerLimit && _status.ApuPowerLimitWatts > 0)
-                ? string.Format("{0}W/{1}W", _status.ApuPowerWatts, _status.ApuPowerLimitWatts)
-                : string.Format("{0}W", _status.ApuPowerWatts);
+            int pwrW = _status.IsDiscreteGpu ? _status.TotalSystemPowerWatts : _status.ApuPowerWatts;
+            if (pwrW <= 0) return "--W";
+            return (ShowPowerLimit && !_status.IsDiscreteGpu && _status.ApuPowerLimitWatts > 0)
+                ? string.Format("{0}W/{1}W", pwrW, _status.ApuPowerLimitWatts)
+                : string.Format("{0}W", pwrW);
         }
 
         private string FormatCpuOverlayPeak()
@@ -665,7 +666,7 @@ namespace MiniFanControl
             if (ShouldShowApuFanRow())
             {
                 list.Add(new HorizColumn {
-                    Key = "APU", Label = "APU", Value = f1Val, Peak = null,
+                    Key = "APU", Label = UseCpuFanLabel ? "CPU FAN" : "APU", Value = f1Val, Peak = null,
                     LabelBrush = bLabel, ValueBrush = bApu, PeakBrush = bPeak,
                     SparkSamples = showSpark ? (Stats != null ? Stats.Fan1RpmHistory : null) : null,
                     SparkColor = apuCol

@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (202/202 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (210/210 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 202 automated self-tests (standalone Windows build)
+# Run all 210 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 202-Test Catalog
+## Full 210-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -238,3 +238,11 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 200. **Untrusted Shared-Memory `CFV1` Sanitization, CSV Control/Newline Stripping & Session Marker Hardening**: Verifies `CapFrameXFrameGenReader.SanitizeFfxVersionString()` strips control/newline/delimiter characters and rejects formula-prefix strings from untrusted `Local\` shared memory, confirms `SessionTelemetryLogger.FormatCsvRow()` strips `\r`/`\n`/control chars, and verifies `SessionExitDiagnostics` rejects oversized (>4 KB) markers and strips newlines from marker versions.
 201. **Desktop/Read-Only Live Per-Core Boost Clocks (PawnIO Read-Only `APERF`/`MPERF` & Native Windows PDH Fallback)**: Verifies `CpuCoreSensor.ComputeActiveClockFromPerfPercent()` boost/downclock math (`111.17% × 4700 MHz → 5225 MHz`), confirms read-only PawnIO `APERF`/`MPERF` MSR probing produces live boost clocks independent of writable hardware profiles, and exercises zero-driver native `pdh.dll` (`\Processor Information(g,t)\% Processor Performance`) fallback and clean handle shutdown.
 202. **Vertical OSD `FPS Session Avg` Anti-Clipping Layout & Read-Only Mode OSD Fan Option Gating**: Verifies `CapFrameXOverlayForm.ComputeVertRowColumnLayout()` reserves measured right-column width for per-row badges like `"Avg: 68"` even when `ShowPeaks == false`, and verifies `MainForm.ComputeOsdFanCapabilities()` disables unavailable OSD fan toggles in Read-Only mode when no fan RPM sensors exist while keeping live read-only Super I/O RPMs and multi-fan NAS headers enabled.
+203. **Desktop AM5 Nuvoton Super I/O Catalog (MSI `NCT6687D-R` vs `NCT6687D`, ASUS/ASRock `NCT6798D`/`NCT6799D`/`NCT6701D`) & Port Whitelist**: Verifies `TryGetSuperIoChipSpec()` distinguishes MSI 800-series `NCT6687D-R` (11 headers, Ch2 AIO pump-protected) from non-800-series `NCT6687D` (8 headers) via combined SMBIOS `ProductName` + `BaseBoard`, resolves `NCT6798D`/`NCT6799D`/`NCT6701D`/`NCT6779D` banked specs, and verifies whitelisted Nuvoton HWM port ranges (`0x0A24..0x0A26`, `0x0295..0x0296`, `0x0A65`) while keeping critical ports blocked.
+204. **MSI X870E `NCT6687D-R` Live Telemetry, BIOS Fan-Engine Handshake, AIO Pump Protection & Tier 2 Pairing/Restore**: Simulates an MSI MAG X870E TOMAHAWK WIFI (`NCT6687D-R` @ `0x0A20`), verifying unpaired read-only telemetry exposes all 4 fans + MOS VRM + System temps while refusing writes, confirms pairing aborts fail-closed when BIOS restore fails, verifies Tier 2 pairing authorizes `CPU FAN` + `SYS FAN 1/2` while ordering AIO `PUMP FAN` (Ch2) last as read-only protected, exercises the `0xCF8`/`0xA01` fan-engine handshake + `SetAuto()` exact BIOS SmartFan restoration, and confirms `HardwareUnlockStore` persistence.
+205. **ASUS/ASRock `NCT6798D` 13-Bit Tachometer Decoding, 7-Channel Control & Exact BIOS SmartFan IV Restore**: Simulates an ASUS ROG STRIX X870E-E (`NCT6798D` @ `0x0290`), verifying 13-bit fan counter math (`1.35e6 / count`) on Ch1 and Ch7 (`>6`), Tier 2 per-channel pairing & persistence of channel 7, banked `0x4E` manual PWM writes, and exact BIOS SmartFan IV (`0x05`) restoration on `SetAuto()`.
+206. **Desktop 4-Pin PWM Low-Speed Calibration Steps (`5%`/`8%`/`10%`), `5%` Floor Clamp & Read-Only Pump Skip**: Verifies `FanCalibrationResult.CalibrationSteps` starts at `5%, 8%, 10%, 12%`, confirms `SetMinSpinPct()`, `AppSettings`, and `SynthesizeAutoTunedCurve()` accept calibrated floors down to `5%` without forcing them up to `14%`, and confirms read-only AIO `PUMP FAN` headers remain untouched during calibration sweeps.
+207. **Basic Mode Multi-Fan Hero Layout (CPU Temp + All Active Fans in 1-Row 3-Fan & 2-Row 4–6 Fan Grids)**: Verifies Basic Mode displays CPU temperature alongside all active fans (a single compact 4-column `144 px` row for 3-fan systems and a non-overlapping 2-row `254 px` grid for 4–6 fan systems with mode card shifted cleanly below) while keeping advanced sensors (`GPU`, `RAM`, `NVMe`, `Power`, `Chassis`) hidden until Advanced Mode.
+208. **Desktop Discrete-GPU Idle Power Advisory Threshold (`48 W` Idle OK, `185 W` Desktop & `32 W` Mini PC Warn)**: Verifies `FanCalibrationResult.EvaluateTuningLoadAdvisory()` uses a desktop-aware power threshold (`≥90 W` or `30%` of TGP) when `IsDiscreteGpu` or `ApuPowerLimitWatts ≥ 120 W` so idle desktop GPUs (~45–55 W) pass the pre-flight idle check while still warning under real desktop loads (`185 W`) and preserving the strict `25 W` Mini PC APU threshold (`32 W`).
+209. **Per-Fan Tab Profile & Curve Isolation (No Cross-Fan Leak, Fan 3–6 Persistence & Desktop 12% Floor)**: Verifies `FanControllerService` initializes extra fans (3–6) independently without aliasing `SysProfile`, `MainForm` per-tab custom curve activation, single-tab `Auto-Tune`, and built-in mode switches affect only the active fan tab, `AppSettings` persists `Fan3Mode`–`Fan6Mode` and `CustomProfileJson` `fan3`–`fan6` points (while rejecting unknown keys fail-closed), and calibrated low-PWM desktop floors (`12%`) are honored in `EvaluateCurve` and `ClampManualFanDuty`.
+210. **Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total System Power & Mini PC Preservation)**: Verifies `NCT6687D-R` PCH (`0x106`), CPU Socket (`0x108`), and 12-bit ATX/CPU voltage rail decoding (`+12V`, `+5V`, `+3.3V`, `Vcore`, `VSOC`), PawnIO read-only RAPL MSR `0xC001029B` allowlisting and 32-bit wrap-around wattage calculation, discrete-GPU `TotalSystemPowerWatts` (`CPU + GPU + RAM + NVMe`) + GPU VRAM/Fan/Hotspot tracking, and full preservation of Mini PC APU power telemetry.

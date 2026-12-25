@@ -6,6 +6,8 @@ obj/
 
 # Runtime configurations & logs
 minifancontrol.cfg
+hardware-unlocks.cfg
+session-active.marker
 *.cfg.bak
 *.cfg.tmp
 k12-settings.cfg
