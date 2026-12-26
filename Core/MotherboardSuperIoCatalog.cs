@@ -24,15 +24,14 @@ namespace MiniFanControl
     }
 
     /// <summary>
-    /// SMBIOS motherboard vendor &amp; family metadata catalog for standard Super I/O chips
-    /// (Nuvoton NCT6687D/-R, NCT679x &amp; ITE IT86xx/IT87xx).
-    /// Maps detected Manufacturer + BaseBoard + ProductName into accurate silkscreen header names,
-    /// platform-appropriate thermal targets, and vendor advisory AIO pump channel hints while
-    /// keeping unverified boards explicitly marked as advisory for user confirmation in the Header Wizard.
+    /// SMBIOS motherboard vendor &amp; family metadata catalog for AM4, AM5, and Intel desktop boards
+    /// using standard Super I/O chips (Nuvoton NCT6687D/-R, NCT679x &amp; Gigabyte/Desktop ITE IT86xx/IT87xx),
+    /// while preserving Mini PC &amp; NAS ITE defaults unchanged.
+    /// All non-MSI layouts remain advisory and user-confirmable inside SuperIoHeaderWizardDialog.
     /// </summary>
     public static class MotherboardSuperIoCatalog
     {
-        // Standard ASUS NCT679x desktop header layout (AM5/AM4/LGA1700/1851 — e.g. ROG STRIX / TUF / PRIME)
+        // Standard ASUS NCT679x desktop header layout (AM4 B450/X470/B550/X570 & AM5 B650/X670/B850/X870)
         // Ch6 is commonly wired to AIO_PUMP / W_PUMP+ on 6-7 channel ASUS Nuvoton boards (advisory, user-confirmable).
         private static readonly string[] AsusNct679xLabels = new string[]
         {
@@ -45,7 +44,31 @@ namespace MiniFanControl
             "CHA_FAN4"
         };
 
-        // Standard ASRock NCT679x desktop header layout (AM5/AM4 — e.g. Steel Legend / Taichi / Pro RS / Phantom Gaming)
+        // High-end ASUS ROG Crosshair / ROG STRIX X870E/X670E/X570 boards commonly label Ch6 as W_PUMP+ / AIO_PUMP
+        private static readonly string[] AsusRogHighEndNct679xLabels = new string[]
+        {
+            "CPU_FAN",
+            "CPU_OPT",
+            "CHA_FAN1",
+            "CHA_FAN2",
+            "CHA_FAN3",
+            "AIO_PUMP / W_PUMP+",
+            "CHA_FAN4"
+        };
+
+        // MSI AM4 B450 / X470 banked Nuvoton NCT6795D / NCT6797D header layout (Ch2 = PUMP_FAN1 advisory)
+        private static readonly string[] MsiNct679xLabels = new string[]
+        {
+            "CPU_FAN1",
+            "PUMP_FAN1",
+            "SYS_FAN1",
+            "SYS_FAN2",
+            "SYS_FAN3",
+            "SYS_FAN4",
+            "SYS_FAN5"
+        };
+
+        // Standard ASRock NCT679x desktop header layout (AM4 B450/B550/X570 & AM5 B650/X670E/B850/X870E)
         // Ch2 is commonly CPU_FAN2/WP (Water Pump) on ASRock boards (advisory, user-confirmable).
         private static readonly string[] AsrockNct679xLabels = new string[]
         {
@@ -59,7 +82,6 @@ namespace MiniFanControl
         };
 
         // Standard Gigabyte NCT679x desktop header layout (AORUS / Gaming X / UD)
-        // Ch5 is commonly SYS_FAN3_PUMP / FAN4_PUMP on multi-header Gigabyte boards (advisory, user-confirmable).
         private static readonly string[] GigabyteNct679xLabels = new string[]
         {
             "CPU_FAN",
@@ -69,6 +91,18 @@ namespace MiniFanControl
             "SYS_FAN3_PUMP",
             "SYS_FAN4",
             "SYS_FAN5"
+        };
+
+        // Standard Gigabyte AM4 & AM5 ITE IT8686E / IT8688E / IT8689E / IT8696E desktop header layout
+        // (B450/X470/B550/X570/B650/X670/X670E/B850/X870/X870E — Ch4 commonly SYS_FAN3_PUMP / CPU_OPT/PUMP).
+        private static readonly string[] GigabyteIteDesktopLabels = new string[]
+        {
+            "CPU_FAN",
+            "SYS_FAN1",
+            "SYS_FAN2",
+            "SYS_FAN3_PUMP",
+            "CPU_OPT",
+            "SYS_FAN4"
         };
 
         public static MotherboardVendorKind DetectVendor(SystemHardwareInfo sysInfo)
@@ -106,26 +140,69 @@ namespace MiniFanControl
             return MotherboardVendorKind.Unknown;
         }
 
+        public static bool IsDesktopMotherboardVendor(SystemHardwareInfo sysInfo)
+        {
+            return DetectVendor(sysInfo) != MotherboardVendorKind.Unknown;
+        }
+
+        private static bool IsAsusCrosshairOrHighEndRog(SystemHardwareInfo sysInfo)
+        {
+            if (sysInfo == null) return false;
+            string combined = ((sysInfo.BaseBoard ?? "") + " " + (sysInfo.ProductName ?? "")).ToUpperInvariant();
+            return combined.IndexOf("CROSSHAIR", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("MAXIMUS", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("APEX", StringComparison.Ordinal) >= 0;
+        }
+
+        public static string DetectPlatformGenerationHint(SystemHardwareInfo sysInfo)
+        {
+            if (sysInfo == null) return "";
+            string combined = ((sysInfo.BaseBoard ?? "") + " " + (sysInfo.ProductName ?? "")).ToUpperInvariant();
+            if (combined.IndexOf("X870", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B850", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B840", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("X670", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B650", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("A620", StringComparison.Ordinal) >= 0)
+                return "AM5 ";
+            if (combined.IndexOf("X570", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B550", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("A520", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("X470", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B450", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("X370", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("B350", StringComparison.Ordinal) >= 0)
+                return "AM4 ";
+            return "";
+        }
+
         public static string DescribeBoardLayoutConfidence(SuperIoChipSpec spec, SystemHardwareInfo sysInfo)
         {
             MotherboardVendorKind vendor = DetectVendor(sysInfo);
+            string gen = DetectPlatformGenerationHint(sysInfo);
             if (spec.Vendor == SuperIoVendor.NuvotonNct6687Dr)
-                return "MSI 800-Series Layout (Ch2 PUMP Guard Built-In • Confirm Headers)";
+                return string.Format("MSI {0}800-Series Layout (Ch2 PUMP Guard Built-In • Confirm Headers)", gen);
             if (spec.Vendor == SuperIoVendor.NuvotonNct6687)
-                return "MSI 600/700-Series Layout (Ch2 PUMP Guard Built-In • Confirm Headers)";
+                return string.Format("MSI {0}NCT668x Layout (Ch2 PUMP Guard Built-In • Confirm Headers)", gen);
             if (spec.Vendor == SuperIoVendor.NuvotonNct679x)
             {
                 switch (vendor)
                 {
+                    case MotherboardVendorKind.Msi:
+                        return string.Format("MSI {0}NCT679x Advisory Layout (Ch2 PUMP_FAN1 Hint • Please Confirm)", gen);
                     case MotherboardVendorKind.Asus:
-                        return "ASUS Vendor Advisory Layout (Ch6 AIO_PUMP Hint • Please Confirm)";
+                        return string.Format("ASUS {0}Vendor Advisory Layout (Ch6 AIO_PUMP Hint • Please Confirm)", gen);
                     case MotherboardVendorKind.Asrock:
-                        return "ASRock Vendor Advisory Layout (Ch2 CPU_FAN2/WP Hint • Please Confirm)";
+                        return string.Format("ASRock {0}Vendor Advisory Layout (Ch2 CPU_FAN2/WP Hint • Please Confirm)", gen);
                     case MotherboardVendorKind.Gigabyte:
-                        return "Gigabyte Vendor Advisory Layout (Ch5 PUMP Hint • Please Confirm)";
+                        return string.Format("Gigabyte {0}Vendor Advisory Layout (Ch5 PUMP Hint • Please Confirm)", gen);
                     default:
-                        return "Generic Nuvoton NCT679x Layout (Verify Pump & Fan Headers)";
+                        return string.Format("Generic {0}Nuvoton NCT679x Layout (Verify Pump & Fan Headers)", gen);
                 }
+            }
+            if (spec.Vendor == SuperIoVendor.Ite && vendor == MotherboardVendorKind.Gigabyte)
+            {
+                return string.Format("Gigabyte {0}ITE Desktop Advisory Layout (Ch4 SYS_FAN3_PUMP Hint • Please Confirm)", gen);
             }
             return "Standard ITE Super I/O Layout (Verify Fan Headers & Targets)";
         }
@@ -141,7 +218,7 @@ namespace MiniFanControl
             hint.Vendor = vendor;
             hint.VendorLayoutSummary = DescribeBoardLayoutConfidence(spec, sysInfo);
 
-            // MSI NCT6687D-R & NCT6687D use HardwareBackend's verified MSI header maps
+            // MSI NCT6687D-R & NCT6687D use HardwareBackend's verified MSI header maps (AM4 B550/X570 & AM5 600/800)
             if (spec.Vendor == SuperIoVendor.NuvotonNct6687Dr || spec.Vendor == SuperIoVendor.NuvotonNct6687)
             {
                 string lbl;
@@ -156,13 +233,19 @@ namespace MiniFanControl
                 return hint;
             }
 
-            // Banked Nuvoton NCT679x (ASUS / ASRock / Gigabyte / Generic Desktop)
+            // Banked Nuvoton NCT679x (AM4 & AM5 ASUS / MSI B450-X470 / ASRock / Gigabyte / Generic Desktop)
             if (spec.Vendor == SuperIoVendor.NuvotonNct679x)
             {
                 int idx = physicalChannel - 1;
-                if (vendor == MotherboardVendorKind.Asus && idx >= 0 && idx < AsusNct679xLabels.Length)
+                if (vendor == MotherboardVendorKind.Msi && idx >= 0 && idx < MsiNct679xLabels.Length)
                 {
-                    hint.Label = AsusNct679xLabels[idx];
+                    hint.Label = MsiNct679xLabels[idx];
+                    hint.IsVendorAdvisoryPump = (physicalChannel == 2);
+                }
+                else if (vendor == MotherboardVendorKind.Asus && idx >= 0 && idx < AsusNct679xLabels.Length)
+                {
+                    string[] labels = IsAsusCrosshairOrHighEndRog(sysInfo) ? AsusRogHighEndNct679xLabels : AsusNct679xLabels;
+                    hint.Label = labels[idx];
                     hint.IsVendorAdvisoryPump = (physicalChannel == 6);
                 }
                 else if (vendor == MotherboardVendorKind.Asrock && idx >= 0 && idx < AsrockNct679xLabels.Length)
@@ -187,7 +270,21 @@ namespace MiniFanControl
                 return hint;
             }
 
-            // Standard ITE Mini PC / NAS layout (unchanged defaults)
+            // Gigabyte AM4 & AM5 Desktop ITE boards (IT8686E / IT8688E / IT8689E / IT8696E / IT87xx)
+            if (spec.Vendor == SuperIoVendor.Ite && vendor == MotherboardVendorKind.Gigabyte)
+            {
+                int idx = physicalChannel - 1;
+                hint.Label = (idx >= 0 && idx < GigabyteIteDesktopLabels.Length)
+                    ? GigabyteIteDesktopLabels[idx]
+                    : string.Format(CultureInfo.InvariantCulture, "SYS_FAN{0}", physicalChannel);
+                hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
+                hint.ThermalSource = (physicalChannel == 1 || fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.CpuGpu;
+                hint.IsBuiltInProtectedPump = false;
+                hint.IsVendorAdvisoryPump = (physicalChannel == 4); // SYS_FAN3_PUMP advisory hint
+                return hint;
+            }
+
+            // Standard ITE Mini PC / NAS layout (GMKtec, AOOSTAR, Minisforum, TOPC, KTHIN, etc. — unchanged)
             string iteLbl;
             FanChannelRole iteRole;
             FanThermalSource iteSrc;

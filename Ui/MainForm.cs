@@ -297,6 +297,7 @@ namespace MiniFanControl
             {
                 if (_demoMode || _hw == null) return false;
                 if (_hw.IsActiveSuperIoNuvoton) return true;
+                if (_hw.IsSuperIoControlled && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo)) return true;
                 if (_hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
                 {
                     FanChannelDescriptor ch1 = _hw.Profile.GetFanChannel(1);

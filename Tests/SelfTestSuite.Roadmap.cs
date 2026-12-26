@@ -7493,6 +7493,66 @@ namespace MiniFanControl
             Check(boardCatalogOk,
                 "Motherboard Vendor/Family Super I/O Catalog (ASUS/ASRock/Gigabyte/MSI Silkscreen & Advisory Pumps) + Post-Pairing Setup Handoff",
                 boardCatalogDetail);
+
+            // 222. AM4 & AM5 Desktop Board Coverage (Gigabyte ITE IT8688E/IT8696E, MSI AM4 B450 NCT6797D, ASUS Crosshair & Mini PC/NAS Preservation)
+            bool am4Am5CatalogOk = false;
+            string am4Am5CatalogDetail = "";
+            try
+            {
+                SystemHardwareInfo gigaAm4 = new SystemHardwareInfo { Manufacturer = "Gigabyte Technology Co., Ltd.", BaseBoard = "B550 AORUS PRO V2", ProductName = "B550 AORUS PRO V2" };
+                SystemHardwareInfo gigaAm5 = new SystemHardwareInfo { Manufacturer = "Gigabyte Technology Co., Ltd.", BaseBoard = "X870E AORUS MASTER", ProductName = "X870E AORUS MASTER" };
+                SystemHardwareInfo msiAm4 = new SystemHardwareInfo { Manufacturer = "Micro-Star International Co., Ltd.", BaseBoard = "B450 TOMAHAWK MAX (MS-7C02)", ProductName = "MS-7C02" };
+                SystemHardwareInfo asusHero = new SystemHardwareInfo { Manufacturer = "ASUSTeK COMPUTER INC.", BaseBoard = "ROG CROSSHAIR X870E HERO", ProductName = "System Product Name" };
+                SystemHardwareInfo nasBox = new SystemHardwareInfo { Manufacturer = "AOOSTAR", BaseBoard = "WTR MAX", ProductName = "WTR MAX" };
+
+                SuperIoChipSpec it8688Spec, it8696Spec, nct6797Spec, nct6798Spec, it8625Spec;
+                bool sp1 = HardwareBackend.TryGetSuperIoChipSpec(0x8688, gigaAm4, out it8688Spec);
+                bool sp2 = HardwareBackend.TryGetSuperIoChipSpec(0x8696, gigaAm5, out it8696Spec);
+                bool sp3 = HardwareBackend.TryGetSuperIoChipSpec(0xD451, msiAm4, out nct6797Spec);
+                bool sp4 = HardwareBackend.TryGetSuperIoChipSpec(0xD42B, asusHero, out nct6798Spec);
+                bool sp5 = HardwareBackend.TryGetSuperIoChipSpec(0x8625, nasBox, out it8625Spec);
+                bool specsOk = sp1 && sp2 && sp3 && sp4 && sp5;
+
+                // Gigabyte AM4 & AM5 ITE desktop boards get desktop silkscreen + CPU/GPU targets + Ch4 SYS_FAN3_PUMP advisory
+                SuperIoBoardHeaderHint g4Ch1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8688Spec, gigaAm4, 1, 1);
+                SuperIoBoardHeaderHint g4Ch2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8688Spec, gigaAm4, 2, 2);
+                SuperIoBoardHeaderHint g4Ch4 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8688Spec, gigaAm4, 4, 3);
+                SuperIoBoardHeaderHint g5Ch4 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8696Spec, gigaAm5, 4, 3);
+                bool gigaIteOk = g4Ch1.Label == "CPU_FAN" && g4Ch1.ThermalSource == FanThermalSource.CpuOnly
+                    && g4Ch2.Label == "SYS_FAN1" && g4Ch2.ThermalSource == FanThermalSource.CpuGpu
+                    && g4Ch4.Label == "SYS_FAN3_PUMP" && g4Ch4.IsVendorAdvisoryPump
+                    && g4Ch4.VendorLayoutSummary.Contains("AM4 ")
+                    && g5Ch4.VendorLayoutSummary.Contains("AM5 ")
+                    && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(gigaAm4);
+
+                // Paired Gigabyte AM4 IT8688E profile orders writable fans ahead of user-protected Ch4 SYS_FAN3_PUMP
+                DeviceProfile gigaProf = DeviceProfile.CreateVerifiedSuperIoProfile(0x8688, 0x0A40, new int[] { 1, 2, 4 }, gigaAm4, new int[] { 1, 2 }, new int[] { 4 });
+                bool gigaProfOk = gigaProf != null && gigaProf.FanCount == 3
+                    && gigaProf.GetFanChannel(1).Label == "CPU_FAN" && gigaProf.GetFanChannel(1).IsWritable
+                    && gigaProf.GetFanChannel(2).Label == "SYS_FAN1" && gigaProf.GetFanChannel(2).IsWritable
+                    && gigaProf.GetFanChannel(3).Label == "SYS_FAN3_PUMP" && !gigaProf.GetFanChannel(3).IsWritable;
+
+                // MSI AM4 B450 NCT6797D & ASUS ROG Crosshair X870E HERO overrides
+                SuperIoBoardHeaderHint msiAm4Ch2 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct6797Spec, msiAm4, 2, 2);
+                SuperIoBoardHeaderHint asusHeroCh6 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct6798Spec, asusHero, 6, 3);
+                bool msiAsusOk = msiAm4Ch2.Label == "PUMP_FAN1" && msiAm4Ch2.IsVendorAdvisoryPump && msiAm4Ch2.VendorLayoutSummary.Contains("AM4 ")
+                    && asusHeroCh6.Label == "AIO_PUMP / W_PUMP+" && asusHeroCh6.IsVendorAdvisoryPump && asusHeroCh6.VendorLayoutSummary.Contains("AM5 ");
+
+                // Mini PC / NAS ITE preservation (AOOSTAR WTR MAX stays APU/Sys/Bay + RamAndNvme/StorageMax)
+                SuperIoBoardHeaderHint nasCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8625Spec, nasBox, 2, 2);
+                SuperIoBoardHeaderHint nasCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8625Spec, nasBox, 3, 3);
+                bool nasPreservedOk = !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(nasBox)
+                    && nasCh2.Label == "SYS FAN" && nasCh2.ThermalSource == FanThermalSource.RamAndNvme
+                    && nasCh3.Label == "REAR / BAY FAN" && nasCh3.ThermalSource == FanThermalSource.StorageMax;
+
+                am4Am5CatalogOk = specsOk && gigaIteOk && gigaProfOk && msiAsusOk && nasPreservedOk;
+                am4Am5CatalogDetail = string.Format("Specs={0}, GigaITE={1}, GigaProf={2}, MsiAm4/AsusHero={3}, NasPreserved={4}",
+                    specsOk, gigaIteOk, gigaProfOk, msiAsusOk, nasPreservedOk);
+            }
+            catch (Exception ex) { am4Am5CatalogDetail = ex.Message; }
+            Check(am4Am5CatalogOk,
+                "AM4 & AM5 Desktop Board Coverage (Gigabyte ITE IT8688E/IT8696E, MSI AM4 B450 NCT6797D, ASUS Crosshair & Mini PC/NAS Preservation)",
+                am4Am5CatalogDetail);
         }
     }
 }

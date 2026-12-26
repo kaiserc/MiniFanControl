@@ -380,7 +380,9 @@ namespace MiniFanControl
 
         private bool IsDesktopThermalPlatform(FanStatus st)
         {
-            return st.IsDiscreteGpu || (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
+            return st.IsDiscreteGpu
+                || (!_demoMode && _hw != null && (_hw.IsActiveSuperIoNuvoton
+                    || (_hw.IsSuperIoControlled && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo))));
         }
 
         private FanChannelDescriptor GetFanChannelDescriptor(int fanId)
