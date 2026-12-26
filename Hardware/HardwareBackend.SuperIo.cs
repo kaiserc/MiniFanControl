@@ -1326,6 +1326,9 @@ namespace MiniFanControl
             if (!CanPerformHardwareWrite(authority)) return false;
             if (IsActiveSuperIoNuvoton)
                 return WriteNuvotonChannelDuty(physicalChannel, pct, authority);
+            // Defense-in-depth write choke-point guard for user-marked AIO pump headers on ITE boards too
+            if (IsUserProtectedPumpChannel(physicalChannel))
+                return false;
             byte ctlReg, extReg;
             if (!TryGetSuperIoPwmRegisters(SuperIoChipId, physicalChannel, out ctlReg, out extReg)) return false;
 
@@ -1433,7 +1436,99 @@ namespace MiniFanControl
         ///    restore (keeping failed or tach-only channels strictly read-only). Withholds ALL authorization
         ///    if any touched channel's BIOS restore cannot be verified.
         /// </summary>
-        public bool RunSafeSuperIoPairingTest(SystemHardwareInfo sysInfo, out DeviceProfile verifiedProfile, out string summary, Action heartbeatCallback = null)
+        public sealed class SuperIoHeaderCandidate
+        {
+            public int PhysicalChannel;
+            public string Label;
+            public int LiveRpm;
+            public int LiveDutyPct;
+            public bool LiveIsManual;
+            public bool HasDutyReadout;
+            public bool SupportsPwmWrite;
+            public bool IsBuiltInProtectedPump;
+            public bool IsUserProtectedPump;
+            public bool IsLikelyAioPumpHeuristic;
+            public FanChannelRole DefaultRole;
+            public FanThermalSource DefaultThermalSource;
+        }
+
+        /// <summary>
+        /// Heuristic to flag non-CPU fan headers behaving like an AIO liquid cooler pump
+        /// (pump-named header, or steady high RPM >= 2400 RPM at high/fixed duty) so users on
+        /// non-MSI boards (where the pump may be wired to Ch3/Ch4) get an explicit protection warning.
+        /// </summary>
+        public static bool IsLikelyAioPumpBehavior(int physicalChannel, string label, int rpm, int dutyPct, bool isManual)
+        {
+            if (!string.IsNullOrEmpty(label)
+                && (label.IndexOf("PUMP", StringComparison.OrdinalIgnoreCase) >= 0
+                    || label.IndexOf("AIO", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+            if (physicalChannel >= 2 && rpm >= 2400 && (dutyPct >= 75 || dutyPct == 0))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Non-destructively scans all active Super I/O fan headers (zero hardware writes) for the
+        /// interactive pre-pairing / post-pairing Header &amp; AIO Pump Protection Wizard.
+        /// </summary>
+        public List<SuperIoHeaderCandidate> ScanSuperIoHeaderCandidates(SystemHardwareInfo sysInfo)
+        {
+            List<SuperIoHeaderCandidate> list = new List<SuperIoHeaderCandidate>();
+            if (sysInfo != null) SetDetectedBoardInfo(sysInfo);
+
+            SuperIoChipSpec chipSpec;
+            if (SuperIoBaseAddr == 0 || !TryGetSuperIoChipSpec(SuperIoChipId, sysInfo, out chipSpec))
+                return list;
+
+            int[] activeChannels;
+            using (var lockScope = EcBusMutex.AcquireEc(100))
+            {
+                if (!lockScope.Acquired) return list;
+                activeChannels = DiscoverActiveSuperIoChannels();
+                if (activeChannels == null || activeChannels.Length == 0)
+                    return list;
+
+                for (int i = 0; i < activeChannels.Length; i++)
+                {
+                    int ch = activeChannels[i];
+                    int rpm = ReadSuperIoDirectChannelRpm(ch);
+                    int dutyPct = 0;
+                    bool isMan = false;
+                    bool hasDuty = ReadSuperIoChannelDuty(ch, out dutyPct, out isMan);
+                    string lbl;
+                    FanChannelRole role;
+                    FanThermalSource src;
+                    GetSuperIoChannelMetadata(chipSpec, ch, i + 1, out lbl, out role, out src);
+
+                    bool builtInPump = IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch);
+                    bool userPump = IsUserProtectedPumpChannel(ch);
+                    bool heuristicPump = !builtInPump && IsLikelyAioPumpBehavior(ch, lbl, rpm, dutyPct, isMan);
+                    list.Add(new SuperIoHeaderCandidate
+                    {
+                        PhysicalChannel = ch,
+                        Label = lbl,
+                        LiveRpm = rpm,
+                        LiveDutyPct = dutyPct,
+                        LiveIsManual = isMan,
+                        HasDutyReadout = hasDuty,
+                        SupportsPwmWrite = (ch >= 1 && ch <= chipSpec.MaxPwmChannels),
+                        IsBuiltInProtectedPump = builtInPump,
+                        IsUserProtectedPump = userPump,
+                        IsLikelyAioPumpHeuristic = heuristicPump,
+                        DefaultRole = role,
+                        DefaultThermalSource = src
+                    });
+                }
+            }
+            return list;
+        }
+
+        public bool RunSafeSuperIoPairingTest(SystemHardwareInfo sysInfo, out DeviceProfile verifiedProfile, out string summary, Action heartbeatCallback = null, int[] userProtectedPumpChannels = null)
         {
             verifiedProfile = null;
             summary = "";
@@ -1478,7 +1573,8 @@ namespace MiniFanControl
             for (int i = 0; i < activeChannels.Length; i++)
             {
                 int ch = activeChannels[i];
-                if (IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch))
+                bool userMarkedPump = userProtectedPumpChannels != null && Array.IndexOf(userProtectedPumpChannels, ch) >= 0;
+                if (IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch) || userMarkedPump)
                     protectedPumpChannels.Add(ch);
                 else if (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
                     pwmCandidates.Add(ch);
@@ -1487,15 +1583,20 @@ namespace MiniFanControl
             }
             if (pwmCandidates.Count == 0)
             {
-                summary = string.Format("Detected {0} tachometer channel(s) on {1}, but none are eligible writable PWM fan headers.",
+                summary = string.Format("Detected {0} tachometer channel(s) on {1}, but none are eligible writable PWM fan headers (all channels are pump-protected or tach-only).",
                     activeChannels.Length, chipSpec.FullDisplayName);
                 return false;
             }
 
+            int[] protectedPumpArr = protectedPumpChannels.ToArray();
+            int[] prevProtectedPumps = GetUserProtectedPumpChannels();
+            SetUserProtectedPumpChannels(protectedPumpArr);
+
             // Build temporary full-candidate profile strictly for scoped per-channel write probing
-            DeviceProfile probeProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, pwmCandidates.ToArray());
+            DeviceProfile probeProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, pwmCandidates.ToArray(), protectedPumpArr);
             if (probeProfile == null)
             {
+                SetUserProtectedPumpChannels(prevProtectedPumps);
                 summary = "Failed to construct Super I/O pairing probe profile descriptor.";
                 return false;
             }
@@ -1627,6 +1728,7 @@ namespace MiniFanControl
 
             if (failedRestoreChannel != 0)
             {
+                SetUserProtectedPumpChannels(prevProtectedPumps);
                 summary = string.Format("Pairing test did not unlock control: {0} Ch{1} probe succeeded, but BIOS state restoration could not be verified after 3 attempts (bus contention or write failure). Remaining in Safe Read-Only Mode.",
                     chipSpec.FullDisplayName, failedRestoreChannel);
                 return false;
@@ -1634,26 +1736,35 @@ namespace MiniFanControl
 
             if (verifiedWritable.Count == 0)
             {
+                SetUserProtectedPumpChannels(prevProtectedPumps);
                 summary = string.Format("Pairing test aborted: no writable PWM channels on {0} accepted register read-back ({1}). Remaining in Safe Read-Only Mode.",
                     chipSpec.FullDisplayName, string.Join(", ", channelNotes.ToArray()));
                 return false;
             }
 
             int[] verifiedWritableArr = verifiedWritable.ToArray();
-            DeviceProfile finalProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, verifiedWritableArr);
+            DeviceProfile finalProfile = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, activeChannels, sysInfo, verifiedWritableArr, protectedPumpArr);
             if (finalProfile == null)
             {
+                SetUserProtectedPumpChannels(prevProtectedPumps);
                 summary = "Failed to construct final per-channel Super I/O profile.";
                 return false;
             }
 
-            HardwareUnlockStore.AuthorizeSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr, activeChannels, verifiedWritableArr);
+            SetUserProtectedPumpChannels(protectedPumpArr);
+            HardwareUnlockStore.AuthorizeSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr, activeChannels, verifiedWritableArr, protectedPumpArr);
             verifiedProfile = finalProfile;
 
             string roNote = "";
             if (protectedPumpChannels.Count > 0)
             {
-                roNote += " (PUMP FAN kept read-only for AIO pump safety)";
+                StringBuilder pListSb = new StringBuilder();
+                for (int pi = 0; pi < protectedPumpChannels.Count; pi++)
+                {
+                    if (pi > 0) pListSb.Append(", ");
+                    pListSb.Append("Ch").Append(protectedPumpChannels[pi]);
+                }
+                roNote += string.Format(" (AIO Pump header(s) {0} kept read-only for safety)", pListSb.ToString());
             }
             if (rejectedChannels.Count > 0 || tachOnlyChannels.Count > 0)
             {

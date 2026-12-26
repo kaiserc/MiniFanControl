@@ -257,7 +257,8 @@ namespace MiniFanControl
                 SuperIoUnlockRecord rec = HardwareUnlockStore.FindAuthorizedSuperIo(sysInfo, SuperIoChipId, SuperIoBaseAddr);
                 if (rec != null && rec.ActiveChannels != null && rec.ActiveChannels.Length > 0)
                 {
-                    DeviceProfile sioProf = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, rec.ActiveChannels, sysInfo, rec.WritableChannels);
+                    SetUserProtectedPumpChannels(rec.ProtectedPumpChannels);
+                    DeviceProfile sioProf = DeviceProfile.CreateVerifiedSuperIoProfile(SuperIoChipId, SuperIoBaseAddr, rec.ActiveChannels, sysInfo, rec.WritableChannels, rec.ProtectedPumpChannels);
                     if (sioProf != null)
                     {
                         Profile = sioProf;
@@ -268,6 +269,52 @@ namespace MiniFanControl
             }
 
             return false;
+        }
+
+        private readonly object _protectedPumpLock = new object();
+        private readonly HashSet<int> _userProtectedPumpChannels = new HashSet<int>();
+
+        public void SetUserProtectedPumpChannels(int[] channels)
+        {
+            lock (_protectedPumpLock)
+            {
+                _userProtectedPumpChannels.Clear();
+                if (channels != null)
+                {
+                    for (int i = 0; i < channels.Length; i++)
+                    {
+                        if (channels[i] >= 1 && channels[i] <= 16)
+                            _userProtectedPumpChannels.Add(channels[i]);
+                    }
+                }
+            }
+        }
+
+        public int[] GetUserProtectedPumpChannels()
+        {
+            lock (_protectedPumpLock)
+            {
+                if (_userProtectedPumpChannels.Count == 0) return new int[0];
+                int[] arr = new int[_userProtectedPumpChannels.Count];
+                _userProtectedPumpChannels.CopyTo(arr);
+                Array.Sort(arr);
+                return arr;
+            }
+        }
+
+        public bool IsUserProtectedPumpChannel(int physicalChannel)
+        {
+            if (physicalChannel < 1 || physicalChannel > 16) return false;
+            lock (_protectedPumpLock)
+            {
+                return _userProtectedPumpChannels.Contains(physicalChannel);
+            }
+        }
+
+        public bool IsEffectiveProtectedPumpChannel(SuperIoVendor vendor, int physicalChannel)
+        {
+            return IsNuvotonProtectedPumpChannel(vendor, physicalChannel)
+                || IsUserProtectedPumpChannel(physicalChannel);
         }
 
         public EcAccessMethod AccessMethod = EcAccessMethod.Unknown;

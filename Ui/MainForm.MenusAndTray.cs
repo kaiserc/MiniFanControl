@@ -642,6 +642,13 @@ namespace MiniFanControl
             else if (!IsReadOnlyMonitoringMode && _hw != null && _hw.Profile != null &&
                 (_hw.Profile.TrustLevel == ProfileTrustLevel.VerifiedStandardSuperIo || _hw.Profile.TrustLevel == ProfileTrustLevel.UserAuthorizedExternal))
             {
+                if (_hw.Profile.TrustLevel == ProfileTrustLevel.VerifiedStandardSuperIo && _hw.SuperIoBaseAddr != 0)
+                {
+                    AddToolMenuItem(menu,
+                        "🛡 Configure Super I/O Headers && AIO Pump Protection...",
+                        "Inspect detected fan headers, mark/unmark read-only AIO pump headers (for non-MSI Ch3/Ch4 pump wiring), and confirm each fan's temperature target source.",
+                        (s, e) => RunInteractiveSuperIoPairingUnlock(false, true));
+                }
                 AddToolMenuItem(menu,
                     "🔒 Revoke Local Control Unlock (Return to Safe Read-Only)",
                     "Restores BIOS Auto and revokes local Tier 2 / Tier 3 write authorization on this motherboard.",

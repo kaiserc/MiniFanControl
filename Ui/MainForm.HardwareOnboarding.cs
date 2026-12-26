@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
@@ -42,7 +43,7 @@ namespace MiniFanControl
             RefreshStatus();
         }
 
-        private void RunInteractiveSuperIoPairingUnlock(bool skipConfirmation = false)
+        private void RunInteractiveSuperIoPairingUnlock(bool skipConfirmation = false, bool isReconfigure = false)
         {
             if (_hw == null || _hw.SuperIoBaseAddr == 0 || !HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
             {
@@ -54,24 +55,65 @@ namespace MiniFanControl
             }
 
             string chipLabel = HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo);
-            if (!skipConfirmation)
+            int[] selectedProtectedPumps = _hw.GetUserProtectedPumpChannels();
+            Dictionary<int, FanThermalSource> selectedTargets = null;
+
+            if (!_isUnitTest)
             {
-                DialogResult confirm = MessageBox.Show(this,
-                    string.Format(
-                        "Detected standard silicon-documented Super I/O chip: {0} @ 0x{1:X4}\n\n" +
-                        "The Per-Channel Safe Pairing Test (~2–8 seconds depending on fan count) will:\n" +
-                        "1. Scan all active tachometer channels non-destructively.\n" +
-                        "2. Snapshot your untouched BIOS SmartFan / SmartGuardian PWM registers.\n" +
-                        "3. Independently probe and immediately restore each eligible PWM fan header (AIO pump headers stay read-only).\n" +
-                        "4. Authorize only verified channels while keeping unverified or tach-only channels read-only.\n\n" +
-                        "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
-                        "Run Per-Channel Safe Pairing Test now?",
-                        chipLabel, _hw.SuperIoBaseAddr),
-                    "MiniFanControl — Verify & Enable Standard Super I/O Control",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button1);
-                if (confirm != DialogResult.Yes) return;
+                List<HardwareBackend.SuperIoHeaderCandidate> candidates = _hw.ScanSuperIoHeaderCandidates(_sysInfo);
+                if (candidates.Count > 0)
+                {
+                    Dictionary<int, FanThermalSource> existingTargets = new Dictionary<int, FanThermalSource>();
+                    if (_hw.Profile != null && _hw.Profile.FanChannels != null)
+                    {
+                        for (int i = 0; i < _hw.Profile.FanChannels.Length; i++)
+                        {
+                            FanChannelDescriptor d = _hw.Profile.FanChannels[i];
+                            if (d != null && d.SuperIoChannel > 0 && d.FanId >= 1 && d.FanId <= 6)
+                            {
+                                existingTargets[d.SuperIoChannel] = _settings.GetFanThermalSource(d.FanId);
+                            }
+                        }
+                    }
+
+                    string boardName = _sysInfo != null
+                        ? (!string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : _sysInfo.ProductName)
+                        : "";
+                    using (SuperIoHeaderWizardDialog wiz = new SuperIoHeaderWizardDialog(
+                        chipLabel,
+                        _hw.SuperIoBaseAddr,
+                        boardName,
+                        candidates,
+                        existingTargets,
+                        isReconfigure,
+                        _themePref,
+                        _isDarkMode))
+                    {
+                        if (wiz.ShowDialog(this) != DialogResult.OK)
+                            return;
+                        selectedProtectedPumps = wiz.SelectedProtectedPumpChannels;
+                        selectedTargets = wiz.SelectedChannelTargets;
+                    }
+                }
+                else if (!skipConfirmation)
+                {
+                    DialogResult confirm = MessageBox.Show(this,
+                        string.Format(
+                            "Detected standard silicon-documented Super I/O chip: {0} @ 0x{1:X4}\n\n" +
+                            "The Per-Channel Safe Pairing Test (~2–8 seconds depending on fan count) will:\n" +
+                            "1. Scan all active tachometer channels non-destructively.\n" +
+                            "2. Snapshot your untouched BIOS SmartFan / SmartGuardian PWM registers.\n" +
+                            "3. Independently probe and immediately restore each eligible PWM fan header (AIO pump headers stay read-only).\n" +
+                            "4. Authorize only verified channels while keeping unverified or tach-only channels read-only.\n\n" +
+                            "Safety guards (90°C emergency 100% tripwire, Global\\Access_EC mutex, and BIOS Auto restore on exit) remain active.\n\n" +
+                            "Run Per-Channel Safe Pairing Test now?",
+                            chipLabel, _hw.SuperIoBaseAddr),
+                        "MiniFanControl — Verify & Enable Standard Super I/O Control",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button1);
+                    if (confirm != DialogResult.Yes) return;
+                }
             }
 
             DeviceProfile verifiedProf = null;
@@ -89,7 +131,7 @@ namespace MiniFanControl
 
                 if (_isUnitTest)
                 {
-                    ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary, () => PulseWatchdogHeartbeat());
+                    ok = _hw.RunSafeSuperIoPairingTest(_sysInfo, out verifiedProf, out summary, () => PulseWatchdogHeartbeat(), selectedProtectedPumps);
                 }
                 else
                 {
@@ -136,7 +178,7 @@ namespace MiniFanControl
                                 bool res = false;
                                 try
                                 {
-                                    res = _hw.RunSafeSuperIoPairingTest(_sysInfo, out p, out sum, () => PulseWatchdogHeartbeat());
+                                    res = _hw.RunSafeSuperIoPairingTest(_sysInfo, out p, out sum, () => PulseWatchdogHeartbeat(), selectedProtectedPumps);
                                 }
                                 catch (Exception ex)
                                 {
@@ -180,14 +222,27 @@ namespace MiniFanControl
                 _sysInfo.MatchedProfile = verifiedProf;
                 _hw.Profile = verifiedProf;
                 _hasDualFans = verifiedProf.HasDualFans;
+
+                if (selectedTargets != null && selectedTargets.Count > 0)
+                {
+                    Dictionary<int, FanThermalSource> fanTargets = SuperIoHeaderWizardHelper.MapChannelTargetsToFanIds(verifiedProf, selectedTargets);
+                    foreach (KeyValuePair<int, FanThermalSource> kv in fanTargets)
+                    {
+                        _settings.SetFanThermalSource(kv.Key, kv.Value);
+                        if (_controller != null) _controller.SetFanThermalSource(kv.Key, kv.Value);
+                    }
+                    SaveSettings();
+                }
+
                 if (_controller != null) _controller.ClearStaleWriteErrors();
                 UpdateReadOnlyUiState();
                 ApplyFanLayoutMode();
+                PopulateFanTargetCombo();
                 RebuildDriversMenu();
                 _statusBarLabel.Text = "✓ " + summary;
                 RefreshStatus();
                 MessageBox.Show(this,
-                    summary + "\n\nNote: This board is locally User-Paired (standard ITE silicon recognized; motherboard not individually bench-verified).\nActive multi-fan control is now enabled and saved for this motherboard!",
+                    summary + "\n\nNote: This board is locally User-Paired (standard Super I/O silicon recognized; motherboard not individually bench-verified).\nActive multi-fan control and your AIO pump protection settings are now saved for this motherboard!",
                     "Standard Super I/O Paired & Enabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else

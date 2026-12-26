@@ -7319,6 +7319,111 @@ namespace MiniFanControl
             Check(discoverOk,
                 "Feature Discoverability (One-Time What's New Startup Guard, Sensors Tab New Badge & Settings Persistence)",
                 discoverDetail);
+
+            // 220. User-Confirmable Pump-Header Protection & Interactive Header Wizard
+            //      (Non-MSI Ch3 Pump Wiring, Heuristic Detection, Write-Chokepoint Guard, 8-Field Store & Target Mapping — Qwen4Max #1, ChatGPT #3, Grok #2)
+            bool pumpWizardOk = false;
+            string pumpWizardDetail = "";
+            string tempPumpStorePath = Path.Combine(Path.GetTempPath(), "mfc_pump_wizard_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                HardwareUnlockStore.SetStorePathForTest(tempPumpStorePath);
+                SystemHardwareInfo asusSys = new SystemHardwareInfo
+                {
+                    Manufacturer = "ASUSTeK COMPUTER INC.",
+                    ProductName = "ROG STRIX X870E-E GAMING WIFI",
+                    BaseBoard = "ROG STRIX X870E-E GAMING WIFI",
+                    CpuName = "AMD Ryzen 7 9800X3D 8-Core Processor"
+                };
+
+                HardwareBackend hwPump = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                hwPump.EnableSimulationMode();
+                hwPump.SetDetectedBoardInfo(asusSys);
+                hwPump.SuperIoChipId = 0xD42B; // ASUS NCT6798D (non-MSI — no hardcoded Ch2 pump assumption)
+                hwPump.SuperIoBaseAddr = 0x0290;
+                hwPump.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+
+                // Seed 3 active headers:
+                // Ch1 (CPU Fan): count=1125 -> 1200 RPM, 40% (0x66)
+                // Ch3 (User AIO Pump wired to Ch3!): count=474 -> 2848 RPM, 95% (0xF2) -> triggers pump heuristic!
+                // Ch4 (Case Fan): count=1500 -> 900 RPM, 35% (0x59)
+                hwPump.SetSimulatedNuvotonRegForTest(0x4B0, (byte)(1125 >> 5)); hwPump.SetSimulatedNuvotonRegForTest(0x4B1, (byte)(1125 & 0x1F));
+                hwPump.SetSimulatedNuvotonRegForTest(0x4B4, (byte)(474 >> 5));  hwPump.SetSimulatedNuvotonRegForTest(0x4B5, (byte)(474 & 0x1F));
+                hwPump.SetSimulatedNuvotonRegForTest(0x4B6, (byte)(1500 >> 5)); hwPump.SetSimulatedNuvotonRegForTest(0x4B7, (byte)(1500 & 0x1F));
+
+                // BIOS SmartFan IV (0x05) + PWM out/cmd registers for Ch1 (0x001/0x102/0x109), Ch3 (0x011/0x302/0x309), Ch4 (0x013/0x802/0x809)
+                hwPump.SetSimulatedNuvotonRegForTest(0x001, 0x66); hwPump.SetSimulatedNuvotonRegForTest(0x102, 0x05); hwPump.SetSimulatedNuvotonRegForTest(0x109, 0x66);
+                hwPump.SetSimulatedNuvotonRegForTest(0x011, 0xF2); hwPump.SetSimulatedNuvotonRegForTest(0x302, 0x05); hwPump.SetSimulatedNuvotonRegForTest(0x309, 0xF2);
+                hwPump.SetSimulatedNuvotonRegForTest(0x013, 0x59); hwPump.SetSimulatedNuvotonRegForTest(0x802, 0x05); hwPump.SetSimulatedNuvotonRegForTest(0x809, 0x59);
+
+                // A. Non-destructive pre-pairing header scan & pump heuristic detection
+                List<HardwareBackend.SuperIoHeaderCandidate> cands = hwPump.ScanSuperIoHeaderCandidates(asusSys);
+                int[] initialProt = SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels(cands);
+                bool scanHeuristicOk = cands.Count == 3
+                    && !cands[0].IsLikelyAioPumpHeuristic
+                    && cands[1].PhysicalChannel == 3 && cands[1].IsLikelyAioPumpHeuristic && cands[1].LiveRpm >= 2400
+                    && !cands[2].IsLikelyAioPumpHeuristic
+                    && initialProt.Length == 1 && initialProt[0] == 3;
+
+                // B. Pair with user-confirmed protected pump on Ch3: Ch3 MUST be untouched, ordered last & read-only
+                DeviceProfile pairedProf;
+                string pairSum;
+                bool pairOk = hwPump.RunSafeSuperIoPairingTest(asusSys, out pairedProf, out pairSum, null, new int[] { 3 });
+                bool ch3Untouched = hwPump.GetSimulatedNuvotonRegForTest(0x302) == 0x05
+                    && hwPump.GetSimulatedNuvotonRegForTest(0x309) == 0xF2;
+                bool profileLayoutOk = pairedProf != null && pairedProf.FanCount == 3
+                    && pairedProf.GetFanChannel(1).SuperIoChannel == 1 && pairedProf.GetFanChannel(1).IsWritable
+                    && pairedProf.GetFanChannel(2).SuperIoChannel == 4 && pairedProf.GetFanChannel(2).IsWritable
+                    && pairedProf.GetFanChannel(3).SuperIoChannel == 3 && !pairedProf.GetFanChannel(3).IsWritable
+                    && pairedProf.GetFanChannel(3).Label.IndexOf("Pump", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // C. Defense-in-depth write choke-point guard blocks Ch3 while allowing Ch4
+                hwPump.Profile = pairedProf;
+                bool ch3WriteBlocked = !hwPump.WriteNuvotonChannelDuty(3, 20, HardwareWriteAuthority.Normal)
+                    && hwPump.GetSimulatedNuvotonRegForTest(0x302) == 0x05
+                    && hwPump.GetSimulatedNuvotonRegForTest(0x309) == 0xF2;
+                bool ch4WriteAllowed = hwPump.WriteNuvotonChannelDuty(4, 55, HardwareWriteAuthority.Normal);
+
+                // D. 8-field HardwareUnlockStore persistence & fresh-boot reload preserves Ch3 pump protection at choke point
+                HardwareUnlockStore.SetStorePathForTest(tempPumpStorePath);
+                HardwareBackend rebootHw = new HardwareBackend(DeviceProfile.FindProfile("unknown-safe"));
+                rebootHw.EnableSimulationMode();
+                rebootHw.SetDetectedBoardInfo(asusSys);
+                rebootHw.SuperIoChipId = 0xD42B;
+                rebootHw.SuperIoBaseAddr = 0x0290;
+                rebootHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                rebootHw.SetSimulatedNuvotonRegForTest(0x302, 0x05);
+                rebootHw.SetSimulatedNuvotonRegForTest(0x309, 0xF2);
+                bool reloadOk = rebootHw.TryApplyStoredHardwareUnlock(asusSys)
+                    && rebootHw.IsUserProtectedPumpChannel(3)
+                    && rebootHw.Profile.GetFanChannel(3).SuperIoChannel == 3
+                    && !rebootHw.Profile.GetFanChannel(3).IsWritable
+                    && !rebootHw.WriteNuvotonChannelDuty(3, 15, HardwareWriteAuthority.Normal);
+
+                // E. Header Wizard target mapping maps Ch1->Fan1 & Ch4->Fan2 cleanly and skips read-only Ch3 pump
+                Dictionary<int, FanThermalSource> chosenTargets = new Dictionary<int, FanThermalSource>();
+                chosenTargets[1] = FanThermalSource.CpuOnly;
+                chosenTargets[3] = FanThermalSource.GpuOnly; // Read-only pump -> must be ignored!
+                chosenTargets[4] = FanThermalSource.ChassisAmbient;
+                Dictionary<int, FanThermalSource> mappedTargets = SuperIoHeaderWizardHelper.MapChannelTargetsToFanIds(pairedProf, chosenTargets);
+                bool mapOk = mappedTargets.Count == 2
+                    && mappedTargets[1] == FanThermalSource.CpuOnly
+                    && mappedTargets[2] == FanThermalSource.ChassisAmbient
+                    && !mappedTargets.ContainsKey(3);
+
+                pumpWizardOk = scanHeuristicOk && pairOk && ch3Untouched && profileLayoutOk && ch3WriteBlocked && ch4WriteAllowed && reloadOk && mapOk;
+                pumpWizardDetail = string.Format("Scan={0}, Pair={1}, Untouched={2}, Layout={3}, ChokePoint={4}/{5}, Reload={6}, Map={7}",
+                    scanHeuristicOk, pairOk, ch3Untouched, profileLayoutOk, ch3WriteBlocked, ch4WriteAllowed, reloadOk, mapOk);
+            }
+            catch (Exception ex) { pumpWizardDetail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempPumpStorePath)) File.Delete(tempPumpStorePath); } catch { }
+            }
+            Check(pumpWizardOk,
+                "User-Confirmable Pump-Header Protection & Interactive Header Wizard (Non-MSI Ch3 Pump, Heuristic, Choke-Point Guard & 8-Field Reload)",
+                pumpWizardDetail);
         }
     }
 }

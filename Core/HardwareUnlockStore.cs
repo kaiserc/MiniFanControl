@@ -14,6 +14,7 @@ namespace MiniFanControl
         public ushort BaseAddr;
         public int[] ActiveChannels;
         public int[] WritableChannels; // Per-channel verified writable subset (null for legacy v1.7.3/v1.7.4 records)
+        public int[] ProtectedPumpChannels; // User-confirmed or built-in read-only AIO pump headers (optional 8th field)
         public string AuthorizedUtc;
     }
 
@@ -183,6 +184,21 @@ namespace MiniFanControl
                                         if (wList.Count == 0) continue;
                                         writableChans = wList.ToArray();
                                     }
+                                    int[] protectedPumpChans = null;
+                                    if (parts.Length >= 8 && !string.IsNullOrWhiteSpace(parts[7]))
+                                    {
+                                        List<int> pList = new List<int>();
+                                        foreach (string tok in parts[7].Split(','))
+                                        {
+                                            int pch;
+                                            if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pch) && pch >= 1 && pch <= 16)
+                                            {
+                                                if (!pList.Contains(pch)) pList.Add(pch);
+                                            }
+                                        }
+                                        if (pList.Count > 0)
+                                            protectedPumpChans = pList.ToArray();
+                                    }
                                     _sioUnlocks.Add(new SuperIoUnlockRecord
                                     {
                                         DmiFingerprint = parts[1].Trim(),
@@ -190,6 +206,7 @@ namespace MiniFanControl
                                         BaseAddr = baseAddr,
                                         ActiveChannels = chans.ToArray(),
                                         WritableChannels = writableChans,
+                                        ProtectedPumpChannels = protectedPumpChans,
                                         AuthorizedUtc = parts.Length >= 6 ? parts[5].Trim() : ""
                                     });
                                 }
@@ -249,7 +266,21 @@ namespace MiniFanControl
                             wSb.Append(r.WritableChannels[c].ToString(CultureInfo.InvariantCulture));
                         }
                     }
-                    if (wSb.Length > 0)
+                    StringBuilder pSb = new StringBuilder();
+                    if (r.ProtectedPumpChannels != null)
+                    {
+                        for (int c = 0; c < r.ProtectedPumpChannels.Length; c++)
+                        {
+                            if (c > 0) pSb.Append(',');
+                            pSb.Append(r.ProtectedPumpChannels[c].ToString(CultureInfo.InvariantCulture));
+                        }
+                    }
+                    if (wSb.Length > 0 && pSb.Length > 0)
+                    {
+                        lines.Add(string.Format(CultureInfo.InvariantCulture, "SIO|{0}|{1:X4}|{2:X4}|{3}|{4}|{5}|{6}",
+                            r.DmiFingerprint ?? "", r.ChipId, r.BaseAddr, chSb.ToString(), r.AuthorizedUtc ?? "", wSb.ToString(), pSb.ToString()));
+                    }
+                    else if (wSb.Length > 0)
                     {
                         lines.Add(string.Format(CultureInfo.InvariantCulture, "SIO|{0}|{1:X4}|{2:X4}|{3}|{4}|{5}",
                             r.DmiFingerprint ?? "", r.ChipId, r.BaseAddr, chSb.ToString(), r.AuthorizedUtc ?? "", wSb.ToString()));
@@ -272,7 +303,7 @@ namespace MiniFanControl
             catch { }
         }
 
-        public static void AuthorizeSuperIo(SystemHardwareInfo sysInfo, ushort chipId, ushort baseAddr, int[] activeChannels, int[] writableChannels = null)
+        public static void AuthorizeSuperIo(SystemHardwareInfo sysInfo, ushort chipId, ushort baseAddr, int[] activeChannels, int[] writableChannels = null, int[] protectedPumpChannels = null)
         {
             if (sysInfo == null || chipId == 0 || baseAddr == 0 || activeChannels == null || activeChannels.Length == 0)
                 return;
@@ -299,6 +330,12 @@ namespace MiniFanControl
                     wCopy = new int[writableChannels.Length];
                     Array.Copy(writableChannels, wCopy, writableChannels.Length);
                 }
+                int[] pCopy = null;
+                if (protectedPumpChannels != null && protectedPumpChannels.Length > 0)
+                {
+                    pCopy = new int[protectedPumpChannels.Length];
+                    Array.Copy(protectedPumpChannels, pCopy, protectedPumpChannels.Length);
+                }
                 _sioUnlocks.Add(new SuperIoUnlockRecord
                 {
                     DmiFingerprint = fp,
@@ -306,6 +343,7 @@ namespace MiniFanControl
                     BaseAddr = baseAddr,
                     ActiveChannels = copy,
                     WritableChannels = wCopy,
+                    ProtectedPumpChannels = pCopy,
                     AuthorizedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
                 });
                 SaveNoLock();

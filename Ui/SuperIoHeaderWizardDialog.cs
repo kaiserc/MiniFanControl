@@ -1,0 +1,450 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace MiniFanControl
+{
+    public struct HeaderTargetChoice
+    {
+        public FanThermalSource Source;
+        public string Label;
+
+        public HeaderTargetChoice(FanThermalSource source, string label)
+        {
+            Source = source;
+            Label = label;
+        }
+
+        public override string ToString()
+        {
+            return Label;
+        }
+    }
+
+    /// <summary>
+    /// Pure, HWND-free helper for the interactive Super I/O Header &amp; AIO Pump Protection Wizard.
+    /// </summary>
+    public static class SuperIoHeaderWizardHelper
+    {
+        public static readonly HeaderTargetChoice[] TargetChoices = new HeaderTargetChoice[]
+        {
+            new HeaderTargetChoice(FanThermalSource.Auto, "Auto (Platform Default)"),
+            new HeaderTargetChoice(FanThermalSource.CpuOnly, "CPU"),
+            new HeaderTargetChoice(FanThermalSource.GpuOnly, "GPU"),
+            new HeaderTargetChoice(FanThermalSource.CpuGpu, "CPU / GPU (Max)"),
+            new HeaderTargetChoice(FanThermalSource.ChassisAmbient, "Chassis Ambient"),
+            new HeaderTargetChoice(FanThermalSource.VrmOrPch, "VRM / Chipset"),
+            new HeaderTargetChoice(FanThermalSource.RamOnly, "RAM (DDR5)"),
+            new HeaderTargetChoice(FanThermalSource.RamAndNvme, "RAM & NVMe"),
+            new HeaderTargetChoice(FanThermalSource.NvmeMax, "NVMe SSD"),
+            new HeaderTargetChoice(FanThermalSource.HddMax, "SATA HDD"),
+            new HeaderTargetChoice(FanThermalSource.StorageMax, "Storage (Max)")
+        };
+
+        /// <summary>
+        /// Computes the default protected-pump physical channel set before the user edits checkboxes:
+        /// includes built-in protected headers, previously user-protected headers, and heuristic pump candidates.
+        /// </summary>
+        public static int[] BuildInitialProtectedPumpChannels(IList<HardwareBackend.SuperIoHeaderCandidate> candidates)
+        {
+            if (candidates == null || candidates.Count == 0) return new int[0];
+            List<int> list = new List<int>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                HardwareBackend.SuperIoHeaderCandidate c = candidates[i];
+                if (c == null) continue;
+                if (c.IsBuiltInProtectedPump || c.IsUserProtectedPump || c.IsLikelyAioPumpHeuristic)
+                {
+                    if (!list.Contains(c.PhysicalChannel))
+                        list.Add(c.PhysicalChannel);
+                }
+            }
+            list.Sort();
+            return list.ToArray();
+        }
+
+        /// <summary>
+        /// Maps user-confirmed thermal targets keyed by physical Super I/O channel (1..11) onto the
+        /// final ordered FanId (1..6) of a verified DeviceProfile, skipping read-only/pump-protected headers.
+        /// </summary>
+        public static Dictionary<int, FanThermalSource> MapChannelTargetsToFanIds(
+            DeviceProfile profile,
+            IDictionary<int, FanThermalSource> channelTargets)
+        {
+            Dictionary<int, FanThermalSource> result = new Dictionary<int, FanThermalSource>();
+            if (profile == null || profile.FanChannels == null || channelTargets == null)
+                return result;
+
+            for (int i = 0; i < profile.FanChannels.Length; i++)
+            {
+                FanChannelDescriptor d = profile.FanChannels[i];
+                if (d == null || !d.IsWritable || d.SuperIoChannel <= 0 || d.FanId < 1 || d.FanId > 6)
+                    continue;
+                FanThermalSource src;
+                if (channelTargets.TryGetValue(d.SuperIoChannel, out src))
+                {
+                    result[d.FanId] = src;
+                }
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Interactive Tier 2 Super I/O Header &amp; AIO Pump Protection Wizard:
+    /// lets users inspect live detected headers, explicitly mark ANY header as a read-only protected
+    /// AIO pump before PWM probing begins, and confirm each controllable fan's thermal target source.
+    /// </summary>
+    public sealed class SuperIoHeaderWizardDialog : Form
+    {
+        private readonly ThemePalette _palette;
+        private readonly List<HardwareBackend.SuperIoHeaderCandidate> _candidates;
+        private readonly List<CheckBox> _pumpCheckBoxes = new List<CheckBox>();
+        private readonly List<ComboBox> _targetCombos = new List<ComboBox>();
+        private readonly Label _validationLabel;
+        private readonly Button _confirmBtn;
+
+        public int[] SelectedProtectedPumpChannels { get; private set; }
+        public Dictionary<int, FanThermalSource> SelectedChannelTargets { get; private set; }
+
+        public SuperIoHeaderWizardDialog(
+            string chipLabel,
+            ushort baseAddr,
+            string boardName,
+            List<HardwareBackend.SuperIoHeaderCandidate> candidates,
+            IDictionary<int, FanThermalSource> existingChannelTargets,
+            bool isReconfigureMode,
+            ThemePreference themePref,
+            bool isDarkMode)
+        {
+            _palette = ThemePalette.Resolve(themePref, isDarkMode);
+            _candidates = candidates ?? new List<HardwareBackend.SuperIoHeaderCandidate>();
+            SelectedProtectedPumpChannels = new int[0];
+            SelectedChannelTargets = new Dictionary<int, FanThermalSource>();
+
+            float sc = DpiScaler.GetControlScale(this);
+            Func<int, int> S = v => DpiScaler.Scale(v, sc);
+
+            Text = isReconfigureMode
+                ? "MiniFanControl — Super I/O Headers & AIO Pump Protection"
+                : "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = _palette.Bg;
+            ForeColor = _palette.Text;
+            Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+
+            int rowCount = Math.Max(1, _candidates.Count);
+            int visibleRows = Math.Min(6, rowCount);
+            int listH = visibleRows * 46 + 10;
+            int formW = 790;
+            int formH = 228 + listH;
+            ClientSize = new Size(S(formW), S(formH));
+
+            HandleCreated += (s, e) => Win11VisualStyle.ApplyWindowFrame(this, _palette.IsDark, _palette.Bg, _palette.Text, _palette.WindowBorder);
+
+            // Header section
+            Panel topPanel = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(S(formW), S(62)),
+                BackColor = _palette.Surface
+            };
+            Label titleLbl = new Label
+            {
+                Text = "🛡 Confirm Fan Headers, Roles & AIO Pump Protection",
+                Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+                ForeColor = _palette.Text,
+                Location = new Point(S(16), S(10)),
+                Size = new Size(S(formW - 32), S(24)),
+                UseMnemonic = false
+            };
+            Label subLbl = new Label
+            {
+                Text = string.Format("{0} @ 0x{1:X4}  •  {2}  •  Tier 2 User-Paired (Not Individually Bench-Verified)",
+                    chipLabel ?? "Standard Super I/O", baseAddr, string.IsNullOrEmpty(boardName) ? "Detected Motherboard" : boardName),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = _palette.TextDim,
+                Location = new Point(S(16), S(36)),
+                Size = new Size(S(formW - 32), S(18)),
+                AutoEllipsis = true,
+                UseMnemonic = false
+            };
+            topPanel.Controls.Add(titleLbl);
+            topPanel.Controls.Add(subLbl);
+            Controls.Add(topPanel);
+
+            // Safety callout banner
+            Label infoBanner = new Label
+            {
+                Text = "Check 'Protect as AIO Pump' on ANY header wired to a liquid cooler pump (including non-MSI boards using Ch3/Ch4). " +
+                       "Protected pump headers are NEVER probed during pairing and remain strictly read-only at the hardware write choke point. " +
+                       "For controllable fans, confirm the temperature source each header cools before enabling curves.",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = _palette.Text,
+                BackColor = _palette.Surface2,
+                Location = new Point(S(16), S(72)),
+                Size = new Size(S(formW - 32), S(54)),
+                Padding = new Padding(S(10), S(7), S(10), S(7)),
+                UseMnemonic = false
+            };
+            Controls.Add(infoBanner);
+
+            // Column headers
+            int colHeaderY = 134;
+            AddHeaderLabel("Header", 22, colHeaderY, 130, S);
+            AddHeaderLabel("Live Speed / Status", 156, colHeaderY, 212, S);
+            AddHeaderLabel("AIO Pump Protection", 374, colHeaderY, 198, S);
+            AddHeaderLabel("Temp Target Source", 578, colHeaderY, 186, S);
+
+            // Scrollable header list panel
+            Panel listPanel = new Panel
+            {
+                Location = new Point(S(16), S(156)),
+                Size = new Size(S(formW - 32), S(listH)),
+                BackColor = _palette.Surface,
+                AutoScroll = (rowCount > visibleRows),
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            Controls.Add(listPanel);
+
+            int[] defaultProtected = SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels(_candidates);
+            int curY = 6;
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                HardwareBackend.SuperIoHeaderCandidate c = _candidates[i];
+                bool preChecked = Array.IndexOf(defaultProtected, c.PhysicalChannel) >= 0;
+
+                Panel row = new Panel
+                {
+                    Location = new Point(S(4), S(curY)),
+                    Size = new Size(S(formW - 56), S(42)),
+                    BackColor = (i % 2 == 0) ? _palette.Surface : _palette.Surface2
+                };
+
+                Label hdrLbl = new Label
+                {
+                    Text = string.Format("Ch{0}  {1}", c.PhysicalChannel, c.Label ?? string.Format("FAN {0}", c.PhysicalChannel)),
+                    Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+                    ForeColor = _palette.Text,
+                    Location = new Point(S(6), S(4)),
+                    Size = new Size(S(134), S(18)),
+                    AutoEllipsis = true,
+                    UseMnemonic = false
+                };
+                string roleSub = c.IsBuiltInProtectedPump
+                    ? "🛡 Built-in Pump Guard"
+                    : (c.IsLikelyAioPumpHeuristic
+                        ? "⚠ High RPM — Possible Pump"
+                        : (!c.SupportsPwmWrite ? "Read-Only (No PWM)" : "Controllable PWM"));
+                Label roleLbl = new Label
+                {
+                    Text = roleSub,
+                    Font = new Font("Segoe UI", 7.75f, FontStyle.Regular),
+                    ForeColor = (c.IsBuiltInProtectedPump || c.IsLikelyAioPumpHeuristic) ? _palette.Warning : _palette.TextDim,
+                    Location = new Point(S(6), S(22)),
+                    Size = new Size(S(146), S(16)),
+                    AutoEllipsis = true,
+                    UseMnemonic = false
+                };
+                row.Controls.Add(hdrLbl);
+                row.Controls.Add(roleLbl);
+
+                string speedStr = c.HasDutyReadout
+                    ? string.Format("{0} RPM  •  {1}% ({2})", c.LiveRpm, c.LiveDutyPct, c.LiveIsManual ? "Manual" : "BIOS Auto")
+                    : string.Format("{0} RPM", c.LiveRpm);
+                Label spdLbl = new Label
+                {
+                    Text = speedStr,
+                    Font = new Font("Consolas", 8.75f, FontStyle.Regular),
+                    ForeColor = _palette.Text,
+                    Location = new Point(S(142), S(12)),
+                    Size = new Size(S(208), S(18)),
+                    AutoEllipsis = true,
+                    UseMnemonic = false
+                };
+                row.Controls.Add(spdLbl);
+
+                CheckBox pumpCb = new CheckBox
+                {
+                    Text = c.IsBuiltInProtectedPump ? "Protected AIO Pump" : "Protect as AIO Pump",
+                    Checked = preChecked || !c.SupportsPwmWrite,
+                    Enabled = c.SupportsPwmWrite && !c.IsBuiltInProtectedPump,
+                    ForeColor = (preChecked || c.IsBuiltInProtectedPump) ? _palette.Warning : _palette.Text,
+                    Location = new Point(S(358), S(10)),
+                    Size = new Size(S(190), S(22)),
+                    UseMnemonic = false
+                };
+                if (!c.SupportsPwmWrite)
+                {
+                    pumpCb.Text = "Tach-Only (Read-Only)";
+                    pumpCb.ForeColor = _palette.TextDim;
+                }
+                Win11VisualStyle.EnableThemedCheckBox(pumpCb, () => _palette);
+                row.Controls.Add(pumpCb);
+
+                ComboBox targetCb = new ComboBox
+                {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                    Location = new Point(S(554), S(9)),
+                    Size = new Size(S(172), S(24))
+                };
+                Win11VisualStyle.EnableThemedComboBox(targetCb, () => _palette);
+                for (int ti = 0; ti < SuperIoHeaderWizardHelper.TargetChoices.Length; ti++)
+                {
+                    targetCb.Items.Add(SuperIoHeaderWizardHelper.TargetChoices[ti]);
+                }
+
+                FanThermalSource initialSrc = FanThermalSource.Auto;
+                if (existingChannelTargets != null && existingChannelTargets.ContainsKey(c.PhysicalChannel))
+                    initialSrc = existingChannelTargets[c.PhysicalChannel];
+                int selIdx = 0;
+                for (int ti = 0; ti < SuperIoHeaderWizardHelper.TargetChoices.Length; ti++)
+                {
+                    if (SuperIoHeaderWizardHelper.TargetChoices[ti].Source == initialSrc)
+                    {
+                        selIdx = ti;
+                        break;
+                    }
+                }
+                targetCb.SelectedIndex = selIdx;
+                targetCb.Enabled = c.SupportsPwmWrite && !pumpCb.Checked;
+                row.Controls.Add(targetCb);
+
+                int capturedIdx = i;
+                pumpCb.CheckedChanged += (s, e) =>
+                {
+                    bool isProt = pumpCb.Checked;
+                    if (_candidates[capturedIdx].SupportsPwmWrite)
+                    {
+                        pumpCb.ForeColor = isProt ? _palette.Warning : _palette.Text;
+                        targetCb.Enabled = !isProt;
+                    }
+                    UpdateConfirmButtonState();
+                };
+
+                _pumpCheckBoxes.Add(pumpCb);
+                _targetCombos.Add(targetCb);
+                listPanel.Controls.Add(row);
+                curY += 46;
+            }
+
+            // Bottom validation & action bar
+            int footerY = 166 + listH;
+            _validationLabel = new Label
+            {
+                Text = "",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = _palette.TextDim,
+                Location = new Point(S(16), S(footerY + 6)),
+                Size = new Size(S(460), S(24)),
+                UseMnemonic = false
+            };
+            Controls.Add(_validationLabel);
+
+            _confirmBtn = new Button
+            {
+                Text = isReconfigureMode ? "✓ Save & Re-Verify Headers" : "🛡 Verify & Pair Selected Headers",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+                Location = new Point(S(formW - 306), S(footerY + 2)),
+                Size = new Size(S(198), S(30)),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _confirmBtn.Click += (s, e) => CommitAndClose();
+            Win11VisualStyle.StylePillButton(_confirmBtn, _palette, true);
+            Controls.Add(_confirmBtn);
+
+            Button cancelBtn = new Button
+            {
+                Text = "Cancel",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
+                Location = new Point(S(formW - 102), S(footerY + 2)),
+                Size = new Size(S(86), S(30)),
+                Cursor = Cursors.Hand,
+                DialogResult = DialogResult.Cancel
+            };
+            Win11VisualStyle.StylePillButton(cancelBtn, _palette, false);
+            Controls.Add(cancelBtn);
+
+            AcceptButton = _confirmBtn;
+            CancelButton = cancelBtn;
+
+            UpdateConfirmButtonState();
+        }
+
+        private void AddHeaderLabel(string text, int x, int y, int w, Func<int, int> s)
+        {
+            Label lbl = new Label
+            {
+                Text = text,
+                Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
+                ForeColor = _palette.TextDim,
+                Location = new Point(s(x), s(y)),
+                Size = new Size(s(w), s(18)),
+                UseMnemonic = false
+            };
+            Controls.Add(lbl);
+        }
+
+        private void UpdateConfirmButtonState()
+        {
+            int controllable = 0;
+            int protectedPumps = 0;
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                HardwareBackend.SuperIoHeaderCandidate c = _candidates[i];
+                bool isProt = c.IsBuiltInProtectedPump || _pumpCheckBoxes[i].Checked;
+                if (c.SupportsPwmWrite && !isProt)
+                    controllable++;
+                else if (isProt && c.SupportsPwmWrite)
+                    protectedPumps++;
+            }
+
+            if (controllable == 0)
+            {
+                _confirmBtn.Enabled = false;
+                _validationLabel.ForeColor = _palette.Warning;
+                _validationLabel.Text = "⚠ Select at least 1 controllable fan header (uncheck non-pump headers) to enable control.";
+            }
+            else
+            {
+                _confirmBtn.Enabled = true;
+                _validationLabel.ForeColor = _palette.TextDim;
+                _validationLabel.Text = string.Format("Ready: {0} controllable header(s) to probe & restore  •  {1} protected read-only AIO pump(s).",
+                    controllable, protectedPumps);
+            }
+        }
+
+        private void CommitAndClose()
+        {
+            List<int> prot = new List<int>();
+            Dictionary<int, FanThermalSource> targets = new Dictionary<int, FanThermalSource>();
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                HardwareBackend.SuperIoHeaderCandidate c = _candidates[i];
+                bool isProt = c.IsBuiltInProtectedPump || _pumpCheckBoxes[i].Checked;
+                if (isProt && c.SupportsPwmWrite)
+                {
+                    if (!prot.Contains(c.PhysicalChannel))
+                        prot.Add(c.PhysicalChannel);
+                }
+                else if (c.SupportsPwmWrite && _targetCombos[i].SelectedIndex >= 0 && _targetCombos[i].SelectedIndex < SuperIoHeaderWizardHelper.TargetChoices.Length)
+                {
+                    targets[c.PhysicalChannel] = SuperIoHeaderWizardHelper.TargetChoices[_targetCombos[i].SelectedIndex].Source;
+                }
+            }
+            prot.Sort();
+            SelectedProtectedPumpChannels = prot.ToArray();
+            SelectedChannelTargets = targets;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+    }
+}

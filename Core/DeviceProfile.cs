@@ -283,7 +283,7 @@ namespace MiniFanControl
         /// Nuvoton NCT668x/NCT679x Super I/O chip after silicon verification and per-channel live pairing.
         /// Enforces chip-specific MaxTachChannels / MaxPwmChannels, AIO pump safety protection, and per-channel verified writability.
         /// </summary>
-        public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo, int[] verifiedWritableChannels = null)
+        public static DeviceProfile CreateVerifiedSuperIoProfile(ushort chipId, ushort hwBase, int[] activeChannels, SystemHardwareInfo sysInfo, int[] verifiedWritableChannels = null, int[] protectedPumpChannels = null)
         {
             SuperIoChipSpec chipSpec;
             if (!HardwareBackend.TryGetSuperIoChipSpec(chipId, sysInfo, out chipSpec) || hwBase == 0 || activeChannels == null || activeChannels.Length == 0)
@@ -298,10 +298,17 @@ namespace MiniFanControl
             }
             if (cleanChannels.Count == 0) return null;
 
-            // On Nuvoton desktop boards (e.g. MSI NCT6687D-R where Ch2 is AIO Pump-protected read-only),
+            Func<int, bool> isProtectedPump = delegate(int ch)
+            {
+                if (HardwareBackend.IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch)) return true;
+                return protectedPumpChannels != null && Array.IndexOf(protectedPumpChannels, ch) >= 0;
+            };
+
+            // On Nuvoton desktop boards or whenever user-confirmed pump headers are present,
             // order writable PWM channels ahead of read-only / pump-protected channels so Fan 1 & Fan 2
             // bind to controllable CPU/SYS headers while protected headers appear cleanly in the extra tiles.
-            if (chipSpec.IsNuvoton && cleanChannels.Count > 1)
+            bool hasCustomProtected = protectedPumpChannels != null && protectedPumpChannels.Length > 0;
+            if ((chipSpec.IsNuvoton || hasCustomProtected) && cleanChannels.Count > 1)
             {
                 List<int> writableFirst = new List<int>(cleanChannels.Count);
                 List<int> readOnlyLast = new List<int>(cleanChannels.Count);
@@ -309,7 +316,7 @@ namespace MiniFanControl
                 {
                     int ch = cleanChannels[i];
                     bool canWrite = (ch >= 1 && ch <= chipSpec.MaxPwmChannels)
-                        && !HardwareBackend.IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch)
+                        && !isProtectedPump(ch)
                         && (verifiedWritableChannels == null || Array.IndexOf(verifiedWritableChannels, ch) >= 0);
                     if (canWrite) writableFirst.Add(ch);
                     else readOnlyLast.Add(ch);
@@ -335,8 +342,15 @@ namespace MiniFanControl
                 FanThermalSource src;
                 HardwareBackend.GetSuperIoChannelMetadata(chipSpec, sioCh, fanId, out label, out role, out src);
 
-                bool writableByChip = (sioCh >= 1 && sioCh <= chipSpec.MaxPwmChannels)
-                    && !HardwareBackend.IsNuvotonProtectedPumpChannel(chipSpec.Vendor, sioCh);
+                bool pumpProtected = isProtectedPump(sioCh);
+                if (pumpProtected && !string.IsNullOrEmpty(label)
+                    && label.IndexOf("PUMP", StringComparison.OrdinalIgnoreCase) < 0
+                    && label.IndexOf("AIO", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    label = label + " (Pump)";
+                }
+
+                bool writableByChip = (sioCh >= 1 && sioCh <= chipSpec.MaxPwmChannels) && !pumpProtected;
                 bool writable = writableByChip && (verifiedWritableChannels == null || Array.IndexOf(verifiedWritableChannels, sioCh) >= 0);
 
                 descriptors[i] = new FanChannelDescriptor

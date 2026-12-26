@@ -881,10 +881,6 @@ namespace MiniFanControl
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
                 return false;
-            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
-            // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
-            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
-                return false;
 
             int idx = physicalChannel - 1;
             try
@@ -1219,9 +1215,9 @@ namespace MiniFanControl
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
                 return false;
-            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
+            // Defense-in-depth write choke-point guard: never allow manual PWM writes to built-in or user-protected AIO pump headers
             // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
-            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
+            if (IsEffectiveProtectedPumpChannel(spec.Vendor, physicalChannel))
                 return false;
 
             CaptureNuvotonBiosChannelStateIfNeeded(physicalChannel);
@@ -1302,9 +1298,9 @@ namespace MiniFanControl
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
                 return false;
-            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
+            // Defense-in-depth write choke-point guard: never allow manual PWM writes to built-in or user-protected AIO pump headers
             // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
-            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
+            if (IsEffectiveProtectedPumpChannel(spec.Vendor, physicalChannel))
                 return false;
 
             int idx = physicalChannel - 1;
@@ -1444,7 +1440,7 @@ namespace MiniFanControl
                 {
                     sb.AppendFormat("Ch{0} ({1}): RPM={2}, Duty={3}%, Mode={4}{5}\r\n",
                         ch, lbl, rpm, pct, man ? "Manual" : "BIOS Auto",
-                        IsNuvotonProtectedPumpChannel(spec.Vendor, ch) ? " [Pump-Protected]" : "");
+                        IsEffectiveProtectedPumpChannel(spec.Vendor, ch) ? " [Pump-Protected]" : "");
                 }
                 else
                 {

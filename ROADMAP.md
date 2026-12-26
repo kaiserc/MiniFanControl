@@ -6,7 +6,7 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ## Shipped Foundations (`v1.0.0` → `v1.9.0`)
 
-Everything below is already live in code and covered by **219/219 automated self-tests**:
+Everything below is already live in code and covered by **220/220 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AM5 Nuvoton Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -37,7 +37,7 @@ Everything below is already live in code and covered by **219/219 automated self
 - [ ] **Authenticode Release Signing (SignPath Foundation / Certum Open Source):** Activate trusted code signing on release binaries (CI signing hooks, PE `VersionInfo`, and [Code Signing Policy](SECURITY.md#code-signing-policy) are already shipped) so downloads clear Windows 11 Smart App Control & SmartScreen out of the box.
 - [ ] **Official `winget` Package (`winget install kaiserc.MiniFanControl`):** Publish and maintain manifests in `microsoft/winget-pkgs` via `scripts/generate-winget-manifest.ps1` once release signing is active.
 - [ ] **Canary / Beta Pre-Release Channel:** Introduce an opt-in pre-release / beta track for rapid hardware-backend validation while keeping the main stable release cadence calmer for everyday users.
-- [ ] **Interactive Fan-Header Identification & Role Wizard:** Add a guided post-pairing screen letting users verify each physical Super I/O header and confirm its role (`APU` / `System` / `HDD Bay` / `Aux`) and thermal source before enabling automatic curves, paired with a brief `"User-Paired (not bench-verified)"` confirmation notice and one-time multi-fan tooltip.
+- [x] **Interactive Fan-Header Identification, AIO Pump Protection & Role Wizard (`v1.9.x`):** Shipped `SuperIoHeaderWizardDialog` — non-destructively scans active Super I/O headers before Tier 2 pairing (and re-openable anytime from Tools & Drivers), flags high-RPM pump candidates, lets users mark ANY header (e.g., non-MSI Ch3/Ch4 pump wiring) as a read-only write-guarded AIO pump persisted in `HardwareUnlockStore`, and confirms each controllable fan's thermal target source alongside a clear `"Tier 2 User-Paired (not individually bench-verified)"` notice.
 - [ ] **Community Hardware Bench Validation & Profile Promotions:**
   - Promote **GMKtec NucBox K8 Plus** (`IT8613E`, Issue #12) once live pairing, calibration, and BIOS restore are confirmed on hardware.
   - Collect and publish structured bench-validation reports (motherboard, BIOS, controller, pairing & restore evidence) across **AOOSTAR WTR MAX / WTR Pro**, **Minisforum N5 / N5 Pro**, **ADREAMER AriesBox 10**, **Beelink SER9 / SER10**, **ASUS/ASRock `NCT6798D`–`NCT6701D`** desktops, and **Ryzen 3000 / 4000 / 5000 DDR4** Mini PCs.
