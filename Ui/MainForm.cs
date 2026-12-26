@@ -403,6 +403,7 @@ namespace MiniFanControl
         private TelemetryTileControl _pwrTile;
         private TelemetryTileControl _ramTile;
         private TelemetryTileControl _ambientTile;
+        private TelemetryTileControl _fpsTile;
         private TelemetryTileControl _fan1Tile;
         private TelemetryTileControl _fan2Tile;
         private readonly TelemetryTileControl[] _extraFanTiles = new TelemetryTileControl[4];
@@ -432,6 +433,10 @@ namespace MiniFanControl
         private ContextMenuStrip _extraFansMenu;
 
         private Button[] _modeButtons = new Button[4];
+        private Label _fanTargetLabel;
+        private ComboBox _fanTargetCombo;
+        private bool _suppressTargetComboEvent = false;
+        private bool _lastDesktopTargetPlatform = false;
         private ComboBox _customModeCombo;
         private Button _activateCustomBtn;
         private Button _autoTuneCustomBtn;
@@ -614,6 +619,10 @@ namespace MiniFanControl
             {
                 _controller.SetExtraSoftMaxPct(3 + ei, _settings.ExtraSoftMaxPct[ei]);
                 _controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(_settings.ExtraAvoidBands[ei]));
+            }
+            for (int fi = 1; fi <= 6; fi++)
+            {
+                _controller.SetFanThermalSource(fi, _settings.GetFanThermalSource(fi));
             }
             SystemStorageMemorySensor.ExcludeUsbStorage = _settings.ExcludeUsbStorage;
             EnsureProtectedExamplesPresent();
@@ -1900,6 +1909,7 @@ namespace MiniFanControl
             if (_autoTuneCustomBtn != null) _autoTuneCustomBtn.Enabled = !_calibrationRunning;
             if (_activateCustomBtn != null) _activateCustomBtn.Enabled = !_calibrationRunning;
             if (_customModeCombo != null) _customModeCombo.Enabled = !_calibrationRunning;
+            if (_fanTargetCombo != null) _fanTargetCombo.Enabled = !_calibrationRunning;
             for (int i = 0; i < _modeButtons.Length; i++)
             {
                 if (_modeButtons[i] != null)
@@ -2260,23 +2270,31 @@ namespace MiniFanControl
                 _errorBanner.Cursor = Cursors.Default;
             }
 
-            int apuTemp = Math.Max(st.CpuTemp, st.GpuTemp);
-            string apuSrc = (st.GpuTemp > st.CpuTemp) ? "iGPU" : "CPU";
+            int apuMaxTemp = Math.Max(st.CpuTemp, st.GpuTemp);
             _lastHeaderFanRpm = st.Fan1Rpm;
+            bool curDesktopTarget = IsDesktopThermalPlatform(st);
+            if (curDesktopTarget != _lastDesktopTargetPlatform)
+            {
+                _lastDesktopTargetPlatform = curDesktopTarget;
+                PopulateFanTargetCombo();
+            }
+            string apuSrc;
+            int apuTemp = ResolveFanThermalTarget(1, st, apuMaxTemp, out apuSrc);
             string sysSrc;
-            int sysThermalSource = FanControllerService.ResolveSysThermalSource(st, apuTemp, _settings.SysIncludeDdrTemp, out sysSrc);
+            int sysThermalSource = ResolveFanThermalTarget(2, st, apuMaxTemp, out sysSrc);
             if (_curveCanvas != null)
             {
                 FanCurveProfile activeExProf = _curveCanvas.EditFanId >= 3 && _controller != null
                     ? _controller.GetExtraFanProfile(_curveCanvas.EditFanId)
                     : _sysProfile;
                 int extraTemp = sysThermalSource;
-                string extraSrc = "Storage";
+                string extraSrc = sysSrc;
                 int extraRpm = 0;
                 bool extraHasTach = true;
                 string extraLabel = string.Format("Fan {0}", _curveCanvas.EditFanId);
                 if (_curveCanvas.EditFanId >= 3)
                 {
+                    extraTemp = ResolveFanThermalTarget(_curveCanvas.EditFanId, st, apuMaxTemp, out extraSrc);
                     int exIdx = _curveCanvas.EditFanId - 3;
                     if (st.ExtraFans != null && exIdx >= 0 && exIdx < st.ExtraFans.Length)
                     {
@@ -2284,22 +2302,6 @@ namespace MiniFanControl
                         if (!string.IsNullOrEmpty(exR.Label)) extraLabel = exR.Label;
                         extraRpm = exR.Rpm;
                         extraHasTach = exR.HasTachometer;
-                        if (exR.Role == FanChannelRole.Pcie || exR.Role == FanChannelRole.System)
-                        {
-                            extraTemp = st.AmbientTemp > 0 ? st.AmbientTemp : sysThermalSource;
-                            extraSrc = st.AmbientTemp > 0 ? "Chassis" : sysSrc;
-                        }
-                        else if (exR.Role == FanChannelRole.HddBay)
-                        {
-                            int storMax = st.StorageMaxTemp;
-                            extraTemp = storMax > 0 ? storMax : sysThermalSource;
-                            extraSrc = (st.HddTemp > 0 && st.HddTemp >= st.NvmeTemp) ? "HDD" : "Storage";
-                        }
-                        else
-                        {
-                            extraTemp = st.NvmeTemp > 0 ? st.NvmeTemp : sysThermalSource;
-                            extraSrc = st.NvmeTemp > 0 ? "NVMe" : sysSrc;
-                        }
                     }
                     else
                     {
@@ -2424,7 +2426,11 @@ namespace MiniFanControl
             {
                 int apuEval = _apuProfile != null ? _apuProfile.EvaluateApu(apuTemp) : st.Fan1Pct;
                 string apuTag = ShortModeTag(_apuProfile, apuModeName);
-                string pct1Txt = (st.Fan1Manual == 0) ? string.Format("Auto ({0})", apuTag) : string.Format("{0}% ({1})", apuEval, apuTag);
+                FanThermalSource fan1Sel = _settings.GetFanThermalSource(1);
+                string apuSrcTag = (fan1Sel != FanThermalSource.Auto && fan1Sel != FanThermalSource.CpuOnly && !string.IsNullOrEmpty(apuSrc) && apuTemp > 0)
+                    ? string.Format(" • {0} {1}{2}", apuSrc, TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit)
+                    : "";
+                string pct1Txt = (st.Fan1Manual == 0) ? string.Format("Auto ({0}{1})", apuTag, apuSrcTag) : string.Format("{0}% ({1}{2})", apuEval, apuTag, apuSrcTag);
                 SetLabelIfChanged(_pct1Label, pct1Txt, autoColor);
             }
 
@@ -2451,7 +2457,7 @@ namespace MiniFanControl
             else
             {
                 int sysEval = _sysProfile != null ? _sysProfile.EvaluateSys(sysThermalSource) : st.Fan2Pct;
-                string srcTag = (sysSrc == "RAM" || sysSrc == "NVMe")
+                string srcTag = (!string.IsNullOrEmpty(sysSrc) && sysThermalSource > 0)
                     ? string.Format(" • {0} {1}{2}", sysSrc, TelemetrySessionStats.ToDisplayTemp(sysThermalSource, _useFahrenheit), tUnit)
                     : "";
                 string sysTag = ShortModeTag(_sysProfile, sysModeName);

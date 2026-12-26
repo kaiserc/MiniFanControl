@@ -35,6 +35,7 @@ namespace MiniFanControl
         public string SysAvoidBands = "";
         public readonly int[] ExtraSoftMaxPct = new int[] { 100, 100, 100, 100 }; // Fan 3..6
         public readonly string[] ExtraAvoidBands = new string[] { "", "", "", "" }; // Fan 3..6
+        public readonly FanThermalSource[] FanThermalSources = new FanThermalSource[6]; // Fan 1..6 (Auto = hardware default)
         public bool EnableSafetyTrayNotifications = true;
         public bool BasicDashboardMode = false;
         public readonly List<WorkloadRule> WorkloadRules = new List<WorkloadRule>();
@@ -320,6 +321,19 @@ namespace MiniFanControl
             return false;
         }
 
+        public FanThermalSource GetFanThermalSource(int fanId)
+        {
+            int idx = fanId - 1;
+            return (idx >= 0 && idx < FanThermalSources.Length) ? FanThermalSources[idx] : FanThermalSource.Auto;
+        }
+
+        public void SetFanThermalSource(int fanId, FanThermalSource src)
+        {
+            int idx = fanId - 1;
+            if (idx >= 0 && idx < FanThermalSources.Length)
+                FanThermalSources[idx] = src;
+        }
+
         private void CopyParsedStateFrom(AppSettings src)
         {
             if (src == null) return;
@@ -338,6 +352,8 @@ namespace MiniFanControl
                 ExtraAvoidBands[ei] = src.ExtraAvoidBands[ei] ?? "";
             for (int ei = 0; ei < ExtraModeNames.Length && ei < src.ExtraModeNames.Length; ei++)
                 ExtraModeNames[ei] = src.ExtraModeNames[ei];
+            for (int fi = 0; fi < FanThermalSources.Length && fi < src.FanThermalSources.Length; fi++)
+                FanThermalSources[fi] = src.FanThermalSources[fi];
 
             FieldInfo[] osdFields = typeof(OsdOverlayConfig).GetFields(BindingFlags.Public | BindingFlags.Instance);
             for (int i = 0; i < osdFields.Length; i++)
@@ -477,6 +493,7 @@ namespace MiniFanControl
             ApuModeName = null;
             SysModeName = null;
             for (int ei = 0; ei < ExtraModeNames.Length; ei++) ExtraModeNames[ei] = null;
+            for (int fi = 0; fi < FanThermalSources.Length; fi++) FanThermalSources[fi] = FanThermalSource.Auto;
             LoadedLanguage = null;
             LoadedApuMinSpinPct = null;
             LoadedSysMinSpinPct = null;
@@ -599,6 +616,15 @@ namespace MiniFanControl
                 {
                     ExtraAvoidBands[k[3] - '3'] = FanControllerService.FormatAvoidBands(FanControllerService.ParseAvoidBands(v));
                     validEntries++;
+                }
+                else if (k.Length == 17 && k.StartsWith("Fan", StringComparison.Ordinal) && k.EndsWith("ThermalSource", StringComparison.Ordinal) && k[3] >= '1' && k[3] <= '6')
+                {
+                    FanThermalSource parsedSrc;
+                    if (Enum.TryParse<FanThermalSource>(v, true, out parsedSrc) && Enum.IsDefined(typeof(FanThermalSource), parsedSrc))
+                    {
+                        FanThermalSources[k[3] - '1'] = parsedSrc;
+                        validEntries++;
+                    }
                 }
                 else if (k == "EnableSafetyTrayNotifications") { EnableSafetyTrayNotifications = ParseBool(v); validEntries++; }
                 else if (k == "BasicDashboardMode") { BasicDashboardMode = ParseBool(v); validEntries++; }
@@ -949,6 +975,11 @@ namespace MiniFanControl
                         lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}SoftMaxPct={1}", fanId, ExtraSoftMaxPct[ei]));
                     if (!string.IsNullOrEmpty(ExtraAvoidBands[ei]))
                         lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}AvoidBands={1}", fanId, ExtraAvoidBands[ei]));
+                }
+                for (int fi = 0; fi < FanThermalSources.Length; fi++)
+                {
+                    if (FanThermalSources[fi] != FanThermalSource.Auto)
+                        lines.Add(string.Format(CultureInfo.InvariantCulture, "Fan{0}ThermalSource={1}", fi + 1, FanThermalSources[fi].ToString()));
                 }
                 lines.Add("EnableSafetyTrayNotifications=" + (EnableSafetyTrayNotifications ? "1" : "0"));
                 lines.Add("BasicDashboardMode=" + (BasicDashboardMode ? "1" : "0"));

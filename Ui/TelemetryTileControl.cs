@@ -94,6 +94,10 @@ namespace MiniFanControl
         /// Hidden value-label mirror retained for UI layout anti-clipping self-tests.
         /// </summary>
         internal Label ValueLabel { get { return _valueLabel; } }
+        internal string PeakText { get { return _peakText; } }
+        internal string SubText { get { return _subText; } }
+        internal string DetailText { get { return _detailText; } }
+        internal string DetailText2 { get { return _detailText2; } }
 
         public event EventHandler TileActivated;
         public event EventHandler ResetPeaksRequested;
@@ -432,6 +436,8 @@ namespace MiniFanControl
                 case 12:
                     return pal.IsDark ? Color.FromArgb(0xF4, 0x72, 0xB6) : Color.FromArgb(0xDB, 0x27, 0x77);
                 case 13:
+                    return pal.IsDark ? Color.FromArgb(0x38, 0xBD, 0xF8) : Color.FromArgb(0x02, 0x84, 0xC7);
+                case 15:
                     return pal.IsDark ? Color.FromArgb(0x38, 0xBD, 0xF8) : Color.FromArgb(0x02, 0x84, 0xC7);
                 default:
                     return pal.Accent;

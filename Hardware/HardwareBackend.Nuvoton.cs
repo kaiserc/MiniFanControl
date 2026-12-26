@@ -464,17 +464,17 @@ namespace MiniFanControl
                 if (physicalChannel == 1)
                 {
                     role = FanChannelRole.Apu;
-                    src = FanThermalSource.CpuGpu;
+                    src = FanThermalSource.CpuOnly;
                 }
                 else if (physicalChannel == 2)
                 {
                     role = FanChannelRole.Aux;
-                    src = FanThermalSource.CpuGpu;
+                    src = FanThermalSource.CpuOnly;
                 }
                 else
                 {
                     role = (fanId == 2) ? FanChannelRole.System : FanChannelRole.Aux;
-                    src = (fanId == 2) ? FanThermalSource.RamAndNvme : FanThermalSource.ChassisAmbient;
+                    src = FanThermalSource.CpuGpu;
                 }
                 return;
             }
@@ -485,17 +485,17 @@ namespace MiniFanControl
                 if (physicalChannel == 1)
                 {
                     role = FanChannelRole.Apu;
-                    src = FanThermalSource.CpuGpu;
+                    src = FanThermalSource.CpuOnly;
                 }
                 else if (physicalChannel == 2)
                 {
                     role = FanChannelRole.Aux;
-                    src = FanThermalSource.CpuGpu;
+                    src = FanThermalSource.CpuOnly;
                 }
                 else
                 {
                     role = (fanId == 2) ? FanChannelRole.System : FanChannelRole.Aux;
-                    src = (fanId == 2) ? FanThermalSource.RamAndNvme : FanThermalSource.ChassisAmbient;
+                    src = FanThermalSource.CpuGpu;
                 }
                 return;
             }
@@ -504,7 +504,7 @@ namespace MiniFanControl
             {
                 label = string.Format(CultureInfo.InvariantCulture, "FAN {0}", physicalChannel);
                 role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
-                src = (fanId == 1) ? FanThermalSource.CpuGpu : (fanId == 2 ? FanThermalSource.RamAndNvme : FanThermalSource.ChassisAmbient);
+                src = (fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.CpuGpu;
                 return;
             }
 

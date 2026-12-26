@@ -6,7 +6,7 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ## Shipped Foundations (`v1.0.0` → `v1.8.3` + `Unreleased`)
 
-Everything below is already live in code and covered by **210/210 automated self-tests**:
+Everything below is already live in code and covered by **212/212 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AM5 Nuvoton Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -16,7 +16,7 @@ Everything below is already live in code and covered by **210/210 automated self
     - First-launch Quick-Pair prompt, **per-channel Safe Pairing qualification** with controller pause, watchdog keep-alive, mandatory verified BIOS restore, and `DMI + ChipID + BaseAddr` binding.
   - **Tier 3 (`UserAuthorizedExternal`):** Tamper-evident `ProfileId + SHA-256 + Local DMI` consent for community `profiles/*.json` & Differential Scanner profiles with live register-permissions preview and duplicate-channel rejection.
   - **Tier 4 (`unknown-safe`):** Strict fail-closed read-only telemetry with zero blind EC writes.
-  - **3–6 Fan Multi-Channel Support:** Dedicated fan tiles, **Basic Mode** multi-fan hero grid (`CPU` + all active fans), strict **per-fan tab isolation** (`Fan3Mode`–`Fan6Mode` + `CustomProfileJson` `fan3`–`fan6`), Live Trend series (including optional discrete **GPU Fan RPM**), OSD rows, per-channel thermal routing (`StorageMax`, `NvmeMax`, `HddMax`, `ChassisAmbient`), PWM-only (`30% assumed`, stall-guard exempt) handling, and multi/single-fan calibration down to **`5%`/`8%`/`10%` desktop PWM** with heavy-rotor settle, desktop-aware idle power advisory, & storage thermal abort (`NVMe ≥ 78°C` / `SATA HDD ≥ 55°C`).
+  - **3–6 Fan Multi-Channel Support:** Dedicated fan tiles in a full-width adaptive grid alongside a dedicated **`FPS`** tile and pure **`CHASSIS`** tile, **Basic Mode** multi-fan hero grid (`CPU` + all active fans), strict **per-fan tab isolation** (`Fan3Mode`–`Fan6Mode` + `CustomProfileJson` `fan3`–`fan6`), per-tab **`Target:`** temperature source selector (`Auto`, `CPU`, `GPU`, `CPU / GPU`, `Chassis Ambient`, `VRM / Chipset`, `RAM`, `RAM & NVMe`, `NVMe`, `SATA HDD`, `Storage`; persisted via `Fan1ThermalSource`–`Fan6ThermalSource` with desktop `CPU`/`CPU+GPU` vs. Mini PC/NAS `RAM+NVMe`/`Storage` defaults), Live Trend series (including optional discrete **GPU Fan RPM**), OSD rows, PWM-only (`30% assumed`, stall-guard exempt) handling, and multi/single-fan calibration down to **`5%`/`8%`/`10%` desktop PWM** with heavy-rotor settle, desktop-aware idle power advisory, & storage thermal abort (`NVMe ≥ 78°C` / `SATA HDD ≥ 55°C`).
 - **Desktop Extended Telemetry (`TOTAL POWER`, AMD RAPL, GPU VRAM/Fan & ATX Rails):**
   - Read-only PawnIO **AMD RAPL `0xC001029B`** CPU Package Power (PPT), discrete-GPU **`TOTAL POWER`** (`CPU + GPU + RAM + NVMe`), AMD ADL2 **GPU VRAM Temp / Fan RPM / Fan % / Hotspot / mV** (up to `650W` board power), and `NCT6687D-R` **Chipset/PCH Temp (`0x106`)**, **CPU Socket Temp (`0x108`)**, and **ATX `+12V`/`+5V`/`+3.3V`/`Vcore`/`VSOC`** voltage rails (all gated strictly to desktop hardware so Mini PCs stay unchanged).
 - **Acoustic Precision, Safety Layers & Windows Reliability:**

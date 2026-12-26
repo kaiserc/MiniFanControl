@@ -290,6 +290,11 @@ namespace MiniFanControl
             _pct1Label.BackColor = surface;
             _pct2Label.BackColor = surface;
 
+            if (_fanTargetCombo != null)
+            {
+                Win11VisualStyle.ApplyDarkComboTheme(_fanTargetCombo, pal);
+            }
+
             if (_customModeCombo != null)
             {
                 Win11VisualStyle.ApplyDarkComboTheme(_customModeCombo, pal);

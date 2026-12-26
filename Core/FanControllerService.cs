@@ -104,6 +104,7 @@ namespace MiniFanControl
         private AcousticAvoidBand[] _apuAvoidBands = new AcousticAvoidBand[0];
         private AcousticAvoidBand[] _sysAvoidBands = new AcousticAvoidBand[0];
         private readonly System.Collections.Generic.Dictionary<int, AcousticAvoidBand[]> _extraAvoidBands = new System.Collections.Generic.Dictionary<int, AcousticAvoidBand[]>();
+        private readonly FanThermalSource[] _fanThermalSources = new FanThermalSource[6];
 
         private Thread _hwThread;
         private volatile bool _hwThreadRunning;
@@ -266,30 +267,105 @@ namespace MiniFanControl
             }
         }
 
-        /// <summary>
-        /// Resolves the live thermal source temperature for any generalized fan channel (1..6),
-        /// supporting NAS storage arrays (NVMe Max, SATA HDD Max, combined StorageMax) and
-        /// chassis ambient sensors alongside CPU/iGPU and RAM/NVMe.
-        /// </summary>
-        public static int ResolveChannelThermalSource(FanChannelDescriptor desc, FanStatus snapshot, int effectiveApuTemp, bool includeDdr, DateTime nowUtc, out string sourceLabel)
+        public FanThermalSource GetFanThermalSource(int fanId)
         {
-            FanThermalSource src = (desc != null) ? desc.ThermalSource : FanThermalSource.Auto;
-            if (src == FanThermalSource.Auto && desc != null)
+            int idx = fanId - 1;
+            if (idx < 0 || idx >= _fanThermalSources.Length) return FanThermalSource.Auto;
+            lock (_stateLock) { return _fanThermalSources[idx]; }
+        }
+
+        public void SetFanThermalSource(int fanId, FanThermalSource src)
+        {
+            int idx = fanId - 1;
+            if (idx < 0 || idx >= _fanThermalSources.Length) return;
+            lock (_stateLock)
+            {
+                _fanThermalSources[idx] = src;
+                if (fanId == 1) _lastApuEvalTemp = -100;
+                else if (fanId == 2) _lastSysEvalTemp = -100;
+                else _extraLastEvalTemp[fanId] = -100;
+            }
+        }
+
+        public static FanThermalSource ResolveDefaultThermalSource(int fanId, FanChannelDescriptor desc, bool isDesktopPlatform)
+        {
+            if (desc != null && desc.ThermalSource != FanThermalSource.Auto)
+                return desc.ThermalSource;
+
+            if (isDesktopPlatform)
+            {
+                if (fanId == 1 || (desc != null && desc.Role == FanChannelRole.Apu))
+                    return FanThermalSource.CpuOnly;
+                return FanThermalSource.CpuGpu;
+            }
+
+            if (desc != null)
             {
                 switch (desc.Role)
                 {
-                    case FanChannelRole.Apu: src = FanThermalSource.CpuGpu; break;
-                    case FanChannelRole.System: src = FanThermalSource.RamAndNvme; break;
-                    case FanChannelRole.Ssd: src = FanThermalSource.NvmeMax; break;
-                    case FanChannelRole.HddBay: src = FanThermalSource.StorageMax; break;
-                    case FanChannelRole.Pcie: src = FanThermalSource.ChassisAmbient; break;
-                    default: src = FanThermalSource.StorageMax; break;
+                    case FanChannelRole.Apu: return FanThermalSource.CpuGpu;
+                    case FanChannelRole.System: return FanThermalSource.RamAndNvme;
+                    case FanChannelRole.Ssd: return FanThermalSource.NvmeMax;
+                    case FanChannelRole.HddBay: return FanThermalSource.StorageMax;
+                    case FanChannelRole.Pcie: return FanThermalSource.ChassisAmbient;
+                    default: return FanThermalSource.StorageMax;
                 }
             }
 
+            if (fanId == 1) return FanThermalSource.CpuGpu;
+            if (fanId == 2) return FanThermalSource.RamAndNvme;
+            return FanThermalSource.StorageMax;
+        }
+
+        /// <summary>
+        /// Resolves the live thermal source temperature for any generalized fan channel (1..6),
+        /// supporting desktop CPU/GPU/Chassis/VRM/PCH targets as well as Mini PC &amp; NAS
+        /// RAM/NVMe/SATA storage targets.
+        /// </summary>
+        public static int ResolveChannelThermalSource(FanChannelDescriptor desc, FanStatus snapshot, int effectiveApuTemp, bool includeDdr, DateTime nowUtc, out string sourceLabel)
+        {
+            return ResolveChannelThermalSource(desc, snapshot, effectiveApuTemp, includeDdr, nowUtc, out sourceLabel, FanThermalSource.Auto, false, desc != null ? desc.FanId : 0);
+        }
+
+        public static int ResolveChannelThermalSource(
+            FanChannelDescriptor desc,
+            FanStatus snapshot,
+            int effectiveApuTemp,
+            bool includeDdr,
+            DateTime nowUtc,
+            out string sourceLabel,
+            FanThermalSource userOverride,
+            bool isDesktopPlatform,
+            int fanId = 0)
+        {
+            int effFanId = fanId > 0 ? fanId : (desc != null ? desc.FanId : 0);
+            FanThermalSource src = (userOverride != FanThermalSource.Auto)
+                ? userOverride
+                : ResolveDefaultThermalSource(effFanId, desc, isDesktopPlatform);
+
+            if (src == FanThermalSource.CpuOnly)
+            {
+                if (snapshot.CpuTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.CpuTemp <= SafetyPolicy.MaxValidSensorTempC)
+                {
+                    sourceLabel = "CPU";
+                    return snapshot.CpuTemp;
+                }
+                sourceLabel = "CPU";
+                return effectiveApuTemp;
+            }
+            if (src == FanThermalSource.GpuOnly)
+            {
+                if (snapshot.GpuTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.GpuTemp <= SafetyPolicy.MaxValidSensorTempC)
+                {
+                    sourceLabel = snapshot.GpuShortLabel;
+                    return snapshot.GpuTemp;
+                }
+                sourceLabel = "CPU";
+                return effectiveApuTemp;
+            }
             if (src == FanThermalSource.CpuGpu)
             {
-                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? "iGPU" : "CPU";
+                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? snapshot.GpuShortLabel : "CPU";
                 return effectiveApuTemp;
             }
             if (src == FanThermalSource.RamAndNvme)
@@ -309,10 +385,51 @@ namespace MiniFanControl
                     maxHdd = snapshot.HddTemp;
             }
 
+            int maxDdr = 0;
+            if (!snapshot.IsDdrEstimated && !snapshot.IsDdrStale(nowUtc))
+            {
+                if (snapshot.DdrTemp1 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp1 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp1 > maxDdr)
+                    maxDdr = snapshot.DdrTemp1;
+                if (snapshot.DdrTemp2 >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp2 <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp2 > maxDdr)
+                    maxDdr = snapshot.DdrTemp2;
+                if (snapshot.DdrTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.DdrTemp <= SafetyPolicy.MaxValidSensorTempC && snapshot.DdrTemp > maxDdr)
+                    maxDdr = snapshot.DdrTemp;
+            }
+
             int apuAssistFloor = (effectiveApuTemp >= SafetyPolicy.SysApuChassisAssistThresholdC)
                 ? Math.Max(0, effectiveApuTemp - SafetyPolicy.SysApuChassisAssistOffsetC)
                 : 0;
 
+            if (src == FanThermalSource.RamOnly)
+            {
+                if (maxDdr > 0)
+                {
+                    if (apuAssistFloor > maxDdr) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                    sourceLabel = "RAM";
+                    return maxDdr;
+                }
+                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? snapshot.GpuShortLabel : "CPU";
+                return effectiveApuTemp;
+            }
+            if (src == FanThermalSource.VrmOrPch)
+            {
+                int vrm = (snapshot.VrmTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.VrmTemp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.VrmTemp : 0;
+                int pch = (snapshot.PchTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.PchTemp <= SafetyPolicy.MaxValidSensorTempC) ? snapshot.PchTemp : 0;
+                int bestBoard = Math.Max(vrm, pch);
+                if (bestBoard > 0)
+                {
+                    if (apuAssistFloor > bestBoard) { sourceLabel = "APU Assist"; return apuAssistFloor; }
+                    sourceLabel = (pch > vrm) ? "PCH" : "VRM";
+                    return bestBoard;
+                }
+                if (snapshot.AmbientTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.AmbientTemp <= SafetyPolicy.MaxValidSensorTempC)
+                {
+                    sourceLabel = "Chassis";
+                    return snapshot.AmbientTemp;
+                }
+                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? snapshot.GpuShortLabel : "CPU";
+                return effectiveApuTemp;
+            }
             if (src == FanThermalSource.NvmeMax && maxNvme > 0)
             {
                 if (apuAssistFloor > maxNvme) { sourceLabel = "APU Assist"; return apuAssistFloor; }
@@ -332,7 +449,7 @@ namespace MiniFanControl
                 sourceLabel = (maxHdd >= maxNvme && maxHdd > 0) ? "SATA HDD" : "NVMe";
                 return bestStorage;
             }
-            if (src == FanThermalSource.ChassisAmbient && !snapshot.IsAmbientEstimated &&
+            if (src == FanThermalSource.ChassisAmbient && (!snapshot.IsAmbientEstimated || userOverride == FanThermalSource.ChassisAmbient) &&
                 snapshot.AmbientTemp >= SafetyPolicy.MinValidSensorTempC && snapshot.AmbientTemp <= SafetyPolicy.MaxValidSensorTempC)
             {
                 if (apuAssistFloor > snapshot.AmbientTemp) { sourceLabel = "APU Assist"; return apuAssistFloor; }
@@ -340,6 +457,11 @@ namespace MiniFanControl
                 return snapshot.AmbientTemp;
             }
 
+            if (isDesktopPlatform)
+            {
+                sourceLabel = (snapshot.GpuTemp > snapshot.CpuTemp) ? snapshot.GpuShortLabel : "CPU";
+                return effectiveApuTemp;
+            }
             return ResolveSysThermalSource(snapshot, effectiveApuTemp, includeDdr, nowUtc, out sourceLabel);
         }
         public bool IsShutdownWriteInhibited { get { return _shutdownWriteInhibited; } }
@@ -1632,11 +1754,23 @@ namespace MiniFanControl
             }
             int effectiveApuTemp = apuTemp + npuBoost;
 
-            // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for APU and Sys thermal sources.
-            // Sys Fan tracks the hottest measured RAM stick or NVMe SSD (falling back to APU only if neither sensor exists).
-            bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && effectiveApuTemp < lastApuEvalTemp && (lastApuEvalTemp - effectiveApuTemp) < SafetyPolicy.CooldownHysteresisC);
+            // Asymmetric cooldown hysteresis (4°C down, 0°C up) tracked independently for each fan's resolved thermal source.
+            bool isDesktopPlatform = (!demo && _hw != null && _hw.IsActiveSuperIoNuvoton) || (!demo && snapshot.IsDiscreteGpu);
+            FanChannelDescriptor ch1Desc = (!demo && _hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap()) ? _hw.Profile.GetFanChannel(1) : null;
+            FanChannelDescriptor ch2Desc = (!demo && _hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap()) ? _hw.Profile.GetFanChannel(2) : null;
+            FanThermalSource fan1Override = GetFanThermalSource(1);
+            FanThermalSource fan2Override = GetFanThermalSource(2);
+
+            string fan1ThermalSourceLabel;
+            int fan1EvalTemp = (fan1Override == FanThermalSource.Auto && !isDesktopPlatform)
+                ? effectiveApuTemp
+                : ResolveChannelThermalSource(ch1Desc, snapshot, effectiveApuTemp, sysIncludeDdr, nowUtc, out fan1ThermalSourceLabel, fan1Override, isDesktopPlatform, 1);
+            if (npuBoost > 0 && (fan1Override == FanThermalSource.CpuOnly || (fan1Override == FanThermalSource.Auto && isDesktopPlatform)))
+                fan1EvalTemp += npuBoost;
+
+            bool withinApuCooldownHysteresis = (lastApuEvalTemp > 0 && fan1EvalTemp < lastApuEvalTemp && (lastApuEvalTemp - fan1EvalTemp) < SafetyPolicy.CooldownHysteresisC);
             string sysThermalSourceLabel;
-            int sysThermalSource = ResolveSysThermalSource(snapshot, effectiveApuTemp, sysIncludeDdr, out sysThermalSourceLabel);
+            int sysThermalSource = ResolveChannelThermalSource(ch2Desc, snapshot, effectiveApuTemp, sysIncludeDdr, nowUtc, out sysThermalSourceLabel, fan2Override, isDesktopPlatform, 2);
             bool withinSysCooldownHysteresis = (lastSysEvalTemp > 0 && sysThermalSource < lastSysEvalTemp && (lastSysEvalTemp - sysThermalSource) < SafetyPolicy.CooldownHysteresisC);
 
             try
@@ -1677,7 +1811,7 @@ namespace MiniFanControl
                     }
                     else
                     {
-                        int targetApu = apuProf.EvaluateApu(effectiveApuTemp);
+                        int targetApu = apuProf.EvaluateApu(fan1EvalTemp);
                         bool apuEmergencyOrStall = apuStalled || (hasDual && sysStalled);
                         if (apuStalled)
                         {
@@ -1711,7 +1845,7 @@ namespace MiniFanControl
                                 lock (_stateLock)
                                 {
                                     _lastAppliedApuPct = regPct;
-                                    _lastApuEvalTemp = effectiveApuTemp;
+                                    _lastApuEvalTemp = fan1EvalTemp;
                                     _lastApuWriteStopwatchTicks = Stopwatch.GetTimestamp();
                                     if (regPct > 0) _hadActiveHardwareWrites = true;
                                 }
@@ -1848,7 +1982,7 @@ namespace MiniFanControl
 
                         FanCurveProfile chProf = GetExtraFanProfile(ch.FanId) ?? sysProf;
                         string chSrcLbl;
-                        int chTemp = ResolveChannelThermalSource(ch, snapshot, effectiveApuTemp, sysIncludeDdr, nowUtc, out chSrcLbl);
+                        int chTemp = ResolveChannelThermalSource(ch, snapshot, effectiveApuTemp, sysIncludeDdr, nowUtc, out chSrcLbl, GetFanThermalSource(ch.FanId), isDesktopPlatform, ch.FanId);
                         int lastChPct;
                         int lastChTemp;
                         long lastChTicks;

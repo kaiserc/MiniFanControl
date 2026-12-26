@@ -52,9 +52,56 @@ namespace MiniFanControl
         internal Button TestBasicCalibrateBtn { get { return _basicCalibrateBtn; } }
         internal Panel TestStatusCardPanel { get { return _statusCardPanel; } }
         internal TelemetryTileControl TestGpuTile { get { return _gpuTile; } }
+        internal TelemetryTileControl TestPowerTile { get { return _pwrTile; } }
+        internal TelemetryTileControl TestAmbientTile { get { return _ambientTile; } }
+        internal TelemetryTileControl TestFpsTile { get { return _fpsTile; } }
         internal TelemetryTileControl TestFan1Tile { get { return _fan1Tile; } }
         internal TelemetryTileControl TestFan2Tile { get { return _fan2Tile; } }
         internal TelemetryTileControl[] TestExtraFanTiles { get { return _extraFanTiles; } }
+        internal bool TestShowingPerfGraph { get { return _showingPerfGraph; } }
+        internal bool TestWideRightShowPerf { get { return _wideRightShowPerf; } }
+        internal void TestActivateTelemetryTile(int metricKind) { OnTelemetryTileActivated(metricKind); }
+        internal void TestSetHasDualFans(bool dual)
+        {
+            _hasDualFans = dual;
+            if (_controller != null) _controller.HasDualFans = dual;
+            ApplyFanLayoutMode();
+            UpdateWideLayout();
+        }
+        internal void TestUpdateTelemetryWithStatus(FanStatus st)
+        {
+            _lastStatus = st;
+            _sessionStats.Record(st);
+            bool curDesktop = IsDesktopThermalPlatform(st);
+            if (curDesktop != _lastDesktopTargetPlatform)
+            {
+                _lastDesktopTargetPlatform = curDesktop;
+                PopulateFanTargetCombo();
+            }
+            ThemePalette pal = CurrentPalette;
+            string tUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
+            string sysSrc;
+            int sysTemp = ResolveFanThermalTarget(2, st, Math.Max(st.CpuTemp, st.GpuTemp), out sysSrc);
+            if (_pct2Label != null)
+            {
+                string srcTag = (!string.IsNullOrEmpty(sysSrc) && sysTemp > 0)
+                    ? string.Format(" • {0} {1}{2}", sysSrc, TelemetrySessionStats.ToDisplayTemp(sysTemp, _useFahrenheit), tUnit)
+                    : "";
+                _pct2Label.Text = string.Format("{0}% (Bal{1})", st.Fan2Pct > 0 ? st.Fan2Pct : 24, srcTag);
+            }
+            UpdateTelemetryTiles(
+                st,
+                tUnit,
+                st.GpuShortLabel,
+                IsReadOnlyMonitoringMode,
+                false,
+                "Balanced",
+                "Balanced",
+                pal,
+                pal.Text,
+                pal.TextDim,
+                pal.Danger);
+        }
         internal void TestSetVisibleExtraFanCount(int count)
         {
             _visibleExtraFanCount = Math.Max(0, Math.Min(4, count));
@@ -63,6 +110,13 @@ namespace MiniFanControl
         }
         internal bool TestBasicDashboardMode { get { return _basicDashboardMode; } }
         internal void TestSetBasicDashboardMode(bool basic) { SetBasicDashboardMode(basic, false); }
+        internal ComboBox TestFanTargetCombo { get { return _fanTargetCombo; } }
+        internal FanThermalSource TestGetFanThermalSource(int fanId) { return _settings.GetFanThermalSource(fanId); }
+        internal void TestSetFanThermalSource(int fanId, FanThermalSource src)
+        {
+            SetFanThermalSourceTarget(fanId, src);
+            PopulateFanTargetCombo();
+        }
         internal ComboBox TestCustomModeCombo { get { return _customModeCombo; } }
         internal ComboBox TestSamplingCombo { get { return _samplingCombo; } }
         internal int TestRefreshIntervalMs { get { return _refreshIntervalMs; } }

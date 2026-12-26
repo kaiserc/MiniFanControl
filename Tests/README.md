@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (210/210 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (212/212 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 210 automated self-tests (standalone Windows build)
+# Run all 212 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 210-Test Catalog
+## Full 212-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -246,3 +246,5 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 208. **Desktop Discrete-GPU Idle Power Advisory Threshold (`48 W` Idle OK, `185 W` Desktop & `32 W` Mini PC Warn)**: Verifies `FanCalibrationResult.EvaluateTuningLoadAdvisory()` uses a desktop-aware power threshold (`≥90 W` or `30%` of TGP) when `IsDiscreteGpu` or `ApuPowerLimitWatts ≥ 120 W` so idle desktop GPUs (~45–55 W) pass the pre-flight idle check while still warning under real desktop loads (`185 W`) and preserving the strict `25 W` Mini PC APU threshold (`32 W`).
 209. **Per-Fan Tab Profile & Curve Isolation (No Cross-Fan Leak, Fan 3–6 Persistence & Desktop 12% Floor)**: Verifies `FanControllerService` initializes extra fans (3–6) independently without aliasing `SysProfile`, `MainForm` per-tab custom curve activation, single-tab `Auto-Tune`, and built-in mode switches affect only the active fan tab, `AppSettings` persists `Fan3Mode`–`Fan6Mode` and `CustomProfileJson` `fan3`–`fan6` points (while rejecting unknown keys fail-closed), and calibrated low-PWM desktop floors (`12%`) are honored in `EvaluateCurve` and `ClampManualFanDuty`.
 210. **Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total System Power & Mini PC Preservation)**: Verifies `NCT6687D-R` PCH (`0x106`), CPU Socket (`0x108`), and 12-bit ATX/CPU voltage rail decoding (`+12V`, `+5V`, `+3.3V`, `Vcore`, `VSOC`), PawnIO read-only RAPL MSR `0xC001029B` allowlisting and 32-bit wrap-around wattage calculation, discrete-GPU `TotalSystemPowerWatts` (`CPU + GPU + RAM + NVMe`) + GPU VRAM/Fan/Hotspot tracking, and full preservation of Mini PC APU power telemetry.
+211. **Dedicated `FPS` Tile & Pure `CHASSIS` Split (Live Perf Toggle, Tooltips, Standby & 1–6 Fan Full-Width Grid)**: Verifies `CHASSIS` never displays FPS figures even during active 3D gaming (strictly showing Ambient/PCH/VRM thermals), confirms the dedicated `FPS` tile renders live FPS, frametime, Frame Gen badge, `1%`/`0.1%` lows, Display Latency, process name, flip mode, hover tooltip, and idle `Standby` state, verifies clicking `FPS` toggles cleanly between **Live Perf** and **Live Trend** without jumping to a fan curve tab, and confirms non-overlapping full-width tile bounds across all 1–6 fan configurations.
+212. **Per-Fan Temperature `Target:` Selector, Desktop Non-NVMe Defaults & Settings Persistence**: Verifies Nuvoton desktop metadata defaults (`CPU FAN` → `CpuOnly`; `SYS FAN 2` & extra headers → `CpuGpu`, never `RamAndNvme`), validates resolution across all thermal source targets (`CpuOnly`, `GpuOnly`, `CpuGpu`, `ChassisAmbient`, `VrmOrPch`, `RamOnly`, `RamAndNvme`, `NvmeMax`, `HddMax`, `StorageMax`) while preserving Mini PC `RamAndNvme` defaults, verifies `Fan1ThermalSource`–`Fan6ThermalSource` `AppSettings` round-trip, and confirms desktop `SYS FAN 2` tile/tooltip omit `NVMe` and switch live when changing target in the non-overlapping Row 3 toolbar.

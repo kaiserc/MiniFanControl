@@ -34,6 +34,7 @@ namespace MiniFanControl
             if (_pwrTile != null) _pwrTile.Title = "POWER";
             if (_ramTile != null) _ramTile.Title = "RAM (DDR5)";
             if (_ambientTile != null) _ambientTile.Title = "CHASSIS";
+            if (_fpsTile != null) _fpsTile.Title = "FPS";
             if (_fan1Tile != null) _fan1Tile.Title = "APU FAN";
             if (_fan2Tile != null) _fan2Tile.Title = "SYS FAN";
             if (_statusBarLabel != null)
@@ -1170,6 +1171,7 @@ namespace MiniFanControl
                     if (_nvmeTile != null) _nvmeTile.Visible = false;
                     if (_pwrTile != null) _pwrTile.Visible = false;
                     if (_ambientTile != null) _ambientTile.Visible = false;
+                    if (_fpsTile != null) _fpsTile.Visible = false;
 
                     int basicExtraCount = _hasDualFans ? Math.Min(_visibleExtraFanCount, _extraFanTiles.Length) : 0;
                     if (_hasDualFans && basicExtraCount >= 1)
@@ -1259,52 +1261,177 @@ namespace MiniFanControl
                 }
                 else
                 {
+                    // Row 1 (Core Silicon & Memory/Storage): 4 equal tiles across x=12..1058
                     _cpuTile.Location = new Point(S(12), S(row1Y));
                     _cpuTile.Size = new Size(S(boxW), S(boxH));
                     _cpuTile.Visible = true;
                     if (_gpuTile != null) { _gpuTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row1Y)); _gpuTile.Size = new Size(S(boxW), S(boxH)); _gpuTile.Visible = true; }
                     if (_ramTile != null) { _ramTile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row1Y)); _ramTile.Size = new Size(S(boxW), S(boxH)); _ramTile.Visible = true; }
                     if (_nvmeTile != null) { _nvmeTile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row1Y)); _nvmeTile.Size = new Size(S(boxW), S(boxH)); _nvmeTile.Visible = true; }
-                    if (_pwrTile != null) { _pwrTile.Location = new Point(S(12), S(row2Y)); _pwrTile.Size = new Size(S(boxW), S(boxH)); _pwrTile.Visible = true; }
-                    if (_ambientTile != null) { _ambientTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row2Y)); _ambientTile.Size = new Size(S(boxW), S(boxH)); _ambientTile.Visible = true; }
 
-                    if (_hasDualFans)
+                    const int row3Y = 232;
+                    const int row4Y = 345;
+                    const int w3 = 344;
+                    const int g3 = 7;
+                    const int w2 = 519;
+                    const int g2 = 8;
+
+                    if (!_hasDualFans)
                     {
-                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y));
+                        // 1-fan system: 2 full 4-column rows (Row 2: Power | Chassis | FPS | APU Fan)
+                        if (_pwrTile != null) { _pwrTile.Location = new Point(S(12), S(row2Y)); _pwrTile.Size = new Size(S(boxW), S(boxH)); _pwrTile.Visible = true; }
+                        if (_ambientTile != null) { _ambientTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row2Y)); _ambientTile.Size = new Size(S(boxW), S(boxH)); _ambientTile.Visible = true; }
+                        if (_fpsTile != null) { _fpsTile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y)); _fpsTile.Size = new Size(S(boxW), S(boxH)); _fpsTile.Visible = true; }
+                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row2Y));
                         _fan1Tile.Size = new Size(S(boxW), S(boxH));
                         _fan1Tile.Visible = true;
-                        _fan2Tile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row2Y));
+                        _fan2Tile.Visible = false;
+                        for (int e = 0; e < _extraFanTiles.Length; e++)
+                        {
+                            if (_extraFanTiles[e] != null) _extraFanTiles[e].Visible = false;
+                        }
+                        if (_statusCardPanel != null) _statusCardPanel.Height = S(254);
+                        SetStatusSummaryRowY(231);
+                    }
+                    else if (_visibleExtraFanCount == 3)
+                    {
+                        // 5-fan system: 3 exact 4-column rows (12 tiles: Row 2 ends with CPU Fan, Row 3 has Sys Fan + Fans 3..5)
+                        if (_pwrTile != null) { _pwrTile.Location = new Point(S(12), S(row2Y)); _pwrTile.Size = new Size(S(boxW), S(boxH)); _pwrTile.Visible = true; }
+                        if (_ambientTile != null) { _ambientTile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row2Y)); _ambientTile.Size = new Size(S(boxW), S(boxH)); _ambientTile.Visible = true; }
+                        if (_fpsTile != null) { _fpsTile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y)); _fpsTile.Size = new Size(S(boxW), S(boxH)); _fpsTile.Visible = true; }
+                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 3), S(row2Y));
+                        _fan1Tile.Size = new Size(S(boxW), S(boxH));
+                        _fan1Tile.Visible = true;
+
+                        _fan2Tile.Location = new Point(S(12), S(row3Y));
                         _fan2Tile.Size = new Size(S(boxW), S(boxH));
                         _fan2Tile.Visible = true;
+                        for (int e = 0; e < _extraFanTiles.Length; e++)
+                        {
+                            TelemetryTileControl exTile = _extraFanTiles[e];
+                            if (exTile == null) continue;
+                            if (e < 3)
+                            {
+                                exTile.Location = new Point(S(12 + (boxW + boxGapX) * (e + 1)), S(row3Y));
+                                exTile.Size = new Size(S(boxW), S(boxH));
+                                exTile.Visible = true;
+                            }
+                            else
+                            {
+                                exTile.Visible = false;
+                            }
+                        }
+                        if (_statusCardPanel != null) _statusCardPanel.Height = S(368);
+                        SetStatusSummaryRowY(345);
                     }
                     else
                     {
-                        int spanW = boxW * 2 + boxGapX;
-                        _fan2Tile.Visible = false;
-                        _fan1Tile.Location = new Point(S(12 + (boxW + boxGapX) * 2), S(row2Y));
-                        _fan1Tile.Size = new Size(S(spanW), S(boxH));
-                        _fan1Tile.Visible = true;
-                    }
+                        // 2-fan, 3-fan, 4-fan, and 6-fan systems:
+                        // Row 2: 3 full-width tiles (Power | Chassis | FPS @ 344px each)
+                        if (_pwrTile != null) { _pwrTile.Location = new Point(S(12), S(row2Y)); _pwrTile.Size = new Size(S(w3), S(boxH)); _pwrTile.Visible = true; }
+                        if (_ambientTile != null) { _ambientTile.Location = new Point(S(12 + (w3 + g3) * 1), S(row2Y)); _ambientTile.Size = new Size(S(w3), S(boxH)); _ambientTile.Visible = true; }
+                        if (_fpsTile != null) { _fpsTile.Location = new Point(S(12 + (w3 + g3) * 2), S(row2Y)); _fpsTile.Size = new Size(S(w3), S(boxH)); _fpsTile.Visible = true; }
 
-                    const int row3Y = 232;
-                    for (int e = 0; e < _extraFanTiles.Length; e++)
-                    {
-                        TelemetryTileControl exTile = _extraFanTiles[e];
-                        if (exTile == null) continue;
-                        if (e < _visibleExtraFanCount)
+                        if (_visibleExtraFanCount == 0)
                         {
-                            exTile.Location = new Point(S(12 + (boxW + boxGapX) * e), S(row3Y));
-                            exTile.Size = new Size(S(boxW), S(boxH));
-                            exTile.Visible = true;
+                            // 2 fans: Row 3 has 2 roomy tiles (CPU/APU Fan | Sys Fan @ 519px each)
+                            _fan1Tile.Location = new Point(S(12), S(row3Y));
+                            _fan1Tile.Size = new Size(S(w2), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Location = new Point(S(12 + w2 + g2), S(row3Y));
+                            _fan2Tile.Size = new Size(S(w2), S(boxH));
+                            _fan2Tile.Visible = true;
+                            for (int e = 0; e < _extraFanTiles.Length; e++)
+                            {
+                                if (_extraFanTiles[e] != null) _extraFanTiles[e].Visible = false;
+                            }
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(368);
+                            SetStatusSummaryRowY(345);
+                        }
+                        else if (_visibleExtraFanCount == 1)
+                        {
+                            // 3 fans: Row 3 has 3 equal tiles (CPU/APU Fan | Sys Fan | Fan 3 @ 344px each)
+                            _fan1Tile.Location = new Point(S(12), S(row3Y));
+                            _fan1Tile.Size = new Size(S(w3), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Location = new Point(S(12 + (w3 + g3) * 1), S(row3Y));
+                            _fan2Tile.Size = new Size(S(w3), S(boxH));
+                            _fan2Tile.Visible = true;
+                            for (int e = 0; e < _extraFanTiles.Length; e++)
+                            {
+                                TelemetryTileControl exTile = _extraFanTiles[e];
+                                if (exTile == null) continue;
+                                if (e == 0)
+                                {
+                                    exTile.Location = new Point(S(12 + (w3 + g3) * 2), S(row3Y));
+                                    exTile.Size = new Size(S(w3), S(boxH));
+                                    exTile.Visible = true;
+                                }
+                                else
+                                {
+                                    exTile.Visible = false;
+                                }
+                            }
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(368);
+                            SetStatusSummaryRowY(345);
+                        }
+                        else if (_visibleExtraFanCount == 2)
+                        {
+                            // 4 fans: Row 3 has 4 equal tiles (CPU/APU Fan | Sys Fan | Fan 3 | Fan 4 @ 257px each)
+                            _fan1Tile.Location = new Point(S(12), S(row3Y));
+                            _fan1Tile.Size = new Size(S(boxW), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Location = new Point(S(12 + (boxW + boxGapX) * 1), S(row3Y));
+                            _fan2Tile.Size = new Size(S(boxW), S(boxH));
+                            _fan2Tile.Visible = true;
+                            for (int e = 0; e < _extraFanTiles.Length; e++)
+                            {
+                                TelemetryTileControl exTile = _extraFanTiles[e];
+                                if (exTile == null) continue;
+                                if (e < 2)
+                                {
+                                    exTile.Location = new Point(S(12 + (boxW + boxGapX) * (e + 2)), S(row3Y));
+                                    exTile.Size = new Size(S(boxW), S(boxH));
+                                    exTile.Visible = true;
+                                }
+                                else
+                                {
+                                    exTile.Visible = false;
+                                }
+                            }
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(368);
+                            SetStatusSummaryRowY(345);
                         }
                         else
                         {
-                            exTile.Visible = false;
+                            // 6 fans: Row 3 has 3 fans (Fan 1..3 @ 344px) and Row 4 has 3 fans (Fan 4..6 @ 344px)
+                            _fan1Tile.Location = new Point(S(12), S(row3Y));
+                            _fan1Tile.Size = new Size(S(w3), S(boxH));
+                            _fan1Tile.Visible = true;
+                            _fan2Tile.Location = new Point(S(12 + (w3 + g3) * 1), S(row3Y));
+                            _fan2Tile.Size = new Size(S(w3), S(boxH));
+                            _fan2Tile.Visible = true;
+                            for (int e = 0; e < _extraFanTiles.Length; e++)
+                            {
+                                TelemetryTileControl exTile = _extraFanTiles[e];
+                                if (exTile == null) continue;
+                                if (e == 0)
+                                {
+                                    exTile.Location = new Point(S(12 + (w3 + g3) * 2), S(row3Y));
+                                    exTile.Size = new Size(S(w3), S(boxH));
+                                    exTile.Visible = true;
+                                }
+                                else
+                                {
+                                    exTile.Location = new Point(S(12 + (w3 + g3) * (e - 1)), S(row4Y));
+                                    exTile.Size = new Size(S(w3), S(boxH));
+                                    exTile.Visible = true;
+                                }
+                            }
+                            if (_statusCardPanel != null) _statusCardPanel.Height = S(481);
+                            SetStatusSummaryRowY(458);
                         }
                     }
-
-                    if (_statusCardPanel != null) _statusCardPanel.Height = S(_visibleExtraFanCount > 0 ? 368 : 254);
-                    SetStatusSummaryRowY(_visibleExtraFanCount > 0 ? 345 : 231);
                 }
 
                 // Layout & visibility of adaptive extra manual fan sliders

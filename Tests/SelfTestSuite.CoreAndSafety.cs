@@ -1832,6 +1832,7 @@ namespace MiniFanControl
                             && mf.TestStatusCardPanel != null && mf.TestStatusCardPanel.Height == 144
                             && mf.TestCpuTempBox.Visible && mf.TestFan1Tile.Visible && mf.TestFan2Tile.Visible
                             && !mf.TestGpuTile.Visible
+                            && (mf.TestFpsTile != null && !mf.TestFpsTile.Visible)
                             && !mf.TestTabLiveGraphBtn.Visible && !mf.TestTabPerfGraphBtn.Visible && !mf.TestTabOsdConfigBtn.Visible
                             && mf.TestBasicCalibrateBtn != null && mf.TestBasicCalibrateBtn.Visible
                             && !mf.TestFanCardPanel.Visible
@@ -1853,8 +1854,9 @@ namespace MiniFanControl
                         // Return to Advanced Mode
                         mf.TestSetBasicDashboardMode(false);
                         advRestoreOk = !mf.TestBasicDashboardMode
-                            && mf.TestStatusCardPanel.Height == 254
+                            && mf.TestStatusCardPanel.Height == 368
                             && mf.TestGpuTile.Visible
+                            && (mf.TestFpsTile != null && mf.TestFpsTile.Visible)
                             && mf.TestTabLiveGraphBtn.Visible && mf.TestTabPerfGraphBtn.Visible && mf.TestTabOsdConfigBtn.Visible
                             && !mf.TestBasicCalibrateBtn.Visible
                             && mf.TestWideRightPanel.Visible;

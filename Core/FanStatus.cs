@@ -531,17 +531,25 @@ namespace MiniFanControl
             return sb.ToString();
         }
 
-        public string FormatSysFanTooltip(TelemetrySessionStats stats = null, int ratedMaxRpm = 0, bool hasDualFans = true, DeviceProfile profile = null)
+        public string FormatSysFanTooltip(TelemetrySessionStats stats = null, int ratedMaxRpm = 0, bool hasDualFans = true, DeviceProfile profile = null, string thermalTargetSummary = null, bool isDesktopSystem = false)
         {
             if (!hasDualFans)
             {
                 return "Single-fan mini PC configuration.\r\nSystem RAM/NVMe secondary fan is disabled.";
             }
+            bool desktop = isDesktopSystem || IsDiscreteGpu;
+            FanChannelDescriptor ch2 = (profile != null && profile.HasExplicitSuperIoChannelMap()) ? profile.GetFanChannel(2) : null;
+            string headerLabel = desktop
+                ? ((ch2 != null && !string.IsNullOrEmpty(ch2.Label)) ? (ch2.Label + " Tachometer") : "Chassis / System Fan Tachometer")
+                : "System RAM / NVMe Fan Tachometer";
             StringBuilder sb = new StringBuilder();
-            sb.AppendFormat("System RAM / NVMe Fan Tachometer: {0} RPM (PWM Duty: {1}%)\r\n", Fan2Rpm, Fan2Pct);
+            sb.AppendFormat("{0}: {1} RPM (PWM Duty: {2}%)\r\n", headerLabel, Fan2Rpm, Fan2Pct);
             if (profile != null && profile.UsesSuperIoControl)
             {
-                sb.AppendLine("• Hardware Sensor: IT8613E Super I/O Register 0x0F/0x1A (High/Low Tachometer Byte)");
+                if (ch2 != null && ch2.SuperIoChannel > 0)
+                    sb.AppendFormat("• Hardware Channel: Super I/O Channel {0}\r\n", ch2.SuperIoChannel);
+                else
+                    sb.AppendLine("• Hardware Sensor: IT8613E Super I/O Register 0x0F/0x1A (High/Low Tachometer Byte)");
             }
             else
             {
@@ -549,11 +557,16 @@ namespace MiniFanControl
                 byte lo = profile != null ? profile.RegFan2Lo : (byte)0x38;
                 sb.AppendFormat("• Hardware Sensor: EC Register 0x{0:X2}/0x{1:X2} (High/Low Tachometer Byte)\r\n", hi, lo);
             }
-            sb.AppendFormat("• Minimum Spin Floor: ~{0}% PWM • Active EC Mode: {1}\r\n", FanCurveProfile.SysMinSpinPct, Mode ?? "Auto");
+            sb.AppendFormat("• Minimum Spin Floor: ~{0}% PWM • Active Mode: {1}\r\n", FanCurveProfile.SysMinSpinPct, Mode ?? "Auto");
+            if (!string.IsNullOrEmpty(thermalTargetSummary))
+            {
+                sb.AppendFormat("• Temperature Target: {0}\r\n", thermalTargetSummary);
+            }
             if (stats != null && stats.SampleCount > 0 && stats.MaxFan2Rpm > 0)
             {
                 sb.AppendLine("────────────────────────────────────────────");
-                sb.AppendFormat("Session Sys Fan (Min / Avg / Peak): {0} RPM / {1:0} RPM / {2} RPM  (Click box to reset)\r\n",
+                sb.AppendFormat("Session {0} (Min / Avg / Peak): {1} RPM / {2:0} RPM / {3} RPM  (Click box to reset)\r\n",
+                    (ch2 != null && !string.IsNullOrEmpty(ch2.Label)) ? ch2.Label : "Sys Fan",
                     stats.MinFan2Rpm < int.MaxValue ? stats.MinFan2Rpm : 0, stats.AvgFan2Rpm, stats.MaxFan2Rpm);
                 sb.AppendFormat("Recent Trend (~90s): {0}\r\n", stats.GetFan2Sparkline());
             }
@@ -561,15 +574,15 @@ namespace MiniFanControl
             {
                 sb.AppendFormat("Calibrated Hardware Ceiling: ~{0} RPM\r\n", ratedMaxRpm);
             }
-            if (NvmeTemp > 0)
+            if (!desktop && NvmeTemp > 0)
             {
                 sb.AppendFormat("• NVMe Thermal Coupling: Active (M.2 Temp: {0}°C)\r\n", NvmeTemp);
             }
-            sb.Append("Left-click to spotlight Sys Fan on big graph • Right-click to reset peaks.");
+            sb.Append("Left-click to spotlight on Live Trend • Right-click to reset peaks.");
             return sb.ToString();
         }
 
-        public string FormatExtraFanTooltip(FanChannelReading fan, DeviceProfile profile = null)
+        public string FormatExtraFanTooltip(FanChannelReading fan, DeviceProfile profile = null, string thermalTargetSummary = null, bool isDesktopSystem = false)
         {
             StringBuilder sb = new StringBuilder();
             string label = !string.IsNullOrEmpty(fan.Label) ? fan.Label : string.Format("AUX FAN {0}", fan.FanId);
@@ -593,7 +606,12 @@ namespace MiniFanControl
             }
             sb.AppendFormat("• Control State: {0}\r\n",
                 !fan.IsWritable ? "Read-Only Telemetry" : (fan.IsManual ? "Active Software PWM" : "Motherboard / BIOS Auto"));
-            if (StorageMaxTemp > 0)
+            if (!string.IsNullOrEmpty(thermalTargetSummary))
+            {
+                sb.AppendFormat("• Temperature Target: {0}\r\n", thermalTargetSummary);
+            }
+            bool desktop = isDesktopSystem || IsDiscreteGpu;
+            if (!desktop && StorageMaxTemp > 0)
             {
                 sb.AppendFormat("• Storage Thermal Context: NVMe {0}°C{1}\r\n",
                     NvmeTemp,

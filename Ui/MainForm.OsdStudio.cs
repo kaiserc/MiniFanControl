@@ -306,6 +306,8 @@ namespace MiniFanControl
                     if (_modeButtons[i] != null) _modeButtons[i].Visible = visible;
                 }
             }
+            if (_fanTargetLabel != null) _fanTargetLabel.Visible = visible;
+            if (_fanTargetCombo != null) _fanTargetCombo.Visible = visible;
             if (_customLabel != null) _customLabel.Visible = visible;
             if (_customModeCombo != null) _customModeCombo.Visible = visible;
             if (_activateCustomBtn != null) _activateCustomBtn.Visible = visible;

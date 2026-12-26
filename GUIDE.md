@@ -228,7 +228,7 @@ MiniFanControl features a custom high-contrast interface designed for maximum re
 - **Animated Glowing Fan Logo**: Indicates real-time monitoring activity. Clicking the logo opens the **About** dialog.
 - **Hardware Badge**: Displays the detected PC product model and processor (e.g., `NucBox K12 • Ryzen 7 8845HS` or `Ryzen AI 9 HX 370`). Clicking the badge opens the **Detected Hardware & Multi-Model Info** dialog.
 - **Subtitle**: Displays active EC register mapping profile, system-wide mutex state, and architecture.
-- **Basic / Advanced Mode Toggle (`◉ Basic` / `✦ Advanced`)**: 1-click progressive disclosure switch — **Basic Mode** simplifies the dashboard to 3 large hero tiles (`CPU`, `APU FAN`, `SYS FAN`) plus prominent **Calibrate Fans** and **Auto-Tune** controls, while **Advanced Mode** reveals all 8 silicon/storage tiles, Live Trend, Live Perf, OSD Studio, and manual PWM sliders.
+- **Basic / Advanced Mode Toggle (`◉ Basic` / `✦ Advanced`)**: 1-click progressive disclosure switch — **Basic Mode** simplifies the dashboard to hero tiles for **CPU + all active fans** plus prominent **Calibrate Fans** and **Auto-Tune** controls, while **Advanced Mode** reveals the full silicon, storage, power, chassis, and dedicated **FPS** telemetry grid, Live Trend, Live Perf, OSD Studio, and manual PWM sliders.
 - **Tools & Drivers ▾ Dropdown**: Quick access to fan calibration, 1-click versioned curve JSON import/export (`profiles/curves/`), hardware probe exporter, demo simulation mode, global hotkeys toggle, and official GMKtec/AMD driver download pages.
 - **Theme Switcher**: Cycles through six carefully tuned themes (matching the `Theme` setting `0..5`):
   - **System Auto**: Automatically follows Windows light/dark system preference.
@@ -261,13 +261,14 @@ Directly below the primary gauge boxes, MiniFanControl renders a high-density ha
 
 - **Basic vs. Advanced Dashboard Mode**:
   - **Basic Mode**: Displays **CPU Temp** plus **all active fans** (`1–2` fans in 1 row of 2–3 tiles, `3` fans in 1 row of 4 tiles, `4–6` fans across 2 rows), alongside the guided curve tabs, presets, **`✨ Auto-Tune`**, and **`🎯 Calibrate Fans (3-Pass)`**.
-  - **Advanced Mode**: Adds GPU/iGPU, DDR4/DDR5 RAM, NVMe/SATA Storage, Power/Total Power, Chassis/PCH/VRM tiles, Live Trend & Live Perf graphs, OSD Studio, and Manual Fan Sliders.
+  - **Advanced Mode**: Adds GPU/iGPU, DDR4/DDR5 RAM, NVMe/SATA Storage, Power/Total Power, dedicated **CHASSIS** (board ambient, VRM, PCH — cleanly separated from FPS), and dedicated **FPS** (live FPS, frametime ms, Frame Gen badge, `1%`/`0.1%` lows, Display Latency, active game & flip mode, plus Standby state) tiles arranged edge-to-edge with all cooling fans grouped on the fan row(s), along with Live Trend & Live Perf graphs, OSD Studio, and Manual Fan Sliders.
   - **Desktop Extended Telemetry (Advanced Mode, Desktop Only)**: On discrete-GPU / Nuvoton desktop PCs (Mini PCs keep their original APU/iGPU layout untouched), the **POWER** box upgrades to **`TOTAL POWER`** (summing AMD RAPL CPU Package Power + GPU Board Power + RAM + NVMe, plus live ATX `+12V / +5V / +3.3V` rails and `Vcore / VSOC`), the **GPU** box surfaces **Hotspot, VRAM Temp, GPU Fan RPM/%, Watts, and mV** (plus an optional `GPU Fan` RPM trace on Live Trend), the **CPU** box adds **CPU W + Vcore/VSOC** (and Socket Temp in tooltip), and the **CHASSIS** box adds **Chipset / PCH Temp** with desktop `55°C / 65°C` warning thresholds.
 
 > **Interactive Feature**: 
-> - **Click any box** to spotlight that metric in the live telemetry trend graph and highlight its trendline.
-> - **Click to reset peaks**: Clicking a temperature or power box resets its session peak tracker.
-> - **Rich Tooltips**: Hover over any box to inspect session statistics (Min / Avg / Peak) and exact hardware sensor origin.
+> - **Click any sensor/fan box** to spotlight that metric in **Live Trend** (click again to jump to its fan curve tab).
+> - **Click the `FPS` box** to toggle cleanly between **Live Perf** and **Live Trend**.
+> - **Right-click any box** to reset session Min / Avg / Peak trackers.
+> - **Rich Tooltips**: Hover over any box to inspect session statistics (Min / Avg / Peak), live sparkline, and exact hardware sensor origin.
 
 ### Built-In Thermal Modes & Custom Fan Curves
 
@@ -288,6 +289,7 @@ Mini PC cooling architectures can be controlled via built-in BIOS modes or custo
   - Drag points directly on the curve canvas to shape your target response curve.
   - Click **`Use Curve`** to activate the profile.
   - Use **`⬇ Import`** and **`⬆ Export`** (or **Tools & Drivers ▾**) to share curves as strict versioned JSON (`schemaVersion: 1`, starter library in `profiles/curves/`). Imported non-zero points are automatically clamped up to your machine's local calibrated anti-stall floor.
+  - **Per-Fan Temperature `Target:` Selector**: Every fan tab (`CPU/APU Fan`, `Sys Fan`, and `Fan 3–6`) has a **`Target:`** dropdown on the curve toolbar so you can choose which temperature sensor drives that fan (`Auto`, `CPU`, `GPU`, `CPU / GPU (Max)`, `Chassis Ambient`, `VRM / Chipset`, `RAM (DDR5)`, `RAM & NVMe`, `NVMe SSD`, `SATA HDD`, or `Storage (Max)`). `Auto` uses sensible hardware defaults — **`CPU`** for desktop CPU Fan and **`CPU / GPU`** for desktop chassis fans (never assuming NVMe on a desktop header), while preserving **`CPU / iGPU`** and **`RAM & NVMe`** / **`Storage`** on Mini PCs and NAS systems. Selections persist per fan (`Fan1ThermalSource`–`Fan6ThermalSource` in `minifancontrol.cfg`) and sync automatically to `MiniFanControlService`.
   - **Strict Per-Fan Tab Isolation**: Every curve button (`Balanced`, `Performance`, `Silent`, `AI Workload`, `Use Curve`, `+ New`, **`✨ Auto-Tune`**, and point drags) applies **only to the currently selected fan tab** (`CPU/APU Fan`, `Sys Fan`, or `Fan 3–6`), and each fan's assigned profile and custom curve points persist independently across restarts (`Fan3Mode`–`Fan6Mode` and `CustomProfileJson` `fan3`–`fan6`).
   - The software applies a **4°C asymmetric cooldown hysteresis buffer** so fan speeds do not rapidly oscillate under intermittent burst workloads.
 

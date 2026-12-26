@@ -3347,10 +3347,10 @@ namespace MiniFanControl
                     int advStatusHBack96 = mf.TestStatusCardPanel != null ? mf.TestStatusCardPanel.Height : 0;
 
                     mainFormDpiOk = Math.Abs(sc150 - 1.5f) < 0.001f
-                        && advStatusH150 == DpiScaler.Scale(254, 1.5f)
+                        && advStatusH150 == DpiScaler.Scale(368, 1.5f)
                         && basicStatusH150 == DpiScaler.Scale(144, 1.5f)
                         && disjoint150
-                        && advStatusHBack96 == 254;
+                        && advStatusHBack96 == 368;
                 }
 
                 // 5) CapFrameXOverlayForm DPI-scaled rendering (Pixel-unit fonts + 150% DPI scale)
@@ -6206,6 +6206,281 @@ namespace MiniFanControl
             Check(desktopExtTelOk,
                 "Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total Power & Mini PC Preservation)",
                 desktopExtTelDetail);
+
+            // Dedicated FPS Tile & Pure CHASSIS Split Verification (All Fan Counts 1..6 + Tooltip + Live Perf Activation)
+            bool fpsSplitOk = false;
+            string fpsSplitDetail = "";
+            try
+            {
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1100, 1080);
+                        mf.TestSetBasicDashboardMode(false);
+
+                        // A. Active FPS state: CHASSIS must strictly show thermals (NO FPS), FPS tile shows FPS/frametime/lows/latency/process
+                        FanStatus activeFpsSt = new FanStatus
+                        {
+                            CpuTemp = 62,
+                            GpuTemp = 54,
+                            IsDiscreteGpu = true,
+                            AmbientTemp = 44,
+                            PchTemp = 52,
+                            VrmTemp = 58,
+                            RtssFps = 144,
+                            RtssFrametimeMs = 6.9,
+                            RtssP1LowFps = 112,
+                            RtssP01LowFps = 89,
+                            DisplayLatencyMs = 11.4,
+                            PresentFlipMode = "Indep. Flip",
+                            RtssProcessName = "Cyberpunk2077",
+                            FrameGenSummary = "FSR FG",
+                            EtwLatencyActive = true,
+                            Fan1Rpm = 900,
+                            Fan2Rpm = 750
+                        };
+                        mf.TestUpdateTelemetryWithStatus(activeFpsSt);
+
+                        bool chassisNoFps = mf.TestAmbientTile != null
+                            && mf.TestAmbientTile.Title == "CHASSIS"
+                            && mf.TestAmbientTile.SubText.IndexOf("FPS", StringComparison.OrdinalIgnoreCase) < 0
+                            && mf.TestAmbientTile.DetailText.IndexOf("FPS", StringComparison.OrdinalIgnoreCase) < 0
+                            && mf.TestAmbientTile.SubText.Contains("PCH 52")
+                            && mf.TestAmbientTile.DetailText.Contains("VRM 58");
+
+                        bool fpsTileActiveOk = mf.TestFpsTile != null
+                            && mf.TestFpsTile.Visible
+                            && mf.TestFpsTile.Title == "FPS"
+                            && mf.TestFpsTile.ValueText == "144 FPS"
+                            && mf.TestFpsTile.SubText.Contains("6.9 ms")
+                            && mf.TestFpsTile.SubText.Contains("FSR FG")
+                            && mf.TestFpsTile.DetailText.Contains("1% 112")
+                            && mf.TestFpsTile.DetailText.Contains("0.1% 89")
+                            && mf.TestFpsTile.DetailText.Contains("Lat 11.4ms")
+                            && mf.TestFpsTile.DetailText2.Contains("Cyberpunk2077")
+                            && mf.TestFpsTile.DetailText2.Contains("Indep. Flip");
+
+                        string fpsTip = mf.TestResolveTooltipText(mf.TestFpsTile);
+                        bool fpsTipOk = !string.IsNullOrEmpty(fpsTip)
+                            && fpsTip.Contains("144 FPS")
+                            && fpsTip.Contains("Cyberpunk2077")
+                            && fpsTip.Contains("Live Perf");
+
+                        // Paint both tiles to verify zero GDI exceptions
+                        using (Bitmap bmp = new Bitmap(Math.Max(1, mf.TestFpsTile.Width), Math.Max(1, mf.TestFpsTile.Height)))
+                        {
+                            mf.TestFpsTile.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                        }
+
+                        // B. Clicking FPS tile opens Live Perf in narrow mode; clicking again returns to Live Trend (never a fan curve tab)
+                        mf.TestSelectCurveFanTab(2); // Simulate user previously viewing Sys Fan 2
+                        mf.TestActivateTelemetryTile(15);
+                        bool clickOpensPerf = mf.TestShowingPerfGraph && mf.TestFpsTile.IsSpotlit && !mf.TestCurveCanvas.Visible;
+                        mf.TestActivateTelemetryTile(15);
+                        bool secondClickClosesPerf = !mf.TestShowingPerfGraph && mf.TestLiveCanvas.Visible && !mf.TestCurveCanvas.Visible;
+
+                        // C. Idle / Standby state: FPS tile renders "-- FPS" and "Standby"
+                        FanStatus idleFpsSt = activeFpsSt;
+                        idleFpsSt.RtssFps = 0;
+                        idleFpsSt.RtssFrametimeMs = 0;
+                        idleFpsSt.RtssProcessName = "";
+                        mf.TestUpdateTelemetryWithStatus(idleFpsSt);
+                        bool fpsStandbyOk = mf.TestFpsTile.ValueText == "-- FPS"
+                            && mf.TestFpsTile.SubText == "Standby";
+
+                        // D. Verify zero tile overlaps & clean full-row layout across 1, 2, 3, 4, 5, and 6 fan configs
+                        Func<bool> visibleTilesDisjointAndInCard = delegate
+                        {
+                            List<TelemetryTileControl> vis = new List<TelemetryTileControl>();
+                            foreach (System.Windows.Forms.Control c in mf.TestStatusCardPanel.Controls)
+                            {
+                                TelemetryTileControl t = c as TelemetryTileControl;
+                                if (t != null && t.Visible) vis.Add(t);
+                            }
+                            for (int i = 0; i < vis.Count; i++)
+                            {
+                                if (vis[i].Left < 0 || vis[i].Right > mf.TestStatusCardPanel.Width || vis[i].Bottom > mf.TestStatusCardPanel.Height)
+                                    return false;
+                                for (int j = i + 1; j < vis.Count; j++)
+                                {
+                                    if (vis[i].Bounds.IntersectsWith(vis[j].Bounds))
+                                        return false;
+                                }
+                            }
+                            return mf.TestModeCardPanel.Top > mf.TestStatusCardPanel.Bottom;
+                        };
+
+                        mf.TestSetHasDualFans(false);
+                        mf.TestSetVisibleExtraFanCount(0);
+                        bool cfg1Ok = mf.TestStatusCardPanel.Height == 254 && mf.TestFpsTile.Visible && visibleTilesDisjointAndInCard();
+
+                        mf.TestSetHasDualFans(true);
+                        mf.TestSetVisibleExtraFanCount(0);
+                        bool cfg2Ok = mf.TestStatusCardPanel.Height == 368 && mf.TestFpsTile.Visible && visibleTilesDisjointAndInCard();
+
+                        mf.TestSetVisibleExtraFanCount(1);
+                        bool cfg3Ok = mf.TestStatusCardPanel.Height == 368
+                            && mf.TestPowerTile.Top == mf.TestAmbientTile.Top
+                            && mf.TestAmbientTile.Top == mf.TestFpsTile.Top
+                            && mf.TestFan1Tile.Top == mf.TestFan2Tile.Top
+                            && mf.TestFan2Tile.Top == mf.TestExtraFanTiles[0].Top
+                            && visibleTilesDisjointAndInCard();
+
+                        mf.TestSetVisibleExtraFanCount(2);
+                        bool cfg4Ok = mf.TestStatusCardPanel.Height == 368 && visibleTilesDisjointAndInCard();
+
+                        mf.TestSetVisibleExtraFanCount(3);
+                        bool cfg5Ok = mf.TestStatusCardPanel.Height == 368 && visibleTilesDisjointAndInCard();
+
+                        mf.TestSetVisibleExtraFanCount(4);
+                        bool cfg6Ok = mf.TestStatusCardPanel.Height == 481 && visibleTilesDisjointAndInCard();
+
+                        bool allCfgsOk = cfg1Ok && cfg2Ok && cfg3Ok && cfg4Ok && cfg5Ok && cfg6Ok;
+                        fpsSplitOk = chassisNoFps && fpsTileActiveOk && fpsTipOk && clickOpensPerf && secondClickClosesPerf && fpsStandbyOk && allCfgsOk;
+                        fpsSplitDetail = string.Format("ChassisPure={0}, FpsActive={1}, Tip={2}, ClickPerf={3}/{4}, Standby={5}, Cfgs1..6={6}/{7}/{8}/{9}/{10}/{11}",
+                            chassisNoFps, fpsTileActiveOk, fpsTipOk, clickOpensPerf, secondClickClosesPerf, fpsStandbyOk,
+                            cfg1Ok, cfg2Ok, cfg3Ok, cfg4Ok, cfg5Ok, cfg6Ok);
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+            }
+            catch (Exception ex) { fpsSplitDetail = ex.Message; }
+            Check(fpsSplitOk,
+                "Dedicated FPS Tile & Pure CHASSIS Split (Live Perf Click, Tooltips, Standby & 1..6 Fan Full-Width Grid)",
+                fpsSplitDetail);
+
+            // Per-Fan Temperature Target Selection, Desktop Non-NVMe Defaults & Settings Persistence
+            bool fanTargetOk = false;
+            string fanTargetDetail = "";
+            try
+            {
+                // A. Desktop Nuvoton metadata defaults: CPU Fan -> CpuOnly; SYS FAN 2 & Extra -> CpuGpu (never RamAndNvme)
+                SuperIoChipSpec nctSpec = new SuperIoChipSpec { Vendor = SuperIoVendor.NuvotonNct6687Dr };
+                string l1, l2, l3;
+                FanChannelRole r1, r2, r3;
+                FanThermalSource s1, s2, s3;
+                HardwareBackend.GetSuperIoChannelMetadata(nctSpec, 1, 1, out l1, out r1, out s1);
+                HardwareBackend.GetSuperIoChannelMetadata(nctSpec, 4, 2, out l2, out r2, out s2);
+                HardwareBackend.GetSuperIoChannelMetadata(nctSpec, 6, 3, out l3, out r3, out s3);
+                bool nuvotonDefaultsOk = (s1 == FanThermalSource.CpuOnly) && (s2 == FanThermalSource.CpuGpu) && (s3 == FanThermalSource.CpuGpu);
+
+                // B. Resolution matrix across desktop targets (CPU, GPU, CPU/GPU, Chassis, VRM/PCH, RAM, NVMe) vs Mini PC default
+                DateTime now = DateTime.UtcNow;
+                FanStatus deskProbe = new FanStatus
+                {
+                    CpuTemp = 58,
+                    GpuTemp = 66,
+                    IsDiscreteGpu = true,
+                    AmbientTemp = 44,
+                    VrmTemp = 55,
+                    PchTemp = 61,
+                    DdrTemp = 45,
+                    DdrSampledUtc = now,
+                    NvmeTemp = 53,
+                    NvmeSampledUtc = now,
+                    Fan1Rpm = 514,
+                    Fan2Rpm = 514,
+                    Fan2Pct = 24,
+                    SampledUtc = now
+                };
+                int apuMax = Math.Max(deskProbe.CpuTemp, deskProbe.GpuTemp);
+                string lbl;
+                int tDeskCpu = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.Auto, true, 1);
+                bool d1Ok = (tDeskCpu == 58 && lbl == "CPU");
+                int tDeskSys = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.Auto, true, 2);
+                bool d2Ok = (tDeskSys == 66 && lbl == "GPU"); // Desktop Fan 2 tracks CPU/GPU Max, NEVER NVMe!
+                int tGpuOnly = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.GpuOnly, true, 2);
+                bool gpuOnlyOk = (tGpuOnly == 66 && lbl == "GPU");
+                int tChassis = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.ChassisAmbient, true, 2);
+                bool chassisOk = (tChassis == 44 && lbl == "Chassis");
+                int tVrmPch = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.VrmOrPch, true, 2);
+                bool vrmPchOk = (tVrmPch == 61 && lbl == "PCH");
+                int tRamOnly = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.RamOnly, true, 2);
+                bool ramOnlyOk = (tRamOnly == 45 && lbl == "RAM");
+                int tNvmeExp = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.NvmeMax, true, 2);
+                bool nvmeExpOk = (tNvmeExp == 53 && lbl == "NVMe");
+                int tMiniSys = FanControllerService.ResolveChannelThermalSource(null, deskProbe, apuMax, true, now, out lbl, FanThermalSource.Auto, false, 2);
+                bool miniPreservedOk = (tMiniSys == 53 && lbl == "NVMe");
+
+                // C. AppSettings round-trip for Fan1ThermalSource..Fan6ThermalSource
+                AppSettings sOut = new AppSettings();
+                sOut.SetFanThermalSource(1, FanThermalSource.CpuOnly);
+                sOut.SetFanThermalSource(2, FanThermalSource.GpuOnly);
+                sOut.SetFanThermalSource(3, FanThermalSource.ChassisAmbient);
+                sOut.SetFanThermalSource(4, FanThermalSource.VrmOrPch);
+                string[] cfgLines = new string[]
+                {
+                    "Fan1ThermalSource=" + sOut.GetFanThermalSource(1),
+                    "Fan2ThermalSource=" + sOut.GetFanThermalSource(2),
+                    "Fan3ThermalSource=" + sOut.GetFanThermalSource(3),
+                    "Fan4ThermalSource=" + sOut.GetFanThermalSource(4)
+                };
+                AppSettings sIn = new AppSettings();
+                bool parsedOk = sIn.TryParseLines(cfgLines, null, null, new List<FanCurveProfile>())
+                    && sIn.GetFanThermalSource(1) == FanThermalSource.CpuOnly
+                    && sIn.GetFanThermalSource(2) == FanThermalSource.GpuOnly
+                    && sIn.GetFanThermalSource(3) == FanThermalSource.ChassisAmbient
+                    && sIn.GetFanThermalSource(4) == FanThermalSource.VrmOrPch
+                    && sIn.GetFanThermalSource(5) == FanThermalSource.Auto;
+
+                // D. UI verification: Desktop SYS FAN 2 tile & tooltip do NOT mention NVMe, and Target combo switches per fan tab
+                bool uiTargetOk = false;
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1100, 1080);
+                        mf.TestSetBasicDashboardMode(false);
+                        mf.TestUpdateTelemetryWithStatus(deskProbe);
+
+                        string f2Sub = mf.TestFan2Tile != null ? mf.TestFan2Tile.SubText : "";
+                        string f2Tip = mf.TestResolveTooltipText(mf.TestFan2Tile);
+                        bool noNvmeOnDesktop = f2Sub.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) < 0
+                            && f2Sub.Contains("GPU 66")
+                            && f2Tip.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) < 0
+                            && f2Tip.Contains("Temperature Target:");
+
+                        mf.TestSelectCurveFanTab(2);
+                        mf.TestSetFanThermalSource(2, FanThermalSource.ChassisAmbient);
+                        mf.TestUpdateTelemetryWithStatus(deskProbe);
+                        bool switchedToChassis = mf.TestFan2Tile.SubText.Contains("Chassis 44")
+                            && mf.TestGetFanThermalSource(2) == FanThermalSource.ChassisAmbient;
+
+                        // Toolbar non-overlap check including new Target dropdown
+                        Rectangle tgtB = mf.TestFanTargetCombo != null ? mf.TestFanTargetCombo.Bounds : Rectangle.Empty;
+                        Rectangle cboB = mf.TestCustomModeCombo != null ? mf.TestCustomModeCombo.Bounds : Rectangle.Empty;
+                        bool toolbarClean = !tgtB.IsEmpty && !tgtB.IntersectsWith(cboB) && tgtB.Right < cboB.Left;
+
+                        uiTargetOk = noNvmeOnDesktop && switchedToChassis && toolbarClean;
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+
+                fanTargetOk = nuvotonDefaultsOk && d1Ok && d2Ok && gpuOnlyOk && chassisOk && vrmPchOk && ramOnlyOk && nvmeExpOk && miniPreservedOk && parsedOk && uiTargetOk;
+                fanTargetDetail = string.Format("Nuvoton={0}, Resolve={1}/{2}/{3}/{4}/{5}/{6}/{7}, MiniPreserved={8}, Cfg={9}, UI={10}",
+                    nuvotonDefaultsOk, d1Ok, d2Ok, gpuOnlyOk, chassisOk, vrmPchOk, ramOnlyOk, nvmeExpOk, miniPreservedOk, parsedOk, uiTargetOk);
+            }
+            catch (Exception ex) { fanTargetDetail = ex.Message; }
+            Check(fanTargetOk,
+                "Per-Fan Temperature Target Selector, Desktop Non-NVMe Defaults & Settings Persistence",
+                fanTargetDetail);
         }
     }
 }

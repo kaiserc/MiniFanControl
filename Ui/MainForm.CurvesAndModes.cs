@@ -363,6 +363,145 @@ namespace MiniFanControl
             return _apuProfile ?? _builtInProfiles[0];
         }
 
+        private static readonly FanThermalSource[] FanTargetOptions = new FanThermalSource[]
+        {
+            FanThermalSource.Auto,
+            FanThermalSource.CpuOnly,
+            FanThermalSource.GpuOnly,
+            FanThermalSource.CpuGpu,
+            FanThermalSource.ChassisAmbient,
+            FanThermalSource.VrmOrPch,
+            FanThermalSource.RamOnly,
+            FanThermalSource.RamAndNvme,
+            FanThermalSource.NvmeMax,
+            FanThermalSource.HddMax,
+            FanThermalSource.StorageMax
+        };
+
+        private bool IsDesktopThermalPlatform(FanStatus st)
+        {
+            return st.IsDiscreteGpu || (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
+        }
+
+        private FanChannelDescriptor GetFanChannelDescriptor(int fanId)
+        {
+            if (!_demoMode && _hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
+                return _hw.Profile.GetFanChannel(fanId);
+            if (_demoMode && _demo != null && _demo.SimulatedFanCount > 2)
+            {
+                FanChannelDescriptor[] sim = _demo.GetSimulatedFanChannels();
+                if (sim != null)
+                {
+                    for (int i = 0; i < sim.Length; i++)
+                    {
+                        if (sim[i] != null && sim[i].FanId == fanId) return sim[i];
+                    }
+                }
+            }
+            return null;
+        }
+
+        private int ResolveFanThermalTarget(int fanId, FanStatus st, int effectiveApuTemp, out string sourceLabel)
+        {
+            bool desktop = IsDesktopThermalPlatform(st);
+            FanChannelDescriptor desc = GetFanChannelDescriptor(fanId);
+            FanThermalSource userOverride = _settings.GetFanThermalSource(fanId);
+            DateTime nowUtc = st.SampledUtc != DateTime.MinValue ? st.SampledUtc : DateTime.UtcNow;
+            return FanControllerService.ResolveChannelThermalSource(
+                desc, st, effectiveApuTemp, _settings.SysIncludeDdrTemp, nowUtc, out sourceLabel, userOverride, desktop, fanId);
+        }
+
+        private string FormatFanThermalTargetSummary(int fanId, FanStatus st)
+        {
+            bool desktop = IsDesktopThermalPlatform(st);
+            FanChannelDescriptor desc = GetFanChannelDescriptor(fanId);
+            FanThermalSource sel = _settings.GetFanThermalSource(fanId);
+            FanThermalSource defSrc = FanControllerService.ResolveDefaultThermalSource(fanId, desc, desktop);
+            string liveSrc;
+            int liveTemp = ResolveFanThermalTarget(fanId, st, Math.Max(st.CpuTemp, st.GpuTemp), out liveSrc);
+            string cfgLabel = (sel == FanThermalSource.Auto)
+                ? string.Format("Auto ({0})", FanChannelDescriptor.GetThermalSourceLabel(defSrc))
+                : FanChannelDescriptor.GetThermalSourceLabel(sel);
+            if (liveTemp > 0 && !string.IsNullOrEmpty(liveSrc))
+            {
+                return string.Format("{0} — Live {1} {2}{3}",
+                    cfgLabel, liveSrc, TelemetrySessionStats.ToDisplayTemp(liveTemp, _useFahrenheit), TelemetrySessionStats.TempUnit(_useFahrenheit));
+            }
+            return cfgLabel;
+        }
+
+        private static string FormatShortThermalSourceLabel(FanThermalSource src)
+        {
+            switch (src)
+            {
+                case FanThermalSource.CpuOnly: return "CPU";
+                case FanThermalSource.GpuOnly: return "GPU";
+                case FanThermalSource.CpuGpu: return "CPU / GPU";
+                case FanThermalSource.ChassisAmbient: return "Chassis";
+                case FanThermalSource.VrmOrPch: return "VRM / PCH";
+                case FanThermalSource.RamOnly: return "RAM";
+                case FanThermalSource.RamAndNvme: return "RAM & NVMe";
+                case FanThermalSource.NvmeMax: return "NVMe";
+                case FanThermalSource.HddMax: return "SATA HDD";
+                case FanThermalSource.StorageMax: return "Storage";
+                default: return "Auto";
+            }
+        }
+
+        private void PopulateFanTargetCombo()
+        {
+            if (_fanTargetCombo == null) return;
+            int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
+            bool desktop = IsDesktopThermalPlatform(_lastStatus);
+            FanChannelDescriptor desc = GetFanChannelDescriptor(editFanId);
+            FanThermalSource defaultSrc = FanControllerService.ResolveDefaultThermalSource(editFanId, desc, desktop);
+            FanThermalSource currentSel = _settings.GetFanThermalSource(editFanId);
+
+            _suppressTargetComboEvent = true;
+            _fanTargetCombo.Items.Clear();
+            int selIdx = 0;
+            for (int i = 0; i < FanTargetOptions.Length; i++)
+            {
+                FanThermalSource opt = FanTargetOptions[i];
+                string text = (opt == FanThermalSource.Auto)
+                    ? string.Format("Auto ({0})", FormatShortThermalSourceLabel(defaultSrc))
+                    : FanChannelDescriptor.GetThermalSourceLabel(opt);
+                _fanTargetCombo.Items.Add(text);
+                if (opt == currentSel) selIdx = i;
+            }
+            if (_fanTargetCombo.Items.Count > 0)
+                _fanTargetCombo.SelectedIndex = selIdx;
+            _suppressTargetComboEvent = false;
+        }
+
+        private void OnFanTargetComboSelected(object sender, EventArgs e)
+        {
+            if (_suppressTargetComboEvent || _fanTargetCombo == null) return;
+            int idx = _fanTargetCombo.SelectedIndex;
+            if (idx < 0 || idx >= FanTargetOptions.Length) return;
+            int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
+            FanThermalSource chosen = FanTargetOptions[idx];
+            SetFanThermalSourceTarget(editFanId, chosen);
+        }
+
+        private void SetFanThermalSourceTarget(int fanId, FanThermalSource chosen)
+        {
+            if (fanId < 1 || fanId > 6) return;
+            _settings.SetFanThermalSource(fanId, chosen);
+            if (_controller != null) _controller.SetFanThermalSource(fanId, chosen);
+            SaveSettings();
+            if (_statusBarLabel != null)
+            {
+                string fanName = fanId >= 3 ? GetExtraFanShortLabel(fanId) : (fanId == 2 ? SecondaryFanDisplayName : PrimaryFanDisplayName);
+                FanChannelDescriptor desc = GetFanChannelDescriptor(fanId);
+                FanThermalSource eff = chosen == FanThermalSource.Auto
+                    ? FanControllerService.ResolveDefaultThermalSource(fanId, desc, IsDesktopThermalPlatform(_lastStatus))
+                    : chosen;
+                _statusBarLabel.Text = string.Format("✓ {0} temperature target set to {1}", fanName, FanChannelDescriptor.GetThermalSourceLabel(eff));
+            }
+            RefreshStatus();
+        }
+
         private void PopulateCustomCombo()
         {
             _suppressComboEvent = true;
@@ -378,6 +517,7 @@ namespace MiniFanControl
             if (_customModeCombo.Items.Count > 0)
                 _customModeCombo.SelectedIndex = selIdx;
             _suppressComboEvent = false;
+            PopulateFanTargetCombo();
             UpdateCustomRowButtons();
             UpdateCurveTabStyles();
             UpdateCurveHint();

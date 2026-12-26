@@ -160,6 +160,10 @@ namespace MiniFanControl
                 controller.SetExtraSoftMaxPct(3 + ei, newSettings.ExtraSoftMaxPct[ei]);
                 controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(newSettings.ExtraAvoidBands[ei]));
             }
+            for (int fi = 1; fi <= 6; fi++)
+            {
+                controller.SetFanThermalSource(fi, newSettings.GetFanThermalSource(fi));
+            }
             if (nextApu != null) controller.SetProfileTarget(nextApu, false);
             if (nextSys != null) controller.SetProfileTarget(nextSys, true);
             for (int ei = 0; ei < newSettings.ExtraModeNames.Length; ei++)
@@ -291,6 +295,10 @@ namespace MiniFanControl
                 {
                     controller.SetExtraSoftMaxPct(3 + ei, settings.ExtraSoftMaxPct[ei]);
                     controller.SetExtraAvoidBands(3 + ei, FanControllerService.ParseAvoidBands(settings.ExtraAvoidBands[ei]));
+                }
+                for (int fi = 1; fi <= 6; fi++)
+                {
+                    controller.SetFanThermalSource(fi, settings.GetFanThermalSource(fi));
                 }
                 if (apuProf != null) controller.SetProfileTarget(apuProf, false);
                 if (sysProf != null) controller.SetProfileTarget(sysProf, true);

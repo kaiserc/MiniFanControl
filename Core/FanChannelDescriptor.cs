@@ -20,7 +20,11 @@ namespace MiniFanControl
         NvmeMax = 3,
         HddMax = 4,
         StorageMax = 5,
-        ChassisAmbient = 6
+        ChassisAmbient = 6,
+        CpuOnly = 7,
+        GpuOnly = 8,
+        RamOnly = 9,
+        VrmOrPch = 10
     }
 
     /// <summary>
@@ -82,12 +86,16 @@ namespace MiniFanControl
         {
             switch (src)
             {
-                case FanThermalSource.CpuGpu: return "CPU / iGPU";
-                case FanThermalSource.RamAndNvme: return "RAM & NVMe";
-                case FanThermalSource.NvmeMax: return "NVMe Max";
-                case FanThermalSource.HddMax: return "SATA HDD Max";
-                case FanThermalSource.StorageMax: return "Storage (NVMe+HDD)";
+                case FanThermalSource.CpuOnly: return "CPU";
+                case FanThermalSource.GpuOnly: return "GPU";
+                case FanThermalSource.CpuGpu: return "CPU / GPU (Max)";
                 case FanThermalSource.ChassisAmbient: return "Chassis Ambient";
+                case FanThermalSource.VrmOrPch: return "VRM / Chipset";
+                case FanThermalSource.RamOnly: return "RAM (DDR5)";
+                case FanThermalSource.RamAndNvme: return "RAM & NVMe";
+                case FanThermalSource.NvmeMax: return "NVMe SSD";
+                case FanThermalSource.HddMax: return "SATA HDD";
+                case FanThermalSource.StorageMax: return "Storage (Max)";
                 default: return "Auto";
             }
         }
