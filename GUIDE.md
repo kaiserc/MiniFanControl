@@ -563,7 +563,7 @@ For power users, scripting, task schedulers, and headless servers, `minifan-help
 .\minifan-helper.exe validate-profiles
 .\minifan-helper.exe soak --seconds 10
 
-# Execute the 210-point automated hardware safety & curve verification suite
+# Execute the 215-point automated hardware safety & curve verification suite
 .\minifan-helper.exe test
 ```
 
