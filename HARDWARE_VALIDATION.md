@@ -86,7 +86,7 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 - **Nuvoton Banked `0x4E` (`NCT6798D`, `NCT6799D`, `NCT6701D`, `NCT6797D`, `NCT6796D(-R)`, `NCT6795D`, `NCT6791D`–`6793D`, `NCT6779D` — ASUS / ASRock / Gigabyte):**
   - Verifies Vendor ID `0x5CA3` at `0x804F/0x004F` (non-floating HWM check on `NCT6701D`), decodes 13-bit fan counters (`1.35e6 / count`) across up to 7 headers, and snapshots/restores exact BIOS SmartFan IV control mode registers (`0x102..0xB02`) and duty outputs.
 - **Desktop 4-Pin PWM Calibration & Per-Fan Tab Isolation:**
-  - Sweeps down to `5%`, `8%`, and `10%` PWM with a `5%` calibrated floor minimum (`MIN_CALIBRATED_FLOOR_PCT = 5`), uses desktop-aware idle power thresholds (`≥90 W` or `30%` TGP on discrete-GPU desktops vs. `25 W` on Mini PCs), and persists independent per-fan assignments (`Fan3Mode`–`Fan6Mode`) and curves (`CustomProfileJson` `fan3`–`fan6`).
+  - Sweeps down to `5%`, `8%`, and `10%` PWM with a `5%` calibrated floor minimum (`MIN_CALIBRATED_FLOOR_PCT = 5`), uses an `11s / 4.0s`-flat Nuvoton plateau window plus dynamic pre-spin baseline refinement (`UpdatePreSpinBaseline`) for quantized 257-RPM tachometers and heavy 120–140 mm rotors, uses desktop-aware idle power thresholds (`≥90 W` or `30%` TGP on discrete-GPU desktops vs. `25 W` on Mini PCs), and persists independent per-fan assignments (`Fan3Mode`–`Fan6Mode`), thermal targets (`Fan1ThermalSource`–`Fan6ThermalSource`), and curves (`CustomProfileJson` `fan3`–`fan6`).
 
 ---
 

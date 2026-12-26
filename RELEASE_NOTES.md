@@ -1,3 +1,35 @@
+# Release Notes: MiniFanControl v1.9.0 (Desktop AM5 / Nuvoton Super I/O Support, HWiNFO64-Style Live Sensors Table, Detachable Pop-Out Windows, Dedicated FPS Tile, Per-Fan Temp Targets, XDNA NPU Sensors & Standby OLED Default Theme)
+
+**MiniFanControl v1.9.0** is a landmark feature release expanding MiniFanControl from Ryzen Mini PCs and multi-fan NAS systems to full **Desktop AM5 / AM4 / Intel Nuvoton Super I/O** motherboards while adding an **HWiNFO64-style Live Hardware Sensors Table**, **detachable Always-On-Top Pop-Out windows** for Sensors, Live Trend, and Live Perf, a dedicated **`FPS`** tile & per-fan **`Target:`** temperature source selector, live **AMD XDNA / XDNA 2 NPU** monitoring, and the flagship **`Standby OLED`** default theme — verified by **215/215 automated self-tests** with **0 warnings** across `.NET 4.8` and `.NET 10.0-windows`.
+
+## 🖥️ Desktop AM5 / Nuvoton Super I/O Control & Extended Telemetry
+- **Native Nuvoton Super I/O Engine & Tier 2 Safe Pairing (`NCT6687D-R`, `NCT6687D`, `NCT6798D`–`NCT6701D`, Tests #203–#205)**:
+  - Adds datasheet-standard discovery, live telemetry, BIOS SmartFan snapshot/restore, and Tier 2 Per-Channel Safe Pairing for **MSI 800-series AM5/LGA1851 `NCT6687D-R`** (11 headers with BIOS fan-engine handshake `0xCF8`/`0xA01`, live-verified on **MSI MAG X870E TOMAHAWK WIFI + Ryzen 7 9800X3D**), **MSI `NCT6687D`/`NCT6686D`/`NCT6683D`**, and **ASUS/ASRock/Gigabyte banked `0x4E` `NCT6798D`/`NCT6799D`/`NCT6701D`/`NCT6791D`–`NCT6797D`/`NCT6779D`** (13-bit tachometer, up to 7 headers).
+  - Automatically enforces **AIO `PUMP FAN` (Ch2) read-only protection** so pumps are never slowed or stopped during pairing or calibration.
+- **Desktop 4-Pin PWM Calibration & Delayed Coast-Down Handling (Tests #206, #208)**:
+  - Extends calibration down to **`5%`, `8%`, and `10%` PWM** (`MIN_CALIBRATED_FLOOR_PCT = 5%`), adds desktop-aware idle power advisories (`≥90 W` or `30%` TGP on discrete-GPU desktops vs. `25 W` on Mini PCs), widens/resizes `FanCalibrationDialog`, and adds **`UpdatePreSpinBaseline`** + an `11s / 4.0s`-flat Nuvoton plateau window so heavy 120–140 mm desktop fans on quantized 257-RPM tachometers report exact spin-up floors instead of false non-zero hardware floors.
+- **`TOTAL POWER` Box, AMD RAPL, GPU VRAM/Fan & ATX Voltage Rails (Test #210)**:
+  - Adds read-only PawnIO **AMD RAPL `0xC001029B`** CPU Package Power (PPT), discrete-GPU **`TOTAL POWER`** (`CPU + GPU + RAM + NVMe`), AMD ADL2 **GPU VRAM Temp / Fan RPM / Fan % / Hotspot / mV** (up to `650W` board power + optional `GPU Fan` Live Trend trace), and `NCT6687D-R` **Chipset/PCH**, **CPU Socket**, and **ATX `+12V`/`+5V`/`+3.3V`/`Vcore`/`VSOC`** voltage rails — while keeping Mini PC APU/iGPU layouts untouched and minimizing `MiniFanControlService` Gen0 allocations.
+
+## 📊 HWiNFO64-Style Live Hardware Sensors Table, Live Per-Core Boost Clocks, XDNA NPU & Pop-Out Windows
+- **Live Hardware Sensors Table (`● Sensors` Tab & Wide `• Sensors` Dock, Test #213)**:
+  - Zero-flicker **`Sensor | Current | Min | Max | Avg`** table with `Consolas` tabular monospace readouts, live-delta and warning highlights, collapsible hardware sections (`CPU`, `Per-Core Clocks & Usage`, `GPU / iGPU`, `NPU`, `Memory`, `Storage`, `Motherboard & Power Rails`, `Cooling Fans & Targets`, `PresentMon / Frame Pacing`), header **`Simple` / `Full`** toggle (auto-syncing with Basic / Advanced Mode), instant live search filter, **Pause**, **Reset**, **Copy** (TSV), native dark Win11 scrollbars, and orphan-header-free automatic 2-column split (`Cols: Auto / 1 / 2`).
+- **Live Per-Core Boost Clocks & AMD XDNA / XDNA 2 NPU Telemetry (Test #213)**:
+  - Promotes **Peak Core Boost Clock** to the true peak live physical core (`ResolveEffectivePackageCpuClockMhz`) with a 5 s transient latch so clocks never blink in/out, and automatically enables per-core hardware clock probing while the Sensors table is visible.
+  - Detects **`AMD XDNA 2 NPU`** / **`AMD XDNA NPU`** (`PCI 17F0/17F8/1502/1508`) and displays a dedicated collapsible **NPU** section (Utilization + Clock with `Min/Max/Avg`, visible even when power-gated idle at `0%`).
+- **Simultaneous Detachable Pop-Out Windows (`Sensors`, `Live Trend`, `Live Perf`, Tests #213–#214)**:
+  - Detach any combination of **Live Sensors**, **Live Trend**, and **Live Perf** into independent resizable **Always-On-Top** windows (`PerMonitorV2` DPI, live theme sync, automatic re-dock on close, graceful Wide Mode fallback, and click-to-spotlight dashboard tiles).
+
+## 🎛️ Dedicated `FPS` Tile, Per-Fan Temperature `Target:` Selector & `Standby OLED` Default Theme
+- **Dedicated `FPS` Tile & Pure `CHASSIS` Split (Test #211)**:
+  - Separates frame-rate telemetry into its own **`FPS`** tile (hero FPS, Min/Avg/Max, frametime ms, Frame Gen badge, `1%`/`0.1%` lows, Display Latency, active game & flip mode, Standby state) with clean `Live Perf ↔ Live Trend` click toggling, full-width 1–6 fan grids, and **Basic Mode** showing `CPU` + all active fans (Test #207).
+- **Per-Fan Tab Isolation & Selectable `Target:` Temperature Sources (Tests #209, #212)**:
+  - Scopes curve modes, custom curves, drag edits, and `✨ Auto-Tune` strictly to the active fan tab (`Fan3Mode`–`Fan6Mode` persisted independently) and adds a per-fan **`Target:`** dropdown (`Auto`, `CPU`, `GPU`, `CPU / GPU`, `Chassis Ambient`, `VRM / Chipset`, `RAM`, `RAM & NVMe`, `NVMe`, `SATA HDD`, `Storage`; persisted via `Fan1ThermalSource`–`Fan6ThermalSource` and synced to `MiniFanControlService`) with sensible desktop `CPU`/`CPU+GPU` vs. Mini PC/NAS `RAM+NVMe`/`Storage` defaults.
+- **`Standby OLED (Obsidian & Orange)` Default Theme & 4K High-DPI Polish (Test #215)**:
+  - Introduces **`● Standby OLED`** (`Theme=6`) as the new default theme for fresh installs (preserving existing users' saved `Theme=` choices), with matte obsidian `#09090B` surfaces, alabaster text, Signal Vermilion `#FF5522` accents, hatched monochrome sparklines with glowing orange live dots, Concept `#7` fan logo, matched Standby OLED In-Game OSD, and dynamic high-DPI header/ribbon scaling in `LivePerformanceCanvas`.
+
+---
+
 # Release Notes: MiniFanControl v1.8.3 (Live Desktop & Read-Only Per-Core CPU Boost Clocks for AMD AM5 / Ryzen 9800X3D & Intel, Zero-Driver PDH Fallback, OSD Avg Anti-Clipping & 202/202 Suite)
 
 **MiniFanControl v1.8.3** fixes per-core and per-thread CPU clock readouts staying stuck at static nominal base clock (e.g. `4700M` on AMD Ryzen 7 9800X3D / AM5 X870E desktop PCs running in Safe Read-Only mode or with an NVIDIA GPU), fixes `FPS Session Avg` right-edge clipping on the vertical OSD when peak trackers are turned off, and expands the automated suite to **202/202 passing tests** with **0 warnings** across `.NET 4.8` and `.NET 10`.

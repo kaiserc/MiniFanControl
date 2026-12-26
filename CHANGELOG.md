@@ -4,7 +4,7 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
-## [Unreleased]
+## [1.9.0] - 2026-12-26
 
 ### 🖥️ Desktop AM5 / Nuvoton Super I/O Support (`NCT6687D-R`, `NCT6687D`, `NCT6798D`–`NCT6701D`), Per-Fan Tab Isolation & Desktop Total Power Telemetry
 - **Native Nuvoton Super I/O Engine & Tier 2 Safe Pairing (`Hardware/HardwareBackend.Nuvoton.cs`, `Hardware/HardwareBackend.SuperIo.cs`, `Hardware/HardwareBackend.cs`, `Hardware/NativeInpOut.cs`, `Core/DeviceProfile.cs`, `Core/HardwareUnlockStore.cs`, Tests #203–#205)**:
