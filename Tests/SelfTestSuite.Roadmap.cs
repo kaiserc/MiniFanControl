@@ -5857,9 +5857,22 @@ namespace MiniFanControl
                 FanCalibrationResult calDesktopRes = FanCalibrationResult.RunCalibration(calHw, null, false, 0, 1);
                 bool pumpUntouched = calHw.GetSimulatedNuvotonRegForTest(0xA29) == 0xD9 && !calDesktopRes.WasCanceled;
 
-                lowPwmCalOk = stepsStartLow && setClampOk && parseLowOk && autoHonorsLowFloor && pumpUntouched;
-                lowPwmCalDetail = string.Format("Steps5_8_10={0}, Clamp={1}, Parse7={2}, AutoTune7={3}, PumpSkipped={4}",
-                    stepsStartLow, setClampOk, parseLowOk, autoHonorsLowFloor, pumpUntouched);
+                // Delayed coast-down regression (MSI NCT6687D-R quantized 257-RPM bucket):
+                // Baseline Stop exits at 257 RPM -> Step 5% drops to 0 RPM -> Step 12% spins up to 257 RPM.
+                // Must lower baseline to 0 RPM and detect Spin-Up at 12% (not falsely wait for 514 RPM at 22%).
+                int passBase = 257;
+                int minBase = 257;
+                bool canZero = false;
+                int passMin = 0;
+                FanCalibrationResult.UpdatePreSpinBaseline(0, passMin, ref passBase, ref minBase, ref canZero);
+                bool noSpinAt5 = !FanCalibrationResult.IsSpinUpDetected(0, passBase, 257, passMin);
+                FanCalibrationResult.UpdatePreSpinBaseline(257, passMin, ref passBase, ref minBase, ref canZero);
+                bool spinAt12 = FanCalibrationResult.IsSpinUpDetected(257, passBase, 0, passMin);
+                bool delayedCoastFixOk = (passBase == 0 && minBase == 0 && canZero && noSpinAt5 && spinAt12);
+
+                lowPwmCalOk = stepsStartLow && setClampOk && parseLowOk && autoHonorsLowFloor && pumpUntouched && delayedCoastFixOk;
+                lowPwmCalDetail = string.Format("Steps5_8_10={0}, Clamp={1}, Parse7={2}, AutoTune7={3}, PumpSkipped={4}, DelayedCoastFix={5}",
+                    stepsStartLow, setClampOk, parseLowOk, autoHonorsLowFloor, pumpUntouched, delayedCoastFixOk);
             }
             catch (Exception ex) { lowPwmCalDetail = ex.Message; }
             finally
