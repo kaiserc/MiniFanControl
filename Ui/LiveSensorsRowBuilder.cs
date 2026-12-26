@@ -39,6 +39,9 @@ namespace MiniFanControl
         public SensorSeverity Severity;
         public bool ChangedSinceLastTick;
         public int IndentLevel;
+        internal string CachedDeltaGroupKey;
+        internal string CachedDeltaName;
+        internal string CachedDeltaKey;
     }
 
     public sealed class SensorsTableContext
@@ -60,6 +63,21 @@ namespace MiniFanControl
     /// </summary>
     public static class LiveSensorsRowBuilder
     {
+        [ThreadStatic]
+        private static List<SensorRow> _recycleQueue;
+        [ThreadStatic]
+        private static int _recycleCursor;
+
+        private static SensorRow AcquireRow()
+        {
+            List<SensorRow> q = _recycleQueue;
+            if (q != null && _recycleCursor < q.Count)
+            {
+                return q[_recycleCursor++];
+            }
+            return new SensorRow();
+        }
+
         public static void PopulateRows(
             List<SensorRow> rows,
             FanStatus st,
@@ -72,32 +90,73 @@ namespace MiniFanControl
             bool trackDeltas)
         {
             if (rows == null) return;
-            rows.Clear();
-            if (ctx == null) ctx = new SensorsTableContext();
-            string filter = filterText ?? "";
-            string tUnit = TelemetrySessionStats.TempUnit(ctx.UseFahrenheit);
 
-            if (simpleView)
+            // Recycle existing SensorRow instances from this list in FIFO order so steady-state
+            // ticks allocate zero SensorRow objects and reuse each slot's cached delta key.
+            List<SensorRow> q = _recycleQueue;
+            if (q == null)
             {
-                BuildSimpleRows(rows, st, stats, ctx, tUnit, filter);
+                q = new List<SensorRow>(128);
+                _recycleQueue = q;
             }
-            else
+            q.Clear();
+            int existingCount = rows.Count;
+            if (existingCount > 0)
             {
-                BuildFullRows(rows, st, stats, ctx, tUnit, filter, collapsedGroups);
-            }
-
-            if (trackDeltas && prevCurrentValues != null)
-            {
-                for (int i = 0; i < rows.Count; i++)
+                if (q.Capacity < existingCount) q.Capacity = existingCount;
+                for (int i = 0; i < existingCount; i++)
                 {
-                    SensorRow r = rows[i];
-                    if (r.IsGroupHeader) continue;
-                    string key = (r.GroupKey ?? "") + "|" + (r.Name ?? "");
-                    string prev;
-                    if (prevCurrentValues.TryGetValue(key, out prev) && prev != r.Current)
-                        r.ChangedSinceLastTick = true;
-                    prevCurrentValues[key] = r.Current ?? "";
+                    SensorRow existing = rows[i];
+                    if (existing != null) q.Add(existing);
                 }
+            }
+            _recycleCursor = 0;
+            rows.Clear();
+
+            try
+            {
+                if (ctx == null) ctx = new SensorsTableContext();
+                string filter = filterText ?? "";
+                string tUnit = TelemetrySessionStats.TempUnit(ctx.UseFahrenheit);
+
+                if (simpleView)
+                {
+                    BuildSimpleRows(rows, st, stats, ctx, tUnit, filter);
+                }
+                else
+                {
+                    BuildFullRows(rows, st, stats, ctx, tUnit, filter, collapsedGroups);
+                }
+
+                if (trackDeltas && prevCurrentValues != null)
+                {
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        SensorRow r = rows[i];
+                        if (r.IsGroupHeader) continue;
+                        string gk = r.GroupKey ?? "";
+                        string nm = r.Name ?? "";
+                        if (r.CachedDeltaKey == null || !ReferenceEquals(r.CachedDeltaGroupKey, gk) || !ReferenceEquals(r.CachedDeltaName, nm))
+                        {
+                            if (r.CachedDeltaKey == null || r.CachedDeltaGroupKey != gk || r.CachedDeltaName != nm)
+                            {
+                                r.CachedDeltaKey = gk + "|" + nm;
+                            }
+                            r.CachedDeltaGroupKey = gk;
+                            r.CachedDeltaName = nm;
+                        }
+                        string key = r.CachedDeltaKey;
+                        string prev;
+                        if (prevCurrentValues.TryGetValue(key, out prev) && prev != r.Current)
+                            r.ChangedSinceLastTick = true;
+                        prevCurrentValues[key] = r.Current ?? "";
+                    }
+                }
+            }
+            finally
+            {
+                q.Clear();
+                _recycleCursor = 0;
             }
         }
 
@@ -162,19 +221,19 @@ namespace MiniFanControl
             int indent = 0)
         {
             if (!MatchesFilter(filterText, groupKey, name)) return;
-            rows.Add(new SensorRow
-            {
-                IsGroupHeader = false,
-                GroupKey = groupKey,
-                Name = name,
-                Current = cur ?? "--",
-                Min = min ?? "--",
-                Max = max ?? "--",
-                Avg = avg ?? "--",
-                Kind = kind,
-                Severity = sev,
-                IndentLevel = indent
-            });
+            SensorRow r = AcquireRow();
+            r.IsGroupHeader = false;
+            r.GroupKey = groupKey;
+            r.Name = name;
+            r.Current = cur ?? "--";
+            r.Min = min ?? "--";
+            r.Max = max ?? "--";
+            r.Avg = avg ?? "--";
+            r.Kind = kind;
+            r.Severity = sev;
+            r.ChangedSinceLastTick = false;
+            r.IndentLevel = indent;
+            rows.Add(r);
         }
 
         private static bool BeginGroup(
@@ -188,12 +247,19 @@ namespace MiniFanControl
             bool collapsed = string.IsNullOrEmpty(filterText)
                 && collapsedGroups != null
                 && collapsedGroups.Contains(groupKey);
-            rows.Add(new SensorRow
-            {
-                IsGroupHeader = true,
-                GroupKey = groupKey,
-                Name = displayTitle
-            });
+            SensorRow r = AcquireRow();
+            r.IsGroupHeader = true;
+            r.GroupKey = groupKey;
+            r.Name = displayTitle;
+            r.Current = null;
+            r.Min = null;
+            r.Max = null;
+            r.Avg = null;
+            r.Kind = SensorValueKind.Generic;
+            r.Severity = SensorSeverity.Normal;
+            r.ChangedSinceLastTick = false;
+            r.IndentLevel = 0;
+            rows.Add(r);
             return !collapsed;
         }
 

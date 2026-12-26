@@ -6,7 +6,7 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ## Shipped Foundations (`v1.0.0` → `v1.9.0`)
 
-Everything below is already live in code and covered by **217/217 automated self-tests**:
+Everything below is already live in code and covered by **218/218 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AM5 Nuvoton Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -49,7 +49,7 @@ Everything below is already live in code and covered by **217/217 automated self
 
 - [ ] **Desktop AM5 / Nuvoton Phase 3 (Optional dGPU Fan Curves & Broad Board Testing):** Optional native AMD ADL2 & NVIDIA NVML discrete GPU fan control alongside motherboard headers, plus community bench-validation on ASUS/ASRock `NCT6798D`/`NCT6799D`/`NCT6701D` and MSI 600/700-series `NCT6687D` boards.
 - [ ] **Cryptographically Signed Community Profiles:** Support maintainer-signed community hardware profiles with provenance verification alongside the existing local `SHA-256 + DMI` consent model.
-- [ ] **`MainForm` Presenter Decomposition (Phase 2):** Phase 1 shipped (`LiveSensorsRowBuilder`, `DashboardTelemetryPresenter`, `MainDashboardStatePresenter`, and `MainForm.PopOuts.cs`); extract remaining menu/tray & dialog orchestration from `MainForm.MenusAndTray.cs` / `MainForm.cs` behind testable presenters as new sensors and controls grow.
+- [x] **`MainForm` & `LiveSensorsTableControl` Presenter Decomposition (`v1.9.x`):** Completed across all phases — extracted HWND-free `LiveSensorsRowBuilder` (with FIFO row pooling & cached delta-key reuse), `DashboardTelemetryPresenter` (zero-alloc `struct` view-models), `DashboardTooltipPresenter`, `DashboardLayoutCalculator`, `MainDashboardStatePresenter`, and `DashboardSessionPresenter`, plus modular `MainForm` partials (`PopOuts`, `Tray`, `Calibration`, `DiagnosticsAndExports`, `SystemLifecycle`, `HardwareOnboarding`, `TelemetryTick`).
 - [ ] **Standard `dotnet test` Adapter & CI Coverage Ratchet:** Add per-test isolation and IDE test discovery alongside `minifan-helper.exe test`, and graduate `.NET 10` Cobertura reporting from report-only to a coverage ratchet.
 - [ ] **Deeper Localization Coverage:** Expand `lang/*.json` translation packs beyond the core ~32 main-window keys to cover dialogs, menus, and tooltips across all supported languages.
 

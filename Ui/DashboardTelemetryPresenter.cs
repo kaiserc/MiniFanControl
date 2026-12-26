@@ -5,10 +5,10 @@ using System.Drawing;
 namespace MiniFanControl
 {
     /// <summary>
-    /// Immutable view-model payload for a single dashboard telemetry tile.
-    /// Produced by <see cref="DashboardTelemetryPresenter"/> without requiring WinForms HWNDs.
+    /// Zero-allocation value-type view-model payload for a single dashboard telemetry tile.
+    /// Produced on the stack by <see cref="DashboardTelemetryPresenter"/> without WinForms HWNDs or heap churn.
     /// </summary>
-    public sealed class TelemetryTileViewModel
+    public struct TelemetryTileViewModel
     {
         public string Title;
         public string HeroValue;

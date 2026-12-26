@@ -7080,6 +7080,180 @@ namespace MiniFanControl
             Check(presenterDecompOk,
                 "Pure HWND-Free UI Presenter & Sensors Row-Builder Decomposition (LiveSensorsRowBuilder, DashboardTelemetryPresenter & MainDashboardStatePresenter)",
                 presenterDecompDetail);
+
+            // 218. Full UI Presenter Suite & Zero-Alloc Performance Pass
+            //      (Fan/Tooltip/Layout/Session Presenters, Struct ViewModels & In-Place SensorRow Pooling)
+            bool fullPresenterPerfOk = false;
+            string fullPresenterPerfDetail = "";
+            try
+            {
+                DateTime nowUtc = DateTime.UtcNow;
+                ThemePalette pal = ThemePalette.Resolve(ThemePreference.StandbyOled, false);
+                FanStatus st = new FanStatus
+                {
+                    CpuTemp = 61,
+                    GpuTemp = 49,
+                    IsDiscreteGpu = true,
+                    AmbientTemp = 46,
+                    VrmTemp = 54,
+                    PchTemp = 57,
+                    Fan1Rpm = 1028,
+                    Fan1Pct = 42,
+                    Fan1Manual = 1,
+                    Fan2Rpm = 771,
+                    Fan2Pct = 36,
+                    Fan2Manual = 1,
+                    RtssFps = 165,
+                    RtssFrametimeMs = 6.1,
+                    RtssP1LowFps = 132,
+                    RtssP01LowFps = 118,
+                    DisplayLatencyMs = 11.2,
+                    RtssProcessName = "Cyberpunk2077.exe",
+                    PresentFlipMode = "Indep. Flip",
+                    RtssRunning = true,
+                    EtwLatencyActive = true,
+                    ExtraFans = new FanChannelReading[]
+                    {
+                        new FanChannelReading { FanId = 3, Label = "SYS FAN 4", Rpm = 514, DutyPct = 28, IsManual = true, HasTachometer = true, IsWritable = true, Role = FanChannelRole.Aux },
+                        new FanChannelReading { FanId = 4, Label = "HDD BAY", Rpm = 0, DutyPct = 40, IsManual = true, HasTachometer = false, IsWritable = true, Role = FanChannelRole.HddBay }
+                    },
+                    SampledUtc = nowUtc
+                };
+                TelemetrySessionStats stats = new TelemetrySessionStats();
+                stats.Record(st);
+
+                // A. TelemetryTileViewModel is a value-type struct (zero heap allocation) + Fan1/Fan2/ExtraFan builders
+                bool isValueType = typeof(TelemetryTileViewModel).IsValueType;
+                FanChannelDescriptor ch1 = new FanChannelDescriptor { FanId = 1, Label = "CPU FAN", IsWritable = true };
+                FanChannelDescriptor ch2Protected = new FanChannelDescriptor { FanId = 2, Label = "PUMP FAN", IsWritable = false };
+                TelemetryTileViewModel f1Vm = DashboardTelemetryPresenter.BuildFan1Tile(st, stats, ch1, true, false, false, false, false, "Balanced", "42% (Bal)", pal.Success, pal.Text, pal.TextDim);
+                TelemetryTileViewModel f2ProtVm = DashboardTelemetryPresenter.BuildFan2Tile(st, stats, ch2Protected, true, true, false, false, false, false, "Balanced", "Read-Only", pal.TextDim, pal.Text, pal.TextDim);
+                TelemetryTileViewModel f3Vm = DashboardTelemetryPresenter.BuildExtraFanTile(st.ExtraFans[0], 3, stats, false, true, false, false, false, false, "Custom 6", "Custom 6", "CPU", 61, pal, pal.Text, pal.TextDim);
+                TelemetryTileViewModel f4PwmVm = DashboardTelemetryPresenter.BuildExtraFanTile(st.ExtraFans[1], 4, stats, false, false, false, false, false, true, "Balanced", "Bal", "HDD", 42, pal, pal.Text, pal.TextDim);
+                bool fanTilesOk = isValueType
+                    && f1Vm.Title == "CPU FAN" && f1Vm.HeroValue == "1028 RPM" && f1Vm.Detail1.Contains("CPU Cooler")
+                    && f2ProtVm.Title == "PUMP FAN" && f2ProtVm.Detail2 == "Read-Only (Protected)"
+                    && f3Vm.Title == "SYS FAN 4" && f3Vm.SubText.Contains("28%") && f3Vm.SubText.Contains("CPU 61°C")
+                    && f4PwmVm.Title == "HDD BAY" && f4PwmVm.HeroValue == "40% PWM" && f4PwmVm.PeakText == "PWM-Only (No Tach)";
+
+                // B. DashboardTooltipPresenter (Chassis, FPS active/standby & Sparkline resolution)
+                string chasTip = DashboardTooltipPresenter.ResolveTileTooltip(9, st, stats, false, true, true, true, null, "CPU/GPU", null);
+                string fpsTip = DashboardTooltipPresenter.ResolveTileTooltip(15, st, stats, false, true, true, true, null, "CPU/GPU", null);
+                List<int> spSamples;
+                string spUnit;
+                bool spDeci;
+                DashboardTooltipPresenter.ResolveSparklineSeries(15, stats, false, out spSamples, out spUnit, out spDeci);
+                List<int> ramSamples;
+                string ramUnit;
+                bool ramDeci;
+                DashboardTooltipPresenter.ResolveSparklineSeries(7, stats, false, out ramSamples, out ramUnit, out ramDeci);
+                List<int> emptyRamSamples;
+                string emptyRamUnit;
+                bool emptyRamDeci;
+                DashboardTooltipPresenter.ResolveSparklineSeries(7, new TelemetrySessionStats(), false, out emptyRamSamples, out emptyRamUnit, out emptyRamDeci);
+                List<int> pwmExSamples;
+                string pwmExUnit;
+                bool pwmExDeci;
+                DashboardTooltipPresenter.ResolveSparklineSeries(11, stats, false, out pwmExSamples, out pwmExUnit, out pwmExDeci);
+                bool tooltipsOk = chasTip != null && chasTip.Contains("Motherboard Thermistor") && chasTip.Contains("Chipset / PCH")
+                    && fpsTip != null && fpsTip.Contains("165 FPS") && fpsTip.Contains("1% Low 132 FPS") && fpsTip.Contains("RTSS + Native Windows ETW PresentMon")
+                    && spUnit == " FPS" && !spDeci
+                    && ramUnit == "°C" && !ramDeci
+                    && emptyRamUnit == "W" && emptyRamDeci
+                    && pwmExUnit == "%" && !pwmExDeci;
+
+                // C. DashboardLayoutCalculator: verify zero overlap & full-width bounds across 1..6 fans in Basic & Advanced + Vertical Layout
+                bool layoutOk = true;
+                for (int modeIdx = 0; modeIdx < 2 && layoutOk; modeIdx++)
+                {
+                    bool basic = (modeIdx == 0);
+                    for (int totalFans = 1; totalFans <= 6 && layoutOk; totalFans++)
+                    {
+                        bool dual = totalFans >= 2;
+                        int extra = Math.Max(0, totalFans - 2);
+                        DashboardTileGridLayout g = DashboardLayoutCalculator.ComputeTileGridLayout(basic, dual, extra);
+                        TileSlotLayout[] all = new TileSlotLayout[]
+                        {
+                            g.Cpu, g.Gpu, g.Ram, g.Nvme, g.Power, g.Chassis, g.Fps, g.Fan1, g.Fan2,
+                            g.ExtraFans[0], g.ExtraFans[1], g.ExtraFans[2], g.ExtraFans[3]
+                        };
+                        List<Rectangle> visibleRects = new List<Rectangle>();
+                        for (int i = 0; i < all.Length; i++)
+                        {
+                            if (!all[i].Visible) continue;
+                            Rectangle r = all[i].LogicalBounds;
+                            if (r.Left < 12 || r.Right > 1062 || r.Bottom > g.SummaryRowYLogical)
+                            {
+                                layoutOk = false;
+                                break;
+                            }
+                            for (int j = 0; j < visibleRects.Count; j++)
+                            {
+                                if (r.IntersectsWith(visibleRects[j])) { layoutOk = false; break; }
+                            }
+                            visibleRects.Add(r);
+                        }
+                        if (visibleRects.Count == 0) layoutOk = false;
+                    }
+                }
+                DashboardVerticalLayout vl100 = DashboardLayoutCalculator.ComputeVerticalLayout(false, true, 1, true, 1080, v => v);
+                DashboardVerticalLayout vl150 = DashboardLayoutCalculator.ComputeVerticalLayout(false, true, 1, true, 1620, v => (int)Math.Round(v * 1.5));
+                layoutOk = layoutOk
+                    && vl100.ModeCardHeight >= 242 && vl100.OptCardY > vl100.ModeCardTop + vl100.ModeCardHeight
+                    && vl150.ModeCardHeight >= 360 && vl150.OptCardY > vl150.ModeCardTop + vl150.ModeCardHeight;
+
+                // D. DashboardSessionPresenter: RPM, ModeTag, WindowTitle, 63-char TrayTooltip & StatusBarSummary
+                string rpmStall = DashboardSessionPresenter.FormatRpmText(0, true, 8, false, 12);
+                string rpmIdle = DashboardSessionPresenter.FormatRpmText(0, false, 0, false, 12);
+                string rpmRamp = DashboardSessionPresenter.FormatRpmText(900, false, 0, true, 12);
+                string winTitle = DashboardSessionPresenter.FormatWindowTitle(61, 49, false, "GPU");
+                string trayTip = DashboardSessionPresenter.FormatTrayTooltip(false, 61, 49, 1028, 771, false, "GPU", true);
+                StatusBarSummary sbWarn = DashboardSessionPresenter.BuildStatusBarSummary(true, 92, false, false, null, 0, false, false, 0, null, false, false, DateTime.Now);
+                StatusBarSummary sbErr = DashboardSessionPresenter.BuildStatusBarSummary(false, 60, false, true, null, 0, false, false, 0, null, false, false, DateTime.Now);
+                StatusBarSummary sbOk = DashboardSessionPresenter.BuildStatusBarSummary(false, 60, false, false, null, 0, false, false, 0, null, false, false, DateTime.Now);
+                bool sessionOk = rpmStall == "0 RPM (Stall)" && rpmIdle == "0 RPM (Idle)" && rpmRamp == "900 RPM ↻"
+                    && winTitle == "CPU 61°C | GPU 49°C - MiniFanControl"
+                    && trayTip.Length <= 63 && trayTip.Contains("CPU Fan: 1028 RPM")
+                    && sbWarn.Tone == StatusBarTone.Warning && sbWarn.Text.Contains("Thermal Throttling")
+                    && sbErr.Tone == StatusBarTone.Error && sbErr.Text.Contains("FAILSAFE READ-ONLY")
+                    && sbOk.Tone == StatusBarTone.Normal && sbOk.Text.Contains("HARDWARE OK")
+                    && DashboardSessionPresenter.CanOfferQuickSuperIoPairingPrompt(true, 0x0A20, 0xD592);
+
+                // E. LiveSensorsRowBuilder FIFO SensorRow Pooling & Cached Delta-Key Reuse (Zero Alloc Steady State)
+                SensorsTableContext ctx = new SensorsTableContext { PrimaryFanLabel = "CPU Fan", SecondaryFanLabel = "SYS FAN 2", HasDualFans = true };
+                List<SensorRow> pooledRows = new List<SensorRow>();
+                HashSet<string> collapsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, string> prevVals = new Dictionary<string, string>(StringComparer.Ordinal);
+                LiveSensorsRowBuilder.PopulateRows(pooledRows, st, stats, ctx, false, "", collapsed, prevVals, true);
+                SensorRow row0Tick1 = pooledRows[0];
+                SensorRow row1Tick1 = pooledRows[1];
+                string cachedKeyTick1 = row1Tick1.CachedDeltaKey;
+
+                FanStatus st2 = st;
+                st2.CpuTemp = 64;
+                LiveSensorsRowBuilder.PopulateRows(pooledRows, st2, stats, ctx, false, "", collapsed, prevVals, true);
+                bool reusedSameInstances = ReferenceEquals(row0Tick1, pooledRows[0])
+                    && ReferenceEquals(row1Tick1, pooledRows[1])
+                    && !string.IsNullOrEmpty(cachedKeyTick1)
+                    && ReferenceEquals(cachedKeyTick1, pooledRows[1].CachedDeltaKey)
+                    && pooledRows[1].ChangedSinceLastTick;
+
+                // Separate list must NEVER alias or mutate pooledRows
+                List<SensorRow> separateList = new List<SensorRow>();
+                LiveSensorsRowBuilder.PopulateRows(separateList, st2, stats, ctx, true, "", collapsed, null, false);
+                bool noCrossListAliasing = !ReferenceEquals(pooledRows[0], separateList[0])
+                    && pooledRows[1].Current == "64°C";
+
+                bool poolingOk = reusedSameInstances && noCrossListAliasing;
+
+                fullPresenterPerfOk = fanTilesOk && tooltipsOk && layoutOk && sessionOk && poolingOk;
+                fullPresenterPerfDetail = string.Format("FanTiles={0}(Struct={1}), Tooltips={2}, Layout1..6={3}, Session={4}, Pooling={5}(Reused={6},NoAlias={7})",
+                    fanTilesOk, isValueType, tooltipsOk, layoutOk, sessionOk, poolingOk, reusedSameInstances, noCrossListAliasing);
+            }
+            catch (Exception ex) { fullPresenterPerfDetail = ex.Message; }
+            Check(fullPresenterPerfOk,
+                "Full UI Presenter Suite & Zero-Alloc Performance Pass (Fan/Tooltip/Layout/Session Presenters, Struct ViewModels & In-Place SensorRow Pooling)",
+                fullPresenterPerfDetail);
         }
     }
 }
