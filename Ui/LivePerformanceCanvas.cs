@@ -324,6 +324,26 @@ namespace MiniFanControl
             }
         }
 
+        private int GetTopRibbonHeight(Graphics g, float sc)
+        {
+            int pillTextH = TextRenderer.MeasureText(g, "Pop", FontPill, Size.Empty, TextFormatFlags.NoPadding).Height;
+            int titleTextH = TextRenderer.MeasureText(g, "FPS", FontTitle, Size.Empty, TextFormatFlags.NoPadding).Height;
+            int contentH = Math.Max(pillTextH + DpiScaler.Scale(8, sc), titleTextH + DpiScaler.Scale(6, sc));
+            return Math.Max(DpiScaler.Scale(36, sc), contentH + DpiScaler.Scale(12, sc));
+        }
+
+        private int GetBottomFooterHeight(Graphics g, float sc)
+        {
+            int axisH = TextRenderer.MeasureText(g, "Now", FontAxis, Size.Empty, TextFormatFlags.NoPadding).Height;
+            return Math.Max(DpiScaler.Scale(20, sc), axisH + DpiScaler.Scale(6, sc));
+        }
+
+        private int GetSectionHeaderHeight(Graphics g, float sc)
+        {
+            int hdrH = TextRenderer.MeasureText(g, "FPS", FontHeader, Size.Empty, TextFormatFlags.NoPadding).Height;
+            return Math.Max(DpiScaler.Scale(20, sc), DpiScaler.Scale(4, sc) + hdrH + DpiScaler.Scale(4, sc));
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -366,17 +386,23 @@ namespace MiniFanControl
 
         private void RenderCore(Graphics g)
         {
-            DrawTopRibbon(g);
+            float sc = DpiScaler.GetControlScale(this);
+            int ribbonH = GetTopRibbonHeight(g, sc);
+            int footerH = GetBottomFooterHeight(g, sc);
+            int sectionHdrH = GetSectionHeaderHeight(g, sc);
+
+            DrawTopRibbon(g, sc, ribbonH);
 
             // 2. Draw Graphs
+            int bodyH = Math.Max(40, Height - ribbonH - footerH);
             if (SplitView && DfCornerInset)
             {
                 // Authentic Digital Foundry Corner-Inset Layout:
                 // Full panoramic FRAME-RATE (FPS) graph with compact un-stretched FRAME-TIME (MS) box in top-left corner
-                Rectangle fullFpsRect = new Rectangle(4, 36, Width - 8, Height - 56);
-                int insetW = Math.Max(220, Math.Min(340, (int)(fullFpsRect.Width * 0.30)));
-                int insetH = Math.Max(110, Math.Min(168, (int)(fullFpsRect.Height * 0.34)));
-                Rectangle insetRect = new Rectangle(fullFpsRect.X + 12, fullFpsRect.Y + 24, insetW, insetH);
+                Rectangle fullFpsRect = new Rectangle(4, ribbonH, Width - 8, bodyH);
+                int insetW = Math.Max(DpiScaler.Scale(220, sc), Math.Min(DpiScaler.Scale(340, sc), (int)(fullFpsRect.Width * 0.30)));
+                int insetH = Math.Max(DpiScaler.Scale(110, sc), Math.Min(DpiScaler.Scale(168, sc), (int)(fullFpsRect.Height * 0.34)));
+                Rectangle insetRect = new Rectangle(fullFpsRect.X + DpiScaler.Scale(12, sc), fullFpsRect.Y + sectionHdrH + DpiScaler.Scale(4, sc), insetW, insetH);
                 _lastCornerInsetRect = insetRect;
 
                 DrawDfFramerateSection(g, fullFpsRect);
@@ -386,26 +412,26 @@ namespace MiniFanControl
             {
                 _lastCornerInsetRect = Rectangle.Empty;
                 // Top Half: FRAME-TIME (MS)
-                int ftTop = 36;
-                int ftH = (Height - 56) / 2;
+                int ftTop = ribbonH;
+                int ftH = bodyH / 2;
                 Rectangle ftRect = new Rectangle(4, ftTop, Width - 8, ftH);
                 DrawDfFrametimeSection(g, ftRect, false);
 
                 // Bottom Half: FRAME-RATE (FPS)
                 int fpsTop = ftTop + ftH + 4;
-                int fpsH = Height - 20 - fpsTop;
+                int fpsH = Math.Max(20, Height - footerH - fpsTop);
                 Rectangle fpsRect = new Rectangle(4, fpsTop, Width - 8, fpsH);
                 DrawDfFramerateSection(g, fpsRect);
             }
             else
             {
                 // Single Unified Combined Graph
-                Rectangle combRect = new Rectangle(4, 36, Width - 8, Height - 56);
+                Rectangle combRect = new Rectangle(4, ribbonH, Width - 8, bodyH);
                 DrawCombinedPerformanceSection(g, combRect);
             }
 
-            // 3. Draw Bottom Timeline Reference (y = Height - 18 to y = Height - 2)
-            DrawBottomTimeline(g);
+            // 3. Draw Bottom Timeline Reference
+            DrawBottomTimeline(g, sc, footerH);
         }
 
         private static float SampleSmoothedFps(List<int> history, int start, int take, int i, int curFps)
@@ -432,7 +458,7 @@ namespace MiniFanControl
             return (Stats != null && Stats.AvgFps > 0) ? (int)Math.Round(Stats.AvgFps) : curFps;
         }
 
-        private void DrawTopRibbon(Graphics g)
+        private void DrawTopRibbon(Graphics g, float sc, int ribbonH)
         {
             int curFps = Status.RtssFps > 0 ? Status.RtssFps : ((Stats != null && Stats.FpsHistory.Count > 0) ? Stats.FpsHistory[Stats.FpsHistory.Count - 1] : 0);
             double curFt = Status.RtssFrametimeMs > 0 ? Status.RtssFrametimeMs : (curFps > 0 ? (1000.0 / curFps) : ((Stats != null && Stats.FrametimeHistory.Count > 0) ? Stats.FrametimeHistory[Stats.FrametimeHistory.Count - 1] / 10.0 : 0.0));
@@ -460,9 +486,12 @@ namespace MiniFanControl
 
             // 1. Lay out & draw Right-aligned Action Pills FIRST so we know the exact safe boundary (rightLimit)
             ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
-            int pillY = 7;
-            int pillH = 22;
-            int rightX = Width - 8;
+            int pillTextH = TextRenderer.MeasureText(g, "Pop", FontPill, Size.Empty, TextFormatFlags.NoPadding).Height;
+            int pillH = Math.Max(DpiScaler.Scale(22, sc), pillTextH + DpiScaler.Scale(6, sc));
+            int pillY = Math.Max(2, (ribbonH - pillH) / 2);
+            int rightX = Width - DpiScaler.Scale(8, sc);
+            int pillPadW = DpiScaler.Scale(14, sc);
+            int pillGap = DpiScaler.Scale(6, sc);
 
             Color popAccent = _isPoppedOut
                 ? (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner ? pal.Accent : Color.FromArgb(0x22, 0xC5, 0x5E))
@@ -474,80 +503,83 @@ namespace MiniFanControl
                 : ((SplitView && (DfZoomedFrametime || DfCornerInset)) ? Color.FromArgb(0x22, 0xD3, 0xEE) : Color.FromArgb(0x38, 0xBD, 0xF8));
 
             string popTxt = _isPoppedOut ? "↙ Dock" : "⧉ Pop Out";
-            Size popSz = TextRenderer.MeasureText(g, popTxt, FontPill, new Size(120, 20), TextFormatFlags.NoPadding);
-            int popW = popSz.Width + 14;
+            Size popSz = TextRenderer.MeasureText(g, popTxt, FontPill, Size.Empty, TextFormatFlags.NoPadding);
+            int popW = popSz.Width + pillPadW;
             rightX -= popW;
             _pillRects[3] = new Rectangle(rightX, pillY, popW, pillH);
             DrawActionPill(g, _pillRects[3], popTxt, _isPoppedOut, popAccent, _hoverPillIdx == 3);
 
-            rightX -= 6;
+            rightX -= pillGap;
             string pngTxt = "💾 Snapshot";
-            Size pngSz = TextRenderer.MeasureText(g, pngTxt, FontPill, new Size(120, 20), TextFormatFlags.NoPadding);
-            int pngW = pngSz.Width + 14;
+            Size pngSz = TextRenderer.MeasureText(g, pngTxt, FontPill, Size.Empty, TextFormatFlags.NoPadding);
+            int pngW = pngSz.Width + pillPadW;
             rightX -= pngW;
             _pillRects[2] = new Rectangle(rightX, pillY, pngW, pillH);
             DrawActionPill(g, _pillRects[2], pngTxt, false, pngAccent, _hoverPillIdx == 2);
 
-            rightX -= 6;
+            rightX -= pillGap;
             string resetTxt = "↺ Reset";
-            Size resetSz = TextRenderer.MeasureText(g, resetTxt, FontPill, new Size(120, 20), TextFormatFlags.NoPadding);
-            int resetW = resetSz.Width + 14;
+            Size resetSz = TextRenderer.MeasureText(g, resetTxt, FontPill, Size.Empty, TextFormatFlags.NoPadding);
+            int resetW = resetSz.Width + pillPadW;
             rightX -= resetW;
             _pillRects[1] = new Rectangle(rightX, pillY, resetW, pillH);
             DrawActionPill(g, _pillRects[1], resetTxt, false, resetAccent, _hoverPillIdx == 1);
 
-            rightX -= 6;
+            rightX -= pillGap;
             string viewTxt = !SplitView ? "◰ Combined" : (DfCornerInset ? "◰ DF Corner" : (DfZoomedFrametime ? "🔍 DF Zoom" : "◫ Split (DF)"));
-            Size viewSz = TextRenderer.MeasureText(g, viewTxt, FontPill, new Size(150, 20), TextFormatFlags.NoPadding);
-            int viewW = viewSz.Width + 14;
+            Size viewSz = TextRenderer.MeasureText(g, viewTxt, FontPill, Size.Empty, TextFormatFlags.NoPadding);
+            int viewW = viewSz.Width + pillPadW;
             rightX -= viewW;
             _pillRects[0] = new Rectangle(rightX, pillY, viewW, pillH);
             DrawActionPill(g, _pillRects[0], viewTxt, true, viewAccent, _hoverPillIdx == 0);
 
-            int leftLimit = rightX - 10;
+            int leftLimit = rightX - DpiScaler.Scale(10, sc);
 
             // 2. Left Status Dot + Title (clamped cleanly before leftLimit so it never overlaps pills)
+            int dotSz = DpiScaler.Scale(8, sc);
             using (SolidBrush dotBr = new SolidBrush(dotCol))
             {
-                g.FillEllipse(dotBr, 10, 14, 8, 8);
+                g.FillEllipse(dotBr, DpiScaler.Scale(10, sc), (ribbonH - dotSz) / 2, dotSz, dotSz);
             }
-            int titleAvailW = Math.Max(40, Math.Min(260, leftLimit - 24));
-            Size titleMeasured = TextRenderer.MeasureText(g, gameTag, FontTitle, new Size(titleAvailW, 20), TextFormatFlags.NoPadding);
+            int titleX = DpiScaler.Scale(22, sc);
+            int titleAvailW = Math.Max(40, Math.Min(DpiScaler.Scale(260, sc), leftLimit - titleX - 2));
+            Size titleMeasured = TextRenderer.MeasureText(g, gameTag, FontTitle, new Size(titleAvailW, ribbonH), TextFormatFlags.NoPadding);
             int titleW = Math.Min(titleAvailW, titleMeasured.Width + 2);
-            TextRenderer.DrawText(g, gameTag, FontTitle, new Rectangle(22, 10, titleW, 18), isGameActive ? textCol : dimCol,
+            int textY = Math.Max(2, (ribbonH - titleMeasured.Height) / 2);
+            TextRenderer.DrawText(g, gameTag, FontTitle, new Rectangle(titleX, 0, titleW, ribbonH), isGameActive ? textCol : dimCol,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
-            int x = 22 + titleW + 12;
+            int x = titleX + titleW + DpiScaler.Scale(12, sc);
 
             // 3. Live FPS & Stats Badges (only draw each badge if it fits cleanly before leftLimit)
             if (curFps > 0)
             {
                 Color fpsCol = Color.FromArgb(0x38, 0xBD, 0xF8);
                 string fpsStr = string.Format("FPS: {0}", curFps);
-                int wFps = TextRenderer.MeasureText(g, fpsStr, FontBadge, new Size(120, 20), TextFormatFlags.NoPadding).Width;
+                int wFps = TextRenderer.MeasureText(g, fpsStr, FontBadge, Size.Empty, TextFormatFlags.NoPadding).Width;
                 if (x + wFps <= leftLimit)
                 {
-                    TextRenderer.DrawText(g, fpsStr, FontBadge, new Point(x, 10), fpsCol, TextFormatFlags.NoPadding);
-                    x += wFps + 10;
+                    TextRenderer.DrawText(g, fpsStr, FontBadge, new Point(x, textY), fpsCol, TextFormatFlags.NoPadding);
+                    x += wFps + DpiScaler.Scale(10, sc);
                 }
 
                 Color ftCol = Color.FromArgb(0x22, 0xD3, 0xEE);
                 string ftStr = string.Format("FT: {0:0.0} ms", curFt);
-                int wFt = TextRenderer.MeasureText(g, ftStr, FontBadge, new Size(120, 20), TextFormatFlags.NoPadding).Width;
+                int wFt = TextRenderer.MeasureText(g, ftStr, FontBadge, Size.Empty, TextFormatFlags.NoPadding).Width;
                 if (x + wFt <= leftLimit)
                 {
-                    TextRenderer.DrawText(g, ftStr, FontBadge, new Point(x, 10), ftCol, TextFormatFlags.NoPadding);
-                    x += wFt + 10;
+                    TextRenderer.DrawText(g, ftStr, FontBadge, new Point(x, textY), ftCol, TextFormatFlags.NoPadding);
+                    x += wFt + DpiScaler.Scale(10, sc);
                 }
 
                 if (avgFps > 0)
                 {
                     string avgStr = string.Format("Avg: {0}", avgFps);
-                    int wAvg = TextRenderer.MeasureText(g, avgStr, FontTitle, new Size(120, 20), TextFormatFlags.NoPadding).Width;
+                    int wAvg = TextRenderer.MeasureText(g, avgStr, FontTitle, Size.Empty, TextFormatFlags.NoPadding).Width;
                     if (x + wAvg <= leftLimit)
                     {
-                        TextRenderer.DrawText(g, avgStr, FontTitle, new Point(x, 10), Color.FromArgb(0x93, 0xC5, 0xFD), TextFormatFlags.NoPadding);
-                        x += wAvg + 10;
+                        TextRenderer.DrawText(g, avgStr, FontTitle, new Point(x, textY), Color.FromArgb(0x93, 0xC5, 0xFD), TextFormatFlags.NoPadding);
+                        x += wAvg + DpiScaler.Scale(10, sc);
                     }
                 }
 
@@ -555,11 +587,11 @@ namespace MiniFanControl
                 {
                     Color lowCol = Color.FromArgb(0xFB, 0x71, 0x85);
                     string lowStr = string.Format("0.1%: {0}", low01);
-                    int wL01 = TextRenderer.MeasureText(g, lowStr, FontTitle, new Size(120, 20), TextFormatFlags.NoPadding).Width;
+                    int wL01 = TextRenderer.MeasureText(g, lowStr, FontTitle, Size.Empty, TextFormatFlags.NoPadding).Width;
                     if (x + wL01 <= leftLimit)
                     {
-                        TextRenderer.DrawText(g, lowStr, FontTitle, new Point(x, 10), lowCol, TextFormatFlags.NoPadding);
-                        x += wL01 + 10;
+                        TextRenderer.DrawText(g, lowStr, FontTitle, new Point(x, textY), lowCol, TextFormatFlags.NoPadding);
+                        x += wL01 + DpiScaler.Scale(10, sc);
                     }
                 }
 
@@ -567,11 +599,11 @@ namespace MiniFanControl
                 {
                     Color low1Col = Color.FromArgb(0xFB, 0x92, 0x3C);
                     string low1Str = string.Format("1%: {0}", low1);
-                    int wL1 = TextRenderer.MeasureText(g, low1Str, FontTitle, new Size(120, 20), TextFormatFlags.NoPadding).Width;
+                    int wL1 = TextRenderer.MeasureText(g, low1Str, FontTitle, Size.Empty, TextFormatFlags.NoPadding).Width;
                     if (x + wL1 <= leftLimit)
                     {
-                        TextRenderer.DrawText(g, low1Str, FontTitle, new Point(x, 10), low1Col, TextFormatFlags.NoPadding);
-                        x += wL1 + 10;
+                        TextRenderer.DrawText(g, low1Str, FontTitle, new Point(x, textY), low1Col, TextFormatFlags.NoPadding);
+                        x += wL1 + DpiScaler.Scale(10, sc);
                     }
                 }
 
@@ -583,16 +615,16 @@ namespace MiniFanControl
                     string latStr = string.Format("Lat: {0:0.0}ms", Status.DisplayLatencyMs);
                     if (!string.IsNullOrEmpty(Status.PresentFlipMode))
                         latStr += " (" + Status.PresentFlipMode + ")";
-                    int wLat = TextRenderer.MeasureText(g, latStr, FontTitle, new Size(180, 20), TextFormatFlags.NoPadding).Width;
+                    int wLat = TextRenderer.MeasureText(g, latStr, FontTitle, Size.Empty, TextFormatFlags.NoPadding).Width;
                     if (x + wLat <= leftLimit)
                     {
-                        TextRenderer.DrawText(g, latStr, FontTitle, new Point(x, 10), latCol, TextFormatFlags.NoPadding);
+                        TextRenderer.DrawText(g, latStr, FontTitle, new Point(x, textY), latCol, TextFormatFlags.NoPadding);
                     }
                 }
             }
             else if (leftLimit - x >= 60)
             {
-                TextRenderer.DrawText(g, "(Waiting for 3D Application / RTSS Frame Stream)", FontAxis, new Rectangle(x, 11, leftLimit - x, 16), dimCol,
+                TextRenderer.DrawText(g, "(Waiting for 3D Application / RTSS Frame Stream)", FontAxis, new Rectangle(x, 0, leftLimit - x, ribbonH), dimCol,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             }
         }
@@ -642,11 +674,14 @@ namespace MiniFanControl
                 : (curFt > 0
                     ? string.Format("FRAME-TIME (MS)  •  NOW: {0:0.0} ms  •  {1}", curFt, ftScope)
                     : "FRAME-TIME (MS)  •  JITTER / STUTTER ANALYSIS");
-            TextRenderer.DrawText(g, ftHdr, FontHeader, new Point(rect.X + 8, rect.Y + 4), Color.FromArgb(0x22, 0xD3, 0xEE), TextFormatFlags.NoPadding);
+            float sc = DpiScaler.GetControlScale(this);
+            int hdrTop = GetSectionHeaderHeight(g, sc);
+            int botPad = DpiScaler.Scale(6, sc);
+            TextRenderer.DrawText(g, ftHdr, FontHeader, new Point(rect.X + DpiScaler.Scale(8, sc), rect.Y + DpiScaler.Scale(4, sc)), Color.FromArgb(0x22, 0xD3, 0xEE), TextFormatFlags.NoPadding);
 
             Rectangle plot = compactCorner
-                ? new Rectangle(rect.X + 34, rect.Y + 20, Math.Max(20, rect.Width - 78), Math.Max(10, rect.Height - 26))
-                : new Rectangle(rect.X + 38, rect.Y + 20, Math.Max(20, rect.Width - 84), Math.Max(10, rect.Height - 26));
+                ? new Rectangle(rect.X + DpiScaler.Scale(34, sc), rect.Y + hdrTop, Math.Max(20, rect.Width - DpiScaler.Scale(78, sc)), Math.Max(10, rect.Height - hdrTop - botPad))
+                : new Rectangle(rect.X + DpiScaler.Scale(38, sc), rect.Y + hdrTop, Math.Max(20, rect.Width - DpiScaler.Scale(84, sc)), Math.Max(10, rect.Height - hdrTop - botPad));
 
             // Dynamic ceiling tracking
             int targetFtCeiling = DfGraphMath.CalculateFrametimeCeiling(curFt, (Stats != null) ? Stats.FrametimeHistory : null);
@@ -829,9 +864,12 @@ namespace MiniFanControl
                 ? string.Format("FRAME-RATE (FPS)  •  LIVE: {0} FPS  •  AVG: {1}  •  1% LOW: {2}  •  0.1% LOW: {3}",
                     curFps, avgFps, low1 > 0 ? low1.ToString() : "--", low01 > 0 ? low01.ToString() : "--")
                 : "FRAME-RATE (FPS)  •  RUNNING BENCHMARK HISTORY";
-            TextRenderer.DrawText(g, fpsHdr, FontHeader, new Point(rect.X + 8, rect.Y + 4), Color.FromArgb(0x38, 0xBD, 0xF8), TextFormatFlags.NoPadding);
+            float sc = DpiScaler.GetControlScale(this);
+            int hdrTop = GetSectionHeaderHeight(g, sc);
+            int botPad = DpiScaler.Scale(6, sc);
+            TextRenderer.DrawText(g, fpsHdr, FontHeader, new Point(rect.X + DpiScaler.Scale(8, sc), rect.Y + DpiScaler.Scale(4, sc)), Color.FromArgb(0x38, 0xBD, 0xF8), TextFormatFlags.NoPadding);
 
-            Rectangle plot = new Rectangle(rect.X + 38, rect.Y + 20, Math.Max(20, rect.Width - 84), Math.Max(10, rect.Height - 26));
+            Rectangle plot = new Rectangle(rect.X + DpiScaler.Scale(38, sc), rect.Y + hdrTop, Math.Max(20, rect.Width - DpiScaler.Scale(84, sc)), Math.Max(10, rect.Height - hdrTop - botPad));
 
             // Dynamic ceiling tracking
             int targetFpsCeiling = DfGraphMath.CalculateFpsCeiling(curFps, (Stats != null) ? Stats.FpsHistory : null);
@@ -1081,9 +1119,12 @@ namespace MiniFanControl
 
             string hdr = string.Format("COMBINED PERFORMANCE TIMELINE  •  LIVE: {0} FPS  •  FRAMETIME: {1:0.0} ms", curFps, curFt);
             Color hdrCol = (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner) ? pal.Accent : Color.FromArgb(0x38, 0xBD, 0xF8);
-            TextRenderer.DrawText(g, hdr, FontHeader, new Point(rect.X + 8, rect.Y + 4), hdrCol, TextFormatFlags.NoPadding);
+            float sc = DpiScaler.GetControlScale(this);
+            int hdrTop = GetSectionHeaderHeight(g, sc) + DpiScaler.Scale(2, sc);
+            int botPad = DpiScaler.Scale(8, sc);
+            TextRenderer.DrawText(g, hdr, FontHeader, new Point(rect.X + DpiScaler.Scale(8, sc), rect.Y + DpiScaler.Scale(4, sc)), hdrCol, TextFormatFlags.NoPadding);
 
-            Rectangle plot = new Rectangle(rect.X + 44, rect.Y + 22, Math.Max(20, rect.Width - 92), Math.Max(10, rect.Height - 30));
+            Rectangle plot = new Rectangle(rect.X + DpiScaler.Scale(44, sc), rect.Y + hdrTop, Math.Max(20, rect.Width - DpiScaler.Scale(92, sc)), Math.Max(10, rect.Height - hdrTop - botPad));
 
             int total = (Stats != null && Stats.FpsHistory != null) ? Stats.FpsHistory.Count : 0;
             int take = Math.Min(total, 120);
@@ -1197,13 +1238,15 @@ namespace MiniFanControl
             }
         }
 
-        private void DrawBottomTimeline(Graphics g)
+        private void DrawBottomTimeline(Graphics g, float sc, int footerH)
         {
             Color tCol = IsDarkMode ? Color.FromArgb(0x64, 0x74, 0x8B) : Color.FromArgb(0x94, 0xA3, 0xB8);
-            int y = Height - 16;
-            int left = 44;
-            int right = Width - 46;
-            int span = right - left;
+            int y = Height - footerH + DpiScaler.Scale(2, sc);
+            int left = DpiScaler.Scale(44, sc);
+            int right = Width - DpiScaler.Scale(46, sc);
+            int span = Math.Max(10, right - left);
+            int lblW = DpiScaler.Scale(52, sc);
+            int lblH = Math.Max(DpiScaler.Scale(14, sc), footerH - DpiScaler.Scale(2, sc));
 
             string[] markers = new string[]
             {
@@ -1220,7 +1263,7 @@ namespace MiniFanControl
             {
                 int x = left + (int)Math.Round(pos[i] * span);
                 TextFormatFlags flags = (i == 0) ? TextFormatFlags.Left : (i == markers.Length - 1 ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter);
-                TextRenderer.DrawText(g, markers[i], FontAxis, new Rectangle(x - 24, y, 48, 14), tCol, flags);
+                TextRenderer.DrawText(g, markers[i], FontAxis, new Rectangle(x - lblW / 2, y, lblW, lblH), tCol, flags);
             }
         }
 

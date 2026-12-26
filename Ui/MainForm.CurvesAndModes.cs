@@ -420,7 +420,7 @@ namespace MiniFanControl
             string liveSrc;
             int liveTemp = ResolveFanThermalTarget(fanId, st, Math.Max(st.CpuTemp, st.GpuTemp), out liveSrc);
             string cfgLabel = (sel == FanThermalSource.Auto)
-                ? string.Format("Auto ({0})", FanChannelDescriptor.GetThermalSourceLabel(defSrc))
+                ? string.Format("Auto ({0})", FormatShortThermalSourceLabel(defSrc))
                 : FanChannelDescriptor.GetThermalSourceLabel(sel);
             if (liveTemp > 0 && !string.IsNullOrEmpty(liveSrc))
             {

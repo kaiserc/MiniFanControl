@@ -44,7 +44,7 @@ namespace MiniFanControl
         public bool HasDualFans = true;
         public string ProfileOverrideId = "auto";
         public int RefreshIntervalMs = 1000;
-        public ThemePreference ThemePref = ThemePreference.System;
+        public ThemePreference ThemePref = ThemePreference.StandbyOled;
         public string ApuModeName = "Balanced";
         public string SysModeName = "Balanced";
         public readonly string[] ExtraModeNames = new string[] { null, null, null, null }; // Fan 3..6

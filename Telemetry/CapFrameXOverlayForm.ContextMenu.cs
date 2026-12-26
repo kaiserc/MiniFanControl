@@ -269,7 +269,7 @@ namespace MiniFanControl
             menu.Opening += (s, e) =>
             {
                 SyncOverlayMenuChecks();
-                ThemePalette pal = ThemePalette.ResolveFromFlags(!IsXmasTheme, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme);
+                ThemePalette pal = ThemePalette.ResolveFromFlags(!IsXmasTheme, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
                 Win11VisualStyle.ApplyThemeToMenu(menu, pal);
             };
 

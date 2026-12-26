@@ -118,6 +118,8 @@ namespace MiniFanControl
             }
 
             ContextMenuStrip menu = new ContextMenuStrip();
+            AddThemeMenuItem(menu, "● Standby OLED (Obsidian & Orange)", ThemePreference.StandbyOled,
+                Color.FromArgb(0x09, 0x09, 0x0B), Color.FromArgb(0xFF, 0x55, 0x22), Color.FromArgb(0x2E, 0x2E, 0x35));
             AddThemeMenuItem(menu, "System (Auto Dark/Light)", ThemePreference.System,
                 _isDarkMode ? DarkBg : LightBg, _isDarkMode ? DarkAccent : LightAccent, _isDarkMode ? Color.FromArgb(0x45, 0x47, 0x5A) : Color.FromArgb(0x94, 0xA3, 0xB8));
             AddThemeMenuItem(menu, "Dark (Midnight Slate)", ThemePreference.Dark,
@@ -130,8 +132,6 @@ namespace MiniFanControl
                 LightBg, LightAccent, Color.FromArgb(0x94, 0xA3, 0xB8));
             AddThemeMenuItem(menu, "❄ Xmas Edition (Snow & Crimson)", ThemePreference.Xmas,
                 XmasBg, XmasRed, XmasBlack);
-            AddThemeMenuItem(menu, "● Standby OLED (Obsidian & Orange)", ThemePreference.StandbyOled,
-                Color.FromArgb(0x09, 0x09, 0x0B), Color.FromArgb(0xFF, 0x55, 0x22), Color.FromArgb(0x2E, 0x2E, 0x35));
 
             Win11VisualStyle.ApplyThemeToMenu(menu, CurrentPalette);
             _themeMenu = menu;

@@ -892,7 +892,7 @@ namespace MiniFanControl
                 DrawFlowPill(g, 8, ref curX, ref curY, row1Y, row2Y, pillH, sc, actionLimit, string.Format("● {0} {1}", secTag, lastF2), sysRpmColor, ShowSysRpm, HighlightMetric == 5);
             }
 
-            ThemePalette livePal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme);
+            ThemePalette livePal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             int extraFanCount = (Status.ExtraFans != null && Status.ExtraFans.Length > 0)
                 ? Math.Min(4, Status.ExtraFans.Length)
                 : (data != null ? Math.Min(4, data.ActiveExtraFanCount) : 0);

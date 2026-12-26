@@ -482,6 +482,10 @@ namespace MiniFanControl
             {
                 _colsBtn.Visible = !_simpleView;
             }
+            if (_vScroll != null)
+            {
+                Win11VisualStyle.ApplyDarkExplorerTheme(_vScroll, pal.IsDark);
+            }
             UpdateColsButtonText();
             UpdatePopOutButtonText();
         }
@@ -556,6 +560,19 @@ namespace MiniFanControl
             _vScroll.Bounds = new Rectangle(cw - sbW - 1, bodyTop, sbW, bodyH);
         }
 
+        private int GetTwoColSplitIndex()
+        {
+            int n = _rows.Count;
+            if (n <= 1) return n;
+            int split = (n + 1) / 2;
+            // Avoid leaving a group header orphaned as the last row of Column 1 while its children start Column 2.
+            if (split > 1 && split < n && _rows[split - 1].IsGroupHeader && !_rows[split].IsGroupHeader)
+            {
+                split--;
+            }
+            return split;
+        }
+
         private void UpdateScrollBounds()
         {
             float sc = DpiScaler.GetControlScale(this);
@@ -564,7 +581,8 @@ namespace MiniFanControl
             int rowH = Math.Max(12, GetRowHeight(sc));
             int visiblePerCol = Math.Max(1, bodyH / rowH);
             int cols = GetEffectiveColumnCount();
-            int rowsPerCol = cols == 2 ? ((_rows.Count + 1) / 2) : _rows.Count;
+            int split = cols == 2 ? GetTwoColSplitIndex() : _rows.Count;
+            int rowsPerCol = cols == 2 ? Math.Max(split, _rows.Count - split) : _rows.Count;
 
             if (rowsPerCol <= visiblePerCol)
             {
@@ -1565,8 +1583,8 @@ namespace MiniFanControl
             if (!_vScroll.Visible || _selectedRowIdx < 0) return;
             float sc = DpiScaler.GetControlScale(this);
             int cols = GetEffectiveColumnCount();
-            int perCol = cols == 2 ? ((_rows.Count + 1) / 2) : _rows.Count;
-            int localIdx = cols == 2 && _selectedRowIdx >= perCol ? (_selectedRowIdx - perCol) : _selectedRowIdx;
+            int split = cols == 2 ? GetTwoColSplitIndex() : _rows.Count;
+            int localIdx = cols == 2 && _selectedRowIdx >= split ? (_selectedRowIdx - split) : _selectedRowIdx;
             int bodyTop = GetHeaderHeight(sc) + GetColHeaderHeight(sc);
             int bodyH = Math.Max(1, ClientSize.Height - bodyTop - GetFooterHeight(sc));
             int vis = Math.Max(1, bodyH / Math.Max(12, GetRowHeight(sc)));
@@ -1591,9 +1609,12 @@ namespace MiniFanControl
             int cols = GetEffectiveColumnCount();
             int rowH = Math.Max(12, GetRowHeight(sc));
             int localRow = (pt.Y - bodyTop) / rowH + _scrollRow;
-            int perCol = cols == 2 ? ((_rows.Count + 1) / 2) : _rows.Count;
+            int split = cols == 2 ? GetTwoColSplitIndex() : _rows.Count;
             int col = (cols == 2 && pt.X >= usableW / 2) ? 1 : 0;
-            int idx = col * perCol + localRow;
+            int colStart = (col == 0) ? 0 : split;
+            int colCount = (col == 0) ? split : (_rows.Count - split);
+            if (localRow < 0 || localRow >= colCount) return -1;
+            int idx = colStart + localRow;
             return (idx >= 0 && idx < _rows.Count) ? idx : -1;
         }
 
@@ -1667,7 +1688,7 @@ namespace MiniFanControl
             }
 
             _groupHitRects.Clear();
-            int perCol = cols == 2 ? ((_rows.Count + 1) / 2) : _rows.Count;
+            int split = cols == 2 ? GetTwoColSplitIndex() : _rows.Count;
             int visRows = Math.Max(1, bodyH / rowH + 1);
 
             for (int c = 0; c < cols; c++)
@@ -1706,11 +1727,13 @@ namespace MiniFanControl
                 try
                 {
                     g.SetClip(new Rectangle(paneX, bodyTop, paneW, bodyH));
+                    int colStart = (c == 0) ? 0 : split;
+                    int colCount = (c == 0) ? split : (_rows.Count - split);
                     for (int rLocal = 0; rLocal < visRows; rLocal++)
                     {
                         int srcLocal = _scrollRow + rLocal;
-                        if (srcLocal >= perCol) break;
-                        int rowIdx = c * perCol + srcLocal;
+                        if (srcLocal >= colCount) break;
+                        int rowIdx = colStart + srcLocal;
                         if (rowIdx >= _rows.Count) break;
 
                         SensorRow row = _rows[rowIdx];
