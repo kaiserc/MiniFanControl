@@ -337,10 +337,10 @@ namespace MiniFanControl
             {
                 int fanId = i + 1;
                 int sioCh = cleanChannels[i];
-                string label;
-                FanChannelRole role;
-                FanThermalSource src;
-                HardwareBackend.GetSuperIoChannelMetadata(chipSpec, sioCh, fanId, out label, out role, out src);
+                SuperIoBoardHeaderHint hint = MotherboardSuperIoCatalog.ResolveHeaderHint(chipSpec, sysInfo, sioCh, fanId);
+                string label = hint.Label;
+                FanChannelRole role = hint.Role;
+                FanThermalSource src = hint.ThermalSource;
 
                 bool pumpProtected = isProtectedPump(sioCh);
                 if (pumpProtected && !string.IsNullOrEmpty(label)

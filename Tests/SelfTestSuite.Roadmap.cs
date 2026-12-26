@@ -7424,6 +7424,75 @@ namespace MiniFanControl
             Check(pumpWizardOk,
                 "User-Confirmable Pump-Header Protection & Interactive Header Wizard (Non-MSI Ch3 Pump, Heuristic, Choke-Point Guard & 8-Field Reload)",
                 pumpWizardDetail);
+
+            // 221. Motherboard Vendor/Family Super I/O Catalog (ASUS/ASRock/Gigabyte/MSI Silkscreen & Advisory Pumps) + Post-Pairing Setup Assistant Handoff
+            bool boardCatalogOk = false;
+            string boardCatalogDetail = "";
+            try
+            {
+                SuperIoChipSpec nct98Spec;
+                SuperIoChipSpec msiSpec;
+                SuperIoChipSpec iteSpec;
+                SystemHardwareInfo asusSys = new SystemHardwareInfo { Manufacturer = "ASUSTeK COMPUTER INC.", BaseBoard = "ROG STRIX X870E-E GAMING WIFI", ProductName = "System Product Name" };
+                SystemHardwareInfo asrockSys = new SystemHardwareInfo { Manufacturer = "ASRock", BaseBoard = "X870E Taichi", ProductName = "To Be Filled By O.E.M." };
+                SystemHardwareInfo gigaSys = new SystemHardwareInfo { Manufacturer = "Gigabyte Technology Co., Ltd.", BaseBoard = "X870E AORUS MASTER", ProductName = "X870E AORUS MASTER" };
+                SystemHardwareInfo msiSys = new SystemHardwareInfo { Manufacturer = "Micro-Star International Co., Ltd.", BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)", ProductName = "MS-7E59" };
+                SystemHardwareInfo nasSys = new SystemHardwareInfo { Manufacturer = "AOOSTAR", BaseBoard = "WTR MAX", ProductName = "WTR MAX" };
+
+                HardwareBackend.TryGetSuperIoChipSpec(0xD42B, asusSys, out nct98Spec);
+                HardwareBackend.TryGetSuperIoChipSpec(0xD592, msiSys, out msiSpec);
+                HardwareBackend.TryGetSuperIoChipSpec(0x8625, nasSys, out iteSpec);
+
+                bool vendorDetectOk = MotherboardSuperIoCatalog.DetectVendor(asusSys) == MotherboardVendorKind.Asus
+                    && MotherboardSuperIoCatalog.DetectVendor(asrockSys) == MotherboardVendorKind.Asrock
+                    && MotherboardSuperIoCatalog.DetectVendor(gigaSys) == MotherboardVendorKind.Gigabyte
+                    && MotherboardSuperIoCatalog.DetectVendor(msiSys) == MotherboardVendorKind.Msi
+                    && MotherboardSuperIoCatalog.DetectVendor(nasSys) == MotherboardVendorKind.Unknown;
+
+                SuperIoBoardHeaderHint asusCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct98Spec, asusSys, 1, 1);
+                SuperIoBoardHeaderHint asusCh6 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct98Spec, asusSys, 6, 3);
+                SuperIoBoardHeaderHint asrockCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct98Spec, asrockSys, 2, 2);
+                SuperIoBoardHeaderHint gigaCh5 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct98Spec, gigaSys, 5, 3);
+                SuperIoBoardHeaderHint msiCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(msiSpec, msiSys, 2, 2);
+                SuperIoBoardHeaderHint iteCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(iteSpec, nasSys, 1, 1);
+
+                bool hintsOk = asusCh1.Label == "CPU_FAN" && !asusCh1.IsVendorAdvisoryPump
+                    && asusCh6.Label == "AIO_PUMP" && asusCh6.IsVendorAdvisoryPump && !asusCh6.IsBuiltInProtectedPump
+                    && asrockCh2.Label == "CPU_FAN2/WP" && asrockCh2.IsVendorAdvisoryPump
+                    && gigaCh5.Label == "SYS_FAN3_PUMP" && gigaCh5.IsVendorAdvisoryPump
+                    && msiCh2.Label == "PUMP FAN" && msiCh2.IsBuiltInProtectedPump
+                    && iteCh1.Label == "APU FAN" && !iteCh1.IsVendorAdvisoryPump;
+
+                // Vendor advisory pump gets pre-checked by SuperIoHeaderWizardHelper
+                List<HardwareBackend.SuperIoHeaderCandidate> asusCands = new List<HardwareBackend.SuperIoHeaderCandidate>
+                {
+                    new HardwareBackend.SuperIoHeaderCandidate { PhysicalChannel = 1, Label = "CPU_FAN", SupportsPwmWrite = true },
+                    new HardwareBackend.SuperIoHeaderCandidate { PhysicalChannel = 6, Label = "AIO_PUMP", SupportsPwmWrite = true, IsVendorAdvisoryPump = true }
+                };
+                int[] preChecked = SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels(asusCands);
+                bool preCheckOk = preChecked.Length == 1 && preChecked[0] == 6;
+
+                // Paired ASUS DeviceProfile gets real ASUS silkscreen labels automatically
+                DeviceProfile asusProf = DeviceProfile.CreateVerifiedSuperIoProfile(0xD42B, 0x0290, new int[] { 1, 3, 6 }, asusSys, new int[] { 1, 3 }, new int[] { 6 });
+                bool profLabelsOk = asusProf != null && asusProf.FanCount == 3
+                    && asusProf.GetFanChannel(1).Label == "CPU_FAN" && asusProf.GetFanChannel(1).IsWritable
+                    && asusProf.GetFanChannel(2).Label == "CHA_FAN1" && asusProf.GetFanChannel(2).IsWritable
+                    && asusProf.GetFanChannel(3).Label == "AIO_PUMP" && !asusProf.GetFanChannel(3).IsWritable;
+
+                // Post-pairing Setup Assistant handoff rules
+                bool handoffOk = DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing(false, false, "")
+                    && !DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing(false, true, "")
+                    && !DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing(false, false, "2026-12-26 17:35")
+                    && !DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing(true, false, "");
+
+                boardCatalogOk = vendorDetectOk && hintsOk && preCheckOk && profLabelsOk && handoffOk;
+                boardCatalogDetail = string.Format("Vendor={0}, Hints={1}, PreCheck={2}, ProfLabels={3}, Handoff={4}",
+                    vendorDetectOk, hintsOk, preCheckOk, profLabelsOk, handoffOk);
+            }
+            catch (Exception ex) { boardCatalogDetail = ex.Message; }
+            Check(boardCatalogOk,
+                "Motherboard Vendor/Family Super I/O Catalog (ASUS/ASRock/Gigabyte/MSI Silkscreen & Advisory Pumps) + Post-Pairing Setup Handoff",
+                boardCatalogDetail);
         }
     }
 }

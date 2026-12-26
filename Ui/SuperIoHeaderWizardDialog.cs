@@ -54,7 +54,7 @@ namespace MiniFanControl
             {
                 HardwareBackend.SuperIoHeaderCandidate c = candidates[i];
                 if (c == null) continue;
-                if (c.IsBuiltInProtectedPump || c.IsUserProtectedPump || c.IsLikelyAioPumpHeuristic)
+                if (c.IsBuiltInProtectedPump || c.IsVendorAdvisoryPump || c.IsUserProtectedPump || c.IsLikelyAioPumpHeuristic)
                 {
                     if (!list.Contains(c.PhysicalChannel))
                         list.Add(c.PhysicalChannel);
@@ -101,8 +101,10 @@ namespace MiniFanControl
     {
         private readonly ThemePalette _palette;
         private readonly List<HardwareBackend.SuperIoHeaderCandidate> _candidates;
+        private readonly Func<List<HardwareBackend.SuperIoHeaderCandidate>> _refreshProvider;
         private readonly List<CheckBox> _pumpCheckBoxes = new List<CheckBox>();
         private readonly List<ComboBox> _targetCombos = new List<ComboBox>();
+        private readonly List<Label> _speedLabels = new List<Label>();
         private readonly Label _validationLabel;
         private readonly Button _confirmBtn;
 
@@ -117,10 +119,12 @@ namespace MiniFanControl
             IDictionary<int, FanThermalSource> existingChannelTargets,
             bool isReconfigureMode,
             ThemePreference themePref,
-            bool isDarkMode)
+            bool isDarkMode,
+            Func<List<HardwareBackend.SuperIoHeaderCandidate>> refreshProvider = null)
         {
             _palette = ThemePalette.Resolve(themePref, isDarkMode);
             _candidates = candidates ?? new List<HardwareBackend.SuperIoHeaderCandidate>();
+            _refreshProvider = refreshProvider;
             SelectedProtectedPumpChannels = new int[0];
             SelectedChannelTargets = new Dictionary<int, FanThermalSource>();
 
@@ -165,10 +169,13 @@ namespace MiniFanControl
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
+            string layoutHint = (_candidates.Count > 0 && !string.IsNullOrEmpty(_candidates[0].BoardLayoutSummary))
+                ? _candidates[0].BoardLayoutSummary
+                : "Tier 2 User-Paired (Not Individually Bench-Verified)";
             Label subLbl = new Label
             {
-                Text = string.Format("{0} @ 0x{1:X4}  •  {2}  •  Tier 2 User-Paired (Not Individually Bench-Verified)",
-                    chipLabel ?? "Standard Super I/O", baseAddr, string.IsNullOrEmpty(boardName) ? "Detected Motherboard" : boardName),
+                Text = string.Format("{0} @ 0x{1:X4}  •  {2}  •  {3}",
+                    chipLabel ?? "Standard Super I/O", baseAddr, string.IsNullOrEmpty(boardName) ? "Detected Motherboard" : boardName, layoutHint),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.TextDim,
                 Location = new Point(18, 44),
@@ -245,14 +252,16 @@ namespace MiniFanControl
                 };
                 string roleSub = c.IsBuiltInProtectedPump
                     ? "🛡 Built-in Pump Guard"
-                    : (c.IsLikelyAioPumpHeuristic
-                        ? "⚠ High RPM — Possible Pump"
-                        : (!c.SupportsPwmWrite ? "Read-Only (No PWM)" : "Controllable PWM"));
+                    : (c.IsVendorAdvisoryPump
+                        ? "🛡 Vendor Advisory Pump"
+                        : (c.IsLikelyAioPumpHeuristic
+                            ? "⚠ High RPM — Possible Pump"
+                            : (!c.SupportsPwmWrite ? "Read-Only (No PWM)" : "Controllable PWM")));
                 Label roleLbl = new Label
                 {
                     Text = roleSub,
                     Font = new Font("Segoe UI", 8.0f, FontStyle.Regular),
-                    ForeColor = (c.IsBuiltInProtectedPump || c.IsLikelyAioPumpHeuristic) ? _palette.Warning : _palette.TextDim,
+                    ForeColor = (c.IsBuiltInProtectedPump || c.IsVendorAdvisoryPump || c.IsLikelyAioPumpHeuristic) ? _palette.Warning : _palette.TextDim,
                     Location = new Point(8, 25),
                     Size = new Size(166, 18),
                     AutoEllipsis = true,
@@ -338,24 +347,44 @@ namespace MiniFanControl
 
                 _pumpCheckBoxes.Add(pumpCb);
                 _targetCombos.Add(targetCb);
+                _speedLabels.Add(spdLbl);
                 listPanel.Controls.Add(row);
                 curY += rowH;
             }
 
             // Bottom validation & action bar (anchored to bottom, wide buttons for 1.25x+ text scale)
             int footerY = 212 + listH;
+            int valWidth = _refreshProvider != null ? 378 : 512;
             _validationLabel = new Label
             {
                 Text = "",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.TextDim,
                 Location = new Point(18, footerY + 12),
-                Size = new Size(512, 26),
+                Size = new Size(valWidth, 26),
                 AutoEllipsis = true,
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Controls.Add(_validationLabel);
+
+            if (_refreshProvider != null)
+            {
+                Button refreshBtn = new Button
+                {
+                    Text = "↻ Refresh RPMs",
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                    Location = new Point(formW - 490, footerY + 6),
+                    Size = new Size(126, 34),
+                    Cursor = Cursors.Hand,
+                    Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                    UseMnemonic = false
+                };
+                refreshBtn.Click += (s, e) => RefreshLiveSpeeds();
+                Win11VisualStyle.StyleModernButton(refreshBtn, _palette.Surface2, _palette.Text, _palette.Border, _palette.IsDark);
+                Controls.Add(refreshBtn);
+            }
 
             _confirmBtn = new Button
             {
@@ -391,6 +420,32 @@ namespace MiniFanControl
 
             UpdateConfirmButtonState();
             DpiScaler.Attach(this);
+        }
+
+        private void RefreshLiveSpeeds()
+        {
+            if (_refreshProvider == null) return;
+            try
+            {
+                List<HardwareBackend.SuperIoHeaderCandidate> fresh = _refreshProvider();
+                if (fresh == null) return;
+                for (int i = 0; i < _candidates.Count && i < _speedLabels.Count; i++)
+                {
+                    int ch = _candidates[i].PhysicalChannel;
+                    for (int j = 0; j < fresh.Count; j++)
+                    {
+                        if (fresh[j].PhysicalChannel == ch)
+                        {
+                            HardwareBackend.SuperIoHeaderCandidate f = fresh[j];
+                            _speedLabels[i].Text = f.HasDutyReadout
+                                ? string.Format("{0} RPM  •  {1}% ({2})", f.LiveRpm, f.LiveDutyPct, f.LiveIsManual ? "Manual" : "BIOS Auto")
+                                : string.Format("{0} RPM", f.LiveRpm);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private void AddHeaderLabel(string text, int x, int y, int w)

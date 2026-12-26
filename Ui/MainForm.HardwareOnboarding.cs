@@ -87,7 +87,8 @@ namespace MiniFanControl
                         existingTargets,
                         isReconfigure,
                         _themePref,
-                        _isDarkMode))
+                        _isDarkMode,
+                        () => _hw.ScanSuperIoHeaderCandidates(_sysInfo)))
                     {
                         if (wiz.ShowDialog(this) != DialogResult.OK)
                             return;
@@ -241,9 +242,28 @@ namespace MiniFanControl
                 RebuildDriversMenu();
                 _statusBarLabel.Text = "✓ " + summary;
                 RefreshStatus();
-                MessageBox.Show(this,
-                    summary + "\n\nNote: This board is locally User-Paired (standard Super I/O silicon recognized; motherboard not individually bench-verified).\nActive multi-fan control and your AIO pump protection settings are now saved for this motherboard!",
-                    "Standard Super I/O Paired & Enabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing(_isUnitTest, isReconfigure, FanCurveProfile.LastCalibratedDate))
+                {
+                    DialogResult nextRes = MessageBox.Show(this,
+                        summary +
+                        "\n\nNote: This board is locally User-Paired (standard Super I/O silicon recognized; motherboard not individually bench-verified)." +
+                        "\nActive multi-fan control and your AIO pump protection settings are now saved for this motherboard!" +
+                        "\n\nWould you like to open the 2-Step Setup Assistant now to calibrate your exact minimum fan spin-up speeds (down to 5% PWM) and generate an Auto-Tuned curve?",
+                        "Standard Super I/O Paired — Ready for Calibration!",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Information,
+                        MessageBoxDefaultButton.Button1);
+                    if (nextRes == DialogResult.Yes)
+                    {
+                        ShowSetupAssistantDialog(true);
+                    }
+                }
+                else
+                {
+                    MessageBox.Show(this,
+                        summary + "\n\nNote: This board is locally User-Paired (standard Super I/O silicon recognized; motherboard not individually bench-verified).\nActive multi-fan control and your AIO pump protection settings are now saved for this motherboard!",
+                        "Standard Super I/O Paired & Enabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
             else
             {

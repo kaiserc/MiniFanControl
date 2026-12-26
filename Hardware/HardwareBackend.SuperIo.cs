@@ -1446,8 +1446,10 @@ namespace MiniFanControl
             public bool HasDutyReadout;
             public bool SupportsPwmWrite;
             public bool IsBuiltInProtectedPump;
+            public bool IsVendorAdvisoryPump;
             public bool IsUserProtectedPump;
             public bool IsLikelyAioPumpHeuristic;
+            public string BoardLayoutSummary;
             public FanChannelRole DefaultRole;
             public FanThermalSource DefaultThermalSource;
         }
@@ -1475,6 +1477,8 @@ namespace MiniFanControl
         /// <summary>
         /// Non-destructively scans all active Super I/O fan headers (zero hardware writes) for the
         /// interactive pre-pairing / post-pairing Header &amp; AIO Pump Protection Wizard.
+        /// Uses SMBIOS motherboard metadata (Manufacturer + BaseBoard + ProductName) to resolve
+        /// vendor-familiar silkscreen names and advisory pump channel hints.
         /// </summary>
         public List<SuperIoHeaderCandidate> ScanSuperIoHeaderCandidates(SystemHardwareInfo sysInfo)
         {
@@ -1500,28 +1504,28 @@ namespace MiniFanControl
                     int dutyPct = 0;
                     bool isMan = false;
                     bool hasDuty = ReadSuperIoChannelDuty(ch, out dutyPct, out isMan);
-                    string lbl;
-                    FanChannelRole role;
-                    FanThermalSource src;
-                    GetSuperIoChannelMetadata(chipSpec, ch, i + 1, out lbl, out role, out src);
+                    SuperIoBoardHeaderHint hint = MotherboardSuperIoCatalog.ResolveHeaderHint(chipSpec, sysInfo, ch, i + 1);
 
-                    bool builtInPump = IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch);
+                    bool builtInPump = hint.IsBuiltInProtectedPump || IsNuvotonProtectedPumpChannel(chipSpec.Vendor, ch);
+                    bool advisoryPump = !builtInPump && hint.IsVendorAdvisoryPump;
                     bool userPump = IsUserProtectedPumpChannel(ch);
-                    bool heuristicPump = !builtInPump && IsLikelyAioPumpBehavior(ch, lbl, rpm, dutyPct, isMan);
+                    bool heuristicPump = !builtInPump && !advisoryPump && IsLikelyAioPumpBehavior(ch, hint.Label, rpm, dutyPct, isMan);
                     list.Add(new SuperIoHeaderCandidate
                     {
                         PhysicalChannel = ch,
-                        Label = lbl,
+                        Label = hint.Label,
                         LiveRpm = rpm,
                         LiveDutyPct = dutyPct,
                         LiveIsManual = isMan,
                         HasDutyReadout = hasDuty,
                         SupportsPwmWrite = (ch >= 1 && ch <= chipSpec.MaxPwmChannels),
                         IsBuiltInProtectedPump = builtInPump,
+                        IsVendorAdvisoryPump = advisoryPump,
                         IsUserProtectedPump = userPump,
                         IsLikelyAioPumpHeuristic = heuristicPump,
-                        DefaultRole = role,
-                        DefaultThermalSource = src
+                        BoardLayoutSummary = hint.VendorLayoutSummary,
+                        DefaultRole = hint.Role,
+                        DefaultThermalSource = hint.ThermalSource
                     });
                 }
             }

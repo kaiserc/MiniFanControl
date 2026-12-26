@@ -81,6 +81,11 @@ namespace MiniFanControl
             return sb.ToString();
         }
 
+        public static bool ShouldOfferSetupAssistantAfterPairing(bool isUnitTest, bool isReconfigure, string lastCalibratedDate)
+        {
+            return !isUnitTest && !isReconfigure && string.IsNullOrEmpty(lastCalibratedDate);
+        }
+
         public static bool CanOfferQuickSuperIoPairingPrompt(bool isReadOnlyMode, ushort superIoBaseAddr, ushort superIoChipId)
         {
             return isReadOnlyMode

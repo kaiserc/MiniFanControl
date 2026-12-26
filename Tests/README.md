@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (220/220 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (221/221 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 220 automated self-tests (standalone Windows build)
+# Run all 221 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 220-Test Catalog
+## Full 221-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -257,3 +257,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 218. **Full UI Presenter Suite & Zero-Alloc Performance Pass (`DashboardTooltipPresenter`, `DashboardLayoutCalculator`, `DashboardSessionPresenter`, Value-Type `TelemetryTileViewModel` & FIFO `SensorRow` Pooling)**: Verifies `TelemetryTileViewModel` is a stack-allocated `struct`, validates Fan 1/2/Extra Fan tile presenters (including read-only protected AIO pumps and PWM-only headers), exercises `DashboardTooltipPresenter` (Chassis/FPS tooltips and sparkline series/unit resolution), validates zero-overlap 1–6 fan Basic/Advanced grid geometry and High-DPI vertical layout math in `DashboardLayoutCalculator`, validates `DashboardSessionPresenter` (RPM stall/idle/ramp formatting, window title, 63-char tray tooltips, status bar tones), and proves steady-state in-place FIFO `SensorRow` instance reuse and cached delta-key reuse with zero cross-list aliasing in `LiveSensorsRowBuilder`.
 219. **Feature Discoverability (One-Time What's New Startup Guard, Sensors Tab `★` Badge & Settings Persistence)**: Verifies `DashboardSessionPresenter.ShouldShowWhatsNewOnStartup()` shows once per milestone (`1.9`) without colliding with unit tests, minimized launch, or other startup dialogs, validates the `● Sensors ★` / `• Sensors ★` badge clearing once visited or popped out, validates desktop vs. Mini PC What's New content, verifies `LastSeenWhatsNewVersion` and `SensorsTabDiscovered` `AppSettings` round-trip, and confirms `MainForm` clears the badge automatically when opening the Sensors tab.
 220. **User-Confirmable Pump-Header Protection & Interactive Header Wizard (Non-MSI Ch3 Pump, Heuristic, Choke-Point Guard & 8-Field Reload)**: Simulates an ASUS `NCT6798D` motherboard with an AIO pump wired to Ch3 (2848 RPM @ 95%), verifying `ScanSuperIoHeaderCandidates()` flags Ch3 via `IsLikelyAioPumpBehavior`, `RunSafeSuperIoPairingTest(..., userProtectedPumpChannels: [3])` skips Ch3 without touching its PWM registers and orders it last as read-only `(Pump)`, `WriteNuvotonChannelDuty()` fails closed on Ch3 while allowing Ch4, `HardwareUnlockStore` persists the 8th `ProtectedPumpChannels` field and restores choke-point protection on fresh boot via `TryApplyStoredHardwareUnlock()`, and `SuperIoHeaderWizardHelper.MapChannelTargetsToFanIds()` maps confirmed thermal targets cleanly onto writable `FanId` slots while ignoring read-only pump headers.
+221. **Motherboard Vendor/Family Super I/O Catalog (ASUS/ASRock/Gigabyte/MSI Silkscreen & Advisory Pumps) + Post-Pairing Setup Handoff**: Verifies `MotherboardSuperIoCatalog` detects MSI, ASUS, ASRock, and Gigabyte from SMBIOS `Manufacturer` + `BaseBoard` + `ProductName`, resolves vendor-accurate silkscreen labels (`CPU_FAN`/`CHA_FAN1`/`AIO_PUMP`, `CPU_FAN1`/`CPU_FAN2/WP`, `SYS_FAN3_PUMP`, MSI `PUMP FAN`, and unchanged ITE NAS `APU FAN`), pre-checks vendor advisory pump channels cleanly in `SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels()`, propagates real silkscreen labels into `DeviceProfile.CreateVerifiedSuperIoProfile()`, and verifies `DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing()` offers the 2-step calibration handoff only on fresh uncalibrated Tier 2 pairings.
