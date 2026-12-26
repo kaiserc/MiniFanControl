@@ -95,6 +95,7 @@ namespace MiniFanControl
     /// Interactive Tier 2 Super I/O Header &amp; AIO Pump Protection Wizard:
     /// lets users inspect live detected headers, explicitly mark ANY header as a read-only protected
     /// AIO pump before PWM probing begins, and confirm each controllable fan's thermal target source.
+    /// Uses pure 96-DPI logical coordinates scaled cleanly by DpiScaler.Attach(this) (including 4K &amp; 1.25x text scale).
     /// </summary>
     public sealed class SuperIoHeaderWizardDialog : Form
     {
@@ -123,13 +124,11 @@ namespace MiniFanControl
             SelectedProtectedPumpChannels = new int[0];
             SelectedChannelTargets = new Dictionary<int, FanThermalSource>();
 
-            float sc = DpiScaler.GetControlScale(this);
-            Func<int, int> S = v => DpiScaler.Scale(v, sc);
-
             Text = isReconfigureMode
                 ? "MiniFanControl — Super I/O Headers & AIO Pump Protection"
                 : "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -137,29 +136,33 @@ namespace MiniFanControl
             ForeColor = _palette.Text;
             Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
 
+            const int formW = 900;
+            const int rowH = 52;
             int rowCount = Math.Max(1, _candidates.Count);
             int visibleRows = Math.Min(6, rowCount);
-            int listH = visibleRows * 46 + 10;
-            int formW = 790;
-            int formH = 228 + listH;
-            ClientSize = new Size(S(formW), S(formH));
+            int listH = visibleRows * rowH + 14;
+            int formH = 276 + listH;
+            ClientSize = new Size(formW, formH);
+            MinimumSize = new Size(820, Math.Min(formH, 360));
 
             HandleCreated += (s, e) => Win11VisualStyle.ApplyWindowFrame(this, _palette.IsDark, _palette.Bg, _palette.Text, _palette.WindowBorder);
 
-            // Header section
+            // Header section (96-DPI logical coordinates — scaled cleanly by DpiScaler.Attach)
             Panel topPanel = new Panel
             {
                 Location = new Point(0, 0),
-                Size = new Size(S(formW), S(62)),
-                BackColor = _palette.Surface
+                Size = new Size(formW, 74),
+                BackColor = _palette.Surface,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
             Label titleLbl = new Label
             {
                 Text = "🛡 Confirm Fan Headers, Roles & AIO Pump Protection",
-                Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 12.0f, FontStyle.Bold),
                 ForeColor = _palette.Text,
-                Location = new Point(S(16), S(10)),
-                Size = new Size(S(formW - 32), S(24)),
+                Location = new Point(18, 12),
+                Size = new Size(formW - 36, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Label subLbl = new Label
@@ -168,16 +171,17 @@ namespace MiniFanControl
                     chipLabel ?? "Standard Super I/O", baseAddr, string.IsNullOrEmpty(boardName) ? "Detected Motherboard" : boardName),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.TextDim,
-                Location = new Point(S(16), S(36)),
-                Size = new Size(S(formW - 32), S(18)),
+                Location = new Point(18, 44),
+                Size = new Size(formW - 36, 22),
                 AutoEllipsis = true,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             topPanel.Controls.Add(titleLbl);
             topPanel.Controls.Add(subLbl);
             Controls.Add(topPanel);
 
-            // Safety callout banner
+            // Safety callout banner (generous 3-line height for 1.25x+ Windows Text Scale)
             Label infoBanner = new Label
             {
                 Text = "Check 'Protect as AIO Pump' on ANY header wired to a liquid cooler pump (including non-MSI boards using Ch3/Ch4). " +
@@ -186,33 +190,36 @@ namespace MiniFanControl
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.Text,
                 BackColor = _palette.Surface2,
-                Location = new Point(S(16), S(72)),
-                Size = new Size(S(formW - 32), S(54)),
-                Padding = new Padding(S(10), S(7), S(10), S(7)),
+                Location = new Point(18, 84),
+                Size = new Size(formW - 36, 74),
+                Padding = new Padding(12, 8, 12, 8),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Controls.Add(infoBanner);
 
             // Column headers
-            int colHeaderY = 134;
-            AddHeaderLabel("Header", 22, colHeaderY, 130, S);
-            AddHeaderLabel("Live Speed / Status", 156, colHeaderY, 212, S);
-            AddHeaderLabel("AIO Pump Protection", 374, colHeaderY, 198, S);
-            AddHeaderLabel("Temp Target Source", 578, colHeaderY, 186, S);
+            const int colHeaderY = 168;
+            AddHeaderLabel("Header", 24, colHeaderY, 165);
+            AddHeaderLabel("Live Speed / Status", 196, colHeaderY, 224);
+            AddHeaderLabel("AIO Pump Protection", 428, colHeaderY, 224);
+            AddHeaderLabel("Temp Target Source", 660, colHeaderY, 210);
 
             // Scrollable header list panel
             Panel listPanel = new Panel
             {
-                Location = new Point(S(16), S(156)),
-                Size = new Size(S(formW - 32), S(listH)),
+                Location = new Point(18, 192),
+                Size = new Size(formW - 36, listH),
                 BackColor = _palette.Surface,
                 AutoScroll = (rowCount > visibleRows),
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
             };
             Controls.Add(listPanel);
 
             int[] defaultProtected = SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels(_candidates);
             int curY = 6;
+            int rowInnerW = formW - 64;
             for (int i = 0; i < _candidates.Count; i++)
             {
                 HardwareBackend.SuperIoHeaderCandidate c = _candidates[i];
@@ -220,18 +227,19 @@ namespace MiniFanControl
 
                 Panel row = new Panel
                 {
-                    Location = new Point(S(4), S(curY)),
-                    Size = new Size(S(formW - 56), S(42)),
-                    BackColor = (i % 2 == 0) ? _palette.Surface : _palette.Surface2
+                    Location = new Point(6, curY),
+                    Size = new Size(rowInnerW, rowH - 4),
+                    BackColor = (i % 2 == 0) ? _palette.Surface : _palette.Surface2,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
                 };
 
                 Label hdrLbl = new Label
                 {
                     Text = string.Format("Ch{0}  {1}", c.PhysicalChannel, c.Label ?? string.Format("FAN {0}", c.PhysicalChannel)),
-                    Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+                    Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                     ForeColor = _palette.Text,
-                    Location = new Point(S(6), S(4)),
-                    Size = new Size(S(134), S(18)),
+                    Location = new Point(8, 5),
+                    Size = new Size(162, 20),
                     AutoEllipsis = true,
                     UseMnemonic = false
                 };
@@ -243,10 +251,10 @@ namespace MiniFanControl
                 Label roleLbl = new Label
                 {
                     Text = roleSub,
-                    Font = new Font("Segoe UI", 7.75f, FontStyle.Regular),
+                    Font = new Font("Segoe UI", 8.0f, FontStyle.Regular),
                     ForeColor = (c.IsBuiltInProtectedPump || c.IsLikelyAioPumpHeuristic) ? _palette.Warning : _palette.TextDim,
-                    Location = new Point(S(6), S(22)),
-                    Size = new Size(S(146), S(16)),
+                    Location = new Point(8, 25),
+                    Size = new Size(166, 18),
                     AutoEllipsis = true,
                     UseMnemonic = false
                 };
@@ -261,8 +269,8 @@ namespace MiniFanControl
                     Text = speedStr,
                     Font = new Font("Consolas", 8.75f, FontStyle.Regular),
                     ForeColor = _palette.Text,
-                    Location = new Point(S(142), S(12)),
-                    Size = new Size(S(208), S(18)),
+                    Location = new Point(176, 14),
+                    Size = new Size(224, 22),
                     AutoEllipsis = true,
                     UseMnemonic = false
                 };
@@ -274,8 +282,8 @@ namespace MiniFanControl
                     Checked = preChecked || !c.SupportsPwmWrite,
                     Enabled = c.SupportsPwmWrite && !c.IsBuiltInProtectedPump,
                     ForeColor = (preChecked || c.IsBuiltInProtectedPump) ? _palette.Warning : _palette.Text,
-                    Location = new Point(S(358), S(10)),
-                    Size = new Size(S(190), S(22)),
+                    Location = new Point(406, 12),
+                    Size = new Size(222, 24),
                     UseMnemonic = false
                 };
                 if (!c.SupportsPwmWrite)
@@ -290,8 +298,9 @@ namespace MiniFanControl
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-                    Location = new Point(S(554), S(9)),
-                    Size = new Size(S(172), S(24))
+                    Location = new Point(634, 11),
+                    Size = new Size(194, 26),
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
                 };
                 Win11VisualStyle.EnableThemedComboBox(targetCb, () => _palette);
                 for (int ti = 0; ti < SuperIoHeaderWizardHelper.TargetChoices.Length; ti++)
@@ -330,18 +339,20 @@ namespace MiniFanControl
                 _pumpCheckBoxes.Add(pumpCb);
                 _targetCombos.Add(targetCb);
                 listPanel.Controls.Add(row);
-                curY += 46;
+                curY += rowH;
             }
 
-            // Bottom validation & action bar
-            int footerY = 166 + listH;
+            // Bottom validation & action bar (anchored to bottom, wide buttons for 1.25x+ text scale)
+            int footerY = 212 + listH;
             _validationLabel = new Label
             {
                 Text = "",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.TextDim,
-                Location = new Point(S(16), S(footerY + 6)),
-                Size = new Size(S(460), S(24)),
+                Location = new Point(18, footerY + 12),
+                Size = new Size(512, 26),
+                AutoEllipsis = true,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 UseMnemonic = false
             };
             Controls.Add(_validationLabel);
@@ -351,9 +362,10 @@ namespace MiniFanControl
                 Text = isReconfigureMode ? "✓ Save & Re-Verify Headers" : "🛡 Verify & Pair Selected Headers",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
-                Location = new Point(S(formW - 306), S(footerY + 2)),
-                Size = new Size(S(198), S(30)),
+                Location = new Point(formW - 356, footerY + 6),
+                Size = new Size(242, 34),
                 Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
                 UseMnemonic = false
             };
             _confirmBtn.Click += (s, e) => CommitAndClose();
@@ -365,9 +377,10 @@ namespace MiniFanControl
                 Text = "Cancel",
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
-                Location = new Point(S(formW - 102), S(footerY + 2)),
-                Size = new Size(S(86), S(30)),
+                Location = new Point(formW - 106, footerY + 6),
+                Size = new Size(88, 34),
                 Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
                 DialogResult = DialogResult.Cancel
             };
             Win11VisualStyle.StylePillButton(cancelBtn, _palette, false);
@@ -377,17 +390,18 @@ namespace MiniFanControl
             CancelButton = cancelBtn;
 
             UpdateConfirmButtonState();
+            DpiScaler.Attach(this);
         }
 
-        private void AddHeaderLabel(string text, int x, int y, int w, Func<int, int> s)
+        private void AddHeaderLabel(string text, int x, int y, int w)
         {
             Label lbl = new Label
             {
                 Text = text,
-                Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = _palette.TextDim,
-                Location = new Point(s(x), s(y)),
-                Size = new Size(s(w), s(18)),
+                Location = new Point(x, y),
+                Size = new Size(w, 20),
                 UseMnemonic = false
             };
             Controls.Add(lbl);
@@ -411,13 +425,13 @@ namespace MiniFanControl
             {
                 _confirmBtn.Enabled = false;
                 _validationLabel.ForeColor = _palette.Warning;
-                _validationLabel.Text = "⚠ Select at least 1 controllable fan header (uncheck non-pump headers) to enable control.";
+                _validationLabel.Text = "⚠ Keep at least 1 controllable fan header unchecked to enable control.";
             }
             else
             {
                 _confirmBtn.Enabled = true;
                 _validationLabel.ForeColor = _palette.TextDim;
-                _validationLabel.Text = string.Format("Ready: {0} controllable header(s) to probe & restore  •  {1} protected read-only AIO pump(s).",
+                _validationLabel.Text = string.Format("Ready: {0} controllable header(s) to probe  •  {1} protected AIO pump(s).",
                     controllable, protectedPumps);
             }
         }
