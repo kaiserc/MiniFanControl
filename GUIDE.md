@@ -185,7 +185,7 @@ MiniFanControl is completely portable:
 MiniFanControl features a custom high-contrast interface designed for maximum readability across 1080p, 1440p, and 4K monitors.
 
 <p align="center">
-  <img src="assets/ui-live-telemetry.png" alt="MiniFanControl Main Dashboard and Live Telemetry Graph" width="90%" />
+  <img src="assets/ui-live-telemetry.png" alt="MiniFanControl Standby OLED Wide 2-Column Dashboard and Live Telemetry Graph" width="95%" />
 </p>
 
 ```
@@ -274,7 +274,7 @@ Directly below the primary gauge boxes, MiniFanControl renders a high-density ha
 ### Built-In Thermal Modes & Custom Fan Curves
 
 <p align="center">
-  <img src="assets/ui-fan-curve-editor.png" alt="MiniFanControl APU Fan Curve Editor & Calibrated Anti-Stall Floor" width="90%" />
+  <img src="assets/ui-fan-curve-editor.png" alt="MiniFanControl Per-Fan Curve Editor, Temperature Target Selector & Calibrated Anti-Stall Floor (Standby OLED)" width="90%" />
 </p>
 
 <p align="center">
@@ -304,6 +304,11 @@ Click the **`Live Trend`** tab at the top of the curve card to switch to the ful
 - **Detachable Pop-Out Window (`⧉ Pop Out`)**: Click **`⧉ Pop Out`** on the top-right ribbon (or right-click / use **Tools & Drivers**) to detach **Live Trend** into its own resizable Always-On-Top window. Clicking any dashboard telemetry tile while popped out brings the window forward and spotlights that metric.
 
 ### Live Hardware Sensors Table (HWiNFO64 Style & Pop-Out Window)
+
+<p align="center">
+  <img src="assets/ui-live-sensors.png" alt="MiniFanControl HWiNFO64-Style 2-Column Live Hardware Sensors Table (Standby OLED)" width="95%" />
+</p>
+
 Click the **`● Sensors`** tab (available in both Basic and Advanced Mode, and as **`• Sensors`** in Wide 2-Column Mode) to view every collected hardware metric in a live **`Sensor | Current | Min | Max | Avg`** table:
 - **Simple / Full Toggle**: Switch directly in the table header between a compact **Simple** summary (default in Basic Mode) and a collapsible **Full** HWiNFO64-style sensor tree covering CPU & live Per-Core Boost Clocks/Usage (Zen5/Zen5c & Intel P/E), GPU/iGPU, **AMD XDNA / XDNA 2 NPU** (Utilization & Clock, visible even at `0%` idle on Ryzen AI hardware), DDR4/DDR5 Memory, NVMe/SATA Storage, Motherboard & ATX/DC Voltage Rails, Cooling Fans & Targets, and PresentMon/FPS Latencies (default in Advanced Mode).
 - **2-Column Split & Search Filter**: Automatically splits into 2 side-by-side columns when the viewport is wide enough (full-width tab or popped-out window, controlled via `Cols: Auto / 1 / 2`), with an instant live search filter (`+12V`, `VRM`, `Core`, `NPU`, `NVMe`, etc.), **Pause**, **Reset**, and **Copy** (TSV clipboard export).
@@ -313,7 +318,7 @@ Click the **`● Sensors`** tab (available in both Basic and Advanced Mode, and 
 Click the **`Perf`** tab to switch to the dedicated Digital Foundry twin-graph stutter analysis view:
 
 <p align="center">
-  <img src="assets/ui-digital-foundry-perf.png" alt="Digital Foundry DF Zoom Frametime and Framerate Analysis (The Witcher 3)" width="90%" />
+  <img src="assets/ui-digital-foundry-perf.png" alt="Digital Foundry DF Corner Frametime and Framerate Analysis (Standby OLED)" width="90%" />
 </p>
 
 - **Twin Visualizers**: Simultaneous real-time graphs for `FRAME-TIME (MS)` (jitter and frame pacing) and `FRAME-RATE (FPS)` (dynamic ceiling ladder).
@@ -426,6 +431,10 @@ MiniFanControl incorporates a completely non-invasive, zero-dependency gaming te
 - **Dynamic Formatting**:
   - Horizontal bar: `FPS 144` or `LOAD 98%`
   - Vertical stack: `FPS: 144 (98%)` or `GPU Load: 98% @ 2600MHz`
+
+<p align="center">
+  <img src="assets/ui-main-osd.jpg" alt="MiniFanControl Standby OLED Dashboard with Matched Vertical In-Game OSD Overlay" width="95%" />
+</p>
 
 <p align="center">
   <img src="assets/ingame-osd-overlay.jpg" alt="MiniFanControl In-Game Horizontal DF Corner OSD Overlay (Everspace 2)" width="95%" />

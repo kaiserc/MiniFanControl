@@ -16,23 +16,23 @@
 </p>
 
 <p align="center">
-  <img src="assets/ui-main-wide-perf.png" alt="MiniFanControl Wide 2-Column Dashboard on GMKtec NucBox K12 — Live Hardware Telemetry, Custom Fan Curve Editor, and DF Corner Performance Monitor" width="95%" />
+  <img src="assets/ui-main-wide-perf.png" alt="MiniFanControl Standby OLED Wide 2-Column Dashboard — Live Hardware Telemetry, Per-Fan Curve Editor, and DF Corner Performance Monitor" width="95%" />
 </p>
 
 <details>
-<summary>📸 <b>More Screenshots (Live Trend, APU &amp; Sys Fan Curves, and OSD Studio on GMKtec NucBox K12)</b></summary>
+<summary>📸 <b>More Screenshots (HWiNFO64 Live Sensors Table, Live Trend, Fan Curves, Vertical OSD &amp; OSD Studio)</b></summary>
 
-| Wide 2-Column Live Telemetry Trend | Single-Column Live Trend |
+| Wide 2-Column HWiNFO64 Live Sensors Table | Wide 2-Column Live Telemetry Trend |
 | :---: | :---: |
-| <img src="assets/ui-live-telemetry.png" alt="Wide 2-Column Auto-Tuned Curve & Live Telemetry Trend" width="100%" /> | <img src="assets/ui-live-trend.png" alt="Live Multi-Sensor Telemetry Trend Graph" width="100%" /> |
+| <img src="assets/ui-live-sensors.png" alt="Wide 2-Column HWiNFO64-Style Live Hardware Sensors Table (Standby OLED)" width="100%" /> | <img src="assets/ui-live-telemetry.png" alt="Wide 2-Column Auto-Tuned Curve & Live Telemetry Trend (Standby OLED)" width="100%" /> |
 
-| APU Fan Auto-Tuned Curve (14% Anti-Stall Floor) | Sys Fan Curve (Dedicated RAM / NVMe Tracking) |
+| Fan Curve Editor &amp; Per-Fan Temperature Target | Dashboard + Standby OLED Vertical OSD Overlay |
 | :---: | :---: |
-| <img src="assets/ui-fan-curve-editor.png" alt="APU Fan Curve Editor with Calibrated 14% Anti-Stall Floor" width="100%" /> | <img src="assets/ui-sys-fan-curve.png" alt="Sys Fan Curve Tracking NVMe and DDR5 Temperatures" width="100%" /> |
+| <img src="assets/ui-fan-curve-editor.png" alt="Per-Fan Curve Editor with Temperature Target Selector & Calibrated Floor (Standby OLED)" width="100%" /> | <img src="assets/ui-main-osd.jpg" alt="MiniFanControl Dashboard with Matched Standby OLED Vertical In-Game OSD Overlay" width="100%" /> |
 
 | Live Performance &amp; DF Corner Analysis | Dedicated OSD Overlay Studio |
 | :---: | :---: |
-| <img src="assets/ui-digital-foundry-perf.png" alt="Live Performance Analysis with DF Corner Frametime Graph" width="100%" /> | <img src="assets/ui-osd-studio.png" alt="OSD Overlay Studio with Presets and Metric Toggles" width="100%" /> |
+| <img src="assets/ui-digital-foundry-perf.png" alt="Live Performance Analysis with DF Corner Frametime Graph (Standby OLED)" width="100%" /> | <img src="assets/ui-osd-studio.png" alt="OSD Overlay Studio with Presets and Metric Toggles" width="100%" /> |
 
 </details>
 
