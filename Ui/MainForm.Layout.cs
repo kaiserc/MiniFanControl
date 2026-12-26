@@ -85,118 +85,19 @@ namespace MiniFanControl
             TelemetryTileControl tile = c as TelemetryTileControl;
             if (tile != null)
             {
-                if (_lastStatus.CpuTemp > 0)
-                {
-                    switch (tile.MetricKind)
-                    {
-                        case 1: return _lastStatus.FormatCpuTooltip(_sessionStats);
-                        case 2: return _lastStatus.FormatIgpuTooltip(_sessionStats);
-                        case 3: return _lastStatus.FormatPowerTooltip(_sessionStats);
-                        case 4: return _lastStatus.FormatApuFanTooltip(_sessionStats, FanCurveProfile.ApuMaxRpm, _hw != null ? _hw.Profile : null);
-                        case 5: return _lastStatus.FormatSysFanTooltip(_sessionStats, FanCurveProfile.SysMaxRpm, _hasDualFans, _hw != null ? _hw.Profile : null, FormatFanThermalTargetSummary(2, _lastStatus), IsDesktopThermalPlatform(_lastStatus));
-                    }
-                }
-                if (tile.MetricKind == 6 && _lastStatus.NvmeTemp > 0)
-                    return _lastStatus.FormatNvmeTooltip(_sessionStats);
-                if (tile.MetricKind == 7 && _lastStatus.RamTotalGb > 0)
-                    return _lastStatus.FormatRamTooltip(_sessionStats);
-                if (tile.MetricKind == 9 && _lastStatus.AmbientTemp > 0)
-                {
-                    string tUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
-                    string ambMinMax = (_sessionStats != null && _sessionStats.MaxAmbientTemp > 0)
-                        ? string.Format("\r\nSession Min/Max: {0}{3} / {1}{3} (Avg {2:0.0}{3})",
-                            TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinAmbientTemp < int.MaxValue ? _sessionStats.MinAmbientTemp : _lastStatus.AmbientTemp, _useFahrenheit),
-                            TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxAmbientTemp, _useFahrenheit),
-                            TelemetrySessionStats.ToDisplayTemp(_sessionStats.AvgAmbientTemp, _useFahrenheit),
-                            tUnit)
-                        : "";
-                    string boardSrc = (_hw != null && _hw.IsActiveSuperIoNuvoton) ? "Motherboard Thermistor" : "IT8613 Sensor 4";
-                    StringBuilder csb = new StringBuilder();
-                    csb.AppendFormat("Chassis Ambient Temperature ({0}): {1}{2}{3}",
-                        boardSrc, TelemetrySessionStats.ToDisplayTemp(_lastStatus.AmbientTemp, _useFahrenheit), tUnit, ambMinMax);
-                    if (_lastStatus.PchTemp > 0)
-                    {
-                        string pchPeak = (_sessionStats != null && _sessionStats.MaxPchTemp > 0)
-                            ? string.Format(" (Min {0}{2} / Avg {1:0.0}{2} / Max {3}{2})",
-                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinPchTemp < int.MaxValue ? _sessionStats.MinPchTemp : _lastStatus.PchTemp, _useFahrenheit),
-                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.AvgPchTemp, _useFahrenheit),
-                                tUnit,
-                                TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxPchTemp, _useFahrenheit))
-                            : "";
-                        csb.AppendFormat("\r\nChipset / PCH Temperature: {0}{1}{2}",
-                            TelemetrySessionStats.ToDisplayTemp(_lastStatus.PchTemp, _useFahrenheit), tUnit, pchPeak);
-                    }
-                    if (_lastStatus.VrmTemp > 0)
-                    {
-                        csb.AppendFormat("\r\nVRM MOS Temperature: {0}{1}{2}",
-                            TelemetrySessionStats.ToDisplayTemp(_lastStatus.VrmTemp, _useFahrenheit), tUnit,
-                            _lastStatus.IsVrmEstimated ? " [Est]" : "");
-                    }
-                    csb.Append("\r\nLeft-click to toggle Live Trend • Right-click to reset peaks.");
-                    return csb.ToString();
-                }
-                if (tile.MetricKind >= 10 && tile.MetricKind <= 13 && _lastStatus.ExtraFans != null)
-                {
-                    int exIdx = tile.MetricKind - 10;
-                    if (exIdx >= 0 && exIdx < _lastStatus.ExtraFans.Length)
-                    {
-                        FanChannelReading exR = _lastStatus.ExtraFans[exIdx];
-                        int exFid = exR.FanId >= 3 ? exR.FanId : (3 + exIdx);
-                        return _lastStatus.FormatExtraFanTooltip(exR, _hw != null ? _hw.Profile : null, FormatFanThermalTargetSummary(exFid, _lastStatus), IsDesktopThermalPlatform(_lastStatus)) +
-                            "\r\nLeft-click to spotlight on Live Trend • Click again to open its Tuning Tab.";
-                    }
-                }
-                if (tile.MetricKind == 15)
-                {
-                    StringBuilder fsb = new StringBuilder();
-                    if (_lastStatus.RtssFps > 0)
-                    {
-                        double ftMs = _lastStatus.RtssFrametimeMs > 0 ? _lastStatus.RtssFrametimeMs : (1000.0 / _lastStatus.RtssFps);
-                        fsb.AppendFormat("Live Frame Rate: {0} FPS ({1:0.0} ms frametime)", _lastStatus.RtssFps, ftMs);
-                        if (_sessionStats != null && _sessionStats.MaxFps > 0)
-                        {
-                            int minF = _sessionStats.MinFps < int.MaxValue ? _sessionStats.MinFps : _lastStatus.RtssFps;
-                            fsb.AppendFormat("\r\nSession Min / Avg / Max: {0} / {1:0.0} / {2} FPS", minF, _sessionStats.AvgFps, _sessionStats.MaxFps);
-                        }
-                        int p1 = _lastStatus.RtssP1LowFps > 0 ? _lastStatus.RtssP1LowFps : (_sessionStats != null ? _sessionStats.P1LowFps : 0);
-                        int p01 = _lastStatus.RtssP01LowFps > 0 ? _lastStatus.RtssP01LowFps : (_sessionStats != null ? _sessionStats.P01LowFps : 0);
-                        if (p1 > 0 || p01 > 0)
-                        {
-                            fsb.Append("\r\nPercentile Lows:");
-                            if (p1 > 0) fsb.AppendFormat(" 1% Low {0} FPS", p1);
-                            if (p01 > 0) fsb.AppendFormat("{0} 0.1% Low {1} FPS", p1 > 0 ? " •" : "", p01);
-                        }
-                        if (_lastStatus.DisplayLatencyMs > 0.0 || _lastStatus.RenderLatencyMs > 0.0)
-                        {
-                            fsb.Append("\r\nLatency:");
-                            if (_lastStatus.DisplayLatencyMs > 0.0) fsb.AppendFormat(" Display {0:0.0} ms", _lastStatus.DisplayLatencyMs);
-                            if (_lastStatus.RenderLatencyMs > 0.0) fsb.AppendFormat("{0} Render {1:0.0} ms", _lastStatus.DisplayLatencyMs > 0.0 ? " •" : "", _lastStatus.RenderLatencyMs);
-                        }
-                        if (!string.IsNullOrEmpty(_lastStatus.RtssProcessName))
-                            fsb.AppendFormat("\r\nActive Process: {0}", _lastStatus.RtssProcessName);
-                        if (!string.IsNullOrEmpty(_lastStatus.PresentFlipMode))
-                            fsb.AppendFormat(" ({0})", _lastStatus.PresentFlipMode);
-                        if (!string.IsNullOrEmpty(_lastStatus.FrameGenSummary))
-                            fsb.AppendFormat("\r\nFrame Generation: {0}", _lastStatus.FrameGenSummary);
-                    }
-                    else
-                    {
-                        fsb.Append("Live Frame Rate: Standby (No active 3D game detected)");
-                        if (_sessionStats != null && _sessionStats.MaxFps > 0)
-                        {
-                            int minF = _sessionStats.MinFps < int.MaxValue ? _sessionStats.MinFps : 0;
-                            fsb.AppendFormat("\r\nLast Session Min / Avg / Max: {0} / {1:0.0} / {2} FPS", minF, _sessionStats.AvgFps, _sessionStats.MaxFps);
-                        }
-                    }
-                    string srcName = (_lastStatus.RtssRunning && _lastStatus.EtwLatencyActive)
-                        ? "RTSS + Native Windows ETW PresentMon"
-                        : (_lastStatus.RtssRunning
-                            ? "RivaTuner Statistics Server (RTSS)"
-                            : (_lastStatus.EtwLatencyActive ? "Native Windows ETW PresentMon" : "Auto (RTSS / Native ETW)"));
-                    fsb.AppendFormat("\r\nCapture Source: {0}", srcName);
-                    fsb.Append("\r\nLeft-click to toggle Live Perf / Live Trend • Right-click to reset peaks.");
-                    return fsb.ToString();
-                }
+                string tip = DashboardTooltipPresenter.ResolveTileTooltip(
+                    tile.MetricKind,
+                    _lastStatus,
+                    _sessionStats,
+                    _useFahrenheit,
+                    _hasDualFans,
+                    IsDesktopThermalPlatform(_lastStatus),
+                    _hw != null && _hw.IsActiveSuperIoNuvoton,
+                    _hw != null ? _hw.Profile : null,
+                    FormatFanThermalTargetSummary(2, _lastStatus),
+                    fid => FormatFanThermalTargetSummary(fid, _lastStatus));
+                if (tip != null)
+                    return tip;
             }
 
             return _uiToolTip != null ? _uiToolTip.GetToolTip(c) : "";
@@ -251,30 +152,12 @@ namespace MiniFanControl
             if (chartKind > 0)
             {
                 Rectangle chartRect = new Rectangle(bounds.X + DpiScaler.Scale(10, sc), bounds.Bottom - DpiScaler.Scale(54, sc), bounds.Width - DpiScaler.Scale(20, sc), DpiScaler.Scale(46, sc));
-                bool ramHasTemp = (_sessionStats.RamTempHistory.Count > 0);
-                List<int> samples = chartKind == 1 ? _sessionStats.CpuHistory
-                    : (chartKind == 2 ? _sessionStats.GpuHistory
-                    : (chartKind == 6 ? _sessionStats.NvmeHistory
-                    : (chartKind == 3 ? _sessionStats.PowerHistory
-                    : (chartKind == 7 ? (ramHasTemp ? _sessionStats.RamTempHistory : _sessionStats.RamPowerHistory)
-                    : (chartKind == 9 ? _sessionStats.AmbientHistory
-                    : (chartKind == 15 ? _sessionStats.FpsHistory
-                    : (chartKind == 4 ? _sessionStats.Fan1RpmHistory
-                    : (chartKind == 5 ? _sessionStats.Fan2RpmHistory
-                    : (chartKind >= 10 && chartKind <= 13
-                        ? (_sessionStats.GetExtraFanHasTach(chartKind - 7) ? _sessionStats.GetExtraFanRpmHistory(chartKind - 7) : _sessionStats.GetExtraFanDutyHistory(chartKind - 7))
-                        : _sessionStats.Fan2RpmHistory)))))))));
-                string unit = (chartKind == 3 || (chartKind == 7 && !ramHasTemp))
-                    ? "W"
-                    : (chartKind == 15
-                        ? " FPS"
-                        : ((chartKind == 4 || chartKind == 5)
-                            ? " RPM"
-                            : (chartKind >= 10 && chartKind <= 13
-                                ? (_sessionStats.GetExtraFanHasTach(chartKind - 7) ? " RPM" : "%")
-                                : TelemetrySessionStats.TempUnit(_useFahrenheit))));
+                List<int> samples;
+                string unit;
+                bool isDeciWatts;
+                DashboardTooltipPresenter.ResolveSparklineSeries(chartKind, _sessionStats, _useFahrenheit, out samples, out unit, out isDeciWatts);
                 Color lineCol = TelemetryTileControl.ResolveSeriesColor(chartKind, pal);
-                TelemetryTileControl.DrawMiniSparklineChart(g, chartRect, samples, lineCol, unit, true, pal, chartKind == 7 && !ramHasTemp);
+                TelemetryTileControl.DrawMiniSparklineChart(g, chartRect, samples, lineCol, unit, true, pal, isDeciWatts);
             }
         }
 
@@ -593,26 +476,10 @@ namespace MiniFanControl
             {
                 FanChannelDescriptor ch1Desc = (_hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
                     ? _hw.Profile.GetFanChannel(1) : null;
-                string f1Title = (ch1Desc != null && !string.IsNullOrEmpty(ch1Desc.Label))
-                    ? ch1Desc.Label
-                    : (useCpuFanLbl ? "CPU FAN" : "APU FAN");
-                string f1CoolerPrefix = (useCpuFanLbl || st.IsDiscreteGpu) ? "CPU Cooler" : "APU / CPU Cooler";
-                string f1ValTxt = (readOnlyMonitor && st.Fan1Rpm == 0) ? "-- RPM" : string.Format("{0} RPM", st.Fan1Rpm);
-                string fan1PeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxFan1Rpm > 0)
-                    ? string.Format("▼{0} ~{1:0} ▲{2}", _sessionStats.MinFan1Rpm, _sessionStats.AvgFan1Rpm, _sessionStats.MaxFan1Rpm)
-                    : "";
-                string fan1Detail1 = readOnlyMonitor
-                    ? (f1CoolerPrefix + " • Motherboard Controlled")
-                    : (_emergencyThermalActive
-                        ? (f1CoolerPrefix + " • Thermal Throttling")
-                        : (biosAutoActive
-                            ? (f1CoolerPrefix + " • BIOS Auto (Hands-Off)")
-                            : (_apuManualOverride
-                                ? (f1CoolerPrefix + " • Manual Override")
-                                : (st.Fan1Manual == 0 ? (f1CoolerPrefix + " • BIOS Auto") : (f1CoolerPrefix + " • Active Curve")))));
-                string fan1Detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : apuModeName;
-                _fan1Tile.UpdateMetric(f1Title, f1ValTxt, tempFg, fan1PeakTxt, _pct1Label.Text, fan1Detail1, fan1Detail2,
-                    _pct1Label.ForeColor, readOnlyMonitor ? dimText : tempFg, string.Format("{0} Speed: {1} RPM", f1Title, st.Fan1Rpm));
+                DashboardTelemetryPresenter.BuildFan1Tile(
+                    st, _sessionStats, ch1Desc, useCpuFanLbl, readOnlyMonitor,
+                    _emergencyThermalActive, biosAutoActive, _apuManualOverride,
+                    apuModeName, _pct1Label.Text, _pct1Label.ForeColor, tempFg, dimText).ApplyTo(_fan1Tile);
             }
 
             // 8. Sys Fan Tile (Row 2, Col 3)
@@ -620,30 +487,10 @@ namespace MiniFanControl
             {
                 FanChannelDescriptor ch2Desc = (_hw != null && _hw.Profile != null && _hw.Profile.HasExplicitSuperIoChannelMap())
                     ? _hw.Profile.GetFanChannel(2) : null;
-                string f2Title = (ch2Desc != null && !string.IsNullOrEmpty(ch2Desc.Label))
-                    ? ch2Desc.Label
-                    : "SYS FAN";
-                bool f2ReadOnlyChannel = (ch2Desc != null && !ch2Desc.IsWritable);
-                string f2CoolerPrefix = (useCpuFanLbl || st.IsDiscreteGpu) ? "Chassis Fan" : "RAM / NVMe Cooler";
-                string f2ValTxt = !_hasDualFans ? "N/A" : (st.Fan2Rpm > 0 ? string.Format("{0} RPM", st.Fan2Rpm) : "-- RPM");
-                string fan2PeakTxt = (_hasDualFans && _sessionStats.SampleCount > 0 && _sessionStats.MaxFan2Rpm > 0)
-                    ? string.Format("▼{0} ~{1:0} ▲{2}", _sessionStats.MinFan2Rpm, _sessionStats.AvgFan2Rpm, _sessionStats.MaxFan2Rpm)
-                    : "";
-                string fan2Detail1 = !_hasDualFans
-                    ? "Single-Fan Chassis"
-                    : ((readOnlyMonitor || f2ReadOnlyChannel)
-                        ? (f2ReadOnlyChannel ? "Protected Header • Motherboard Controlled" : "System Fan • Motherboard Controlled")
-                        : (_emergencyThermalActive
-                            ? (f2CoolerPrefix + " • Thermal Throttling")
-                            : (biosAutoActive
-                                ? (f2CoolerPrefix + " • BIOS Auto (Hands-Off)")
-                                : (_sysManualOverride
-                                    ? (f2CoolerPrefix + " • Manual Override")
-                                    : (st.Fan2Manual == 0 ? (f2CoolerPrefix + " • BIOS Auto") : (f2CoolerPrefix + " • Active Curve"))))));
-                string fan2Detail2 = !_hasDualFans ? "Disabled" : (readOnlyMonitor ? "Safe Read-Only Mode" : (f2ReadOnlyChannel ? "Read-Only (Protected)" : sysModeName));
-                _fan2Tile.UpdateMetric(f2Title, f2ValTxt, tempFg, fan2PeakTxt, _pct2Label.Text, fan2Detail1, fan2Detail2,
-                    _pct2Label.ForeColor, (!_hasDualFans || readOnlyMonitor || f2ReadOnlyChannel) ? dimText : tempFg,
-                    !_hasDualFans ? "System Fan: Disabled" : string.Format("{0} Speed: {1} RPM", f2Title, st.Fan2Rpm));
+                DashboardTelemetryPresenter.BuildFan2Tile(
+                    st, _sessionStats, ch2Desc, _hasDualFans, useCpuFanLbl, readOnlyMonitor,
+                    _emergencyThermalActive, biosAutoActive, _sysManualOverride,
+                    sysModeName, _pct2Label.Text, _pct2Label.ForeColor, tempFg, dimText).ApplyTo(_fan2Tile);
             }
 
             // 9. Dedicated Extra Fan Readout Tiles (Row 3 in Advanced Mode — Fans 3..6 right after SYS FAN)
@@ -666,57 +513,17 @@ namespace MiniFanControl
                 {
                     FanChannelReading ex = st.ExtraFans[e];
                     int fid = ex.FanId >= 3 ? ex.FanId : (3 + e);
-                    string shortLbl = (!string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("FAN {0}", fid)).ToUpperInvariant();
-                    string heroVal = !ex.HasTachometer
-                        ? string.Format("{0}% PWM", ex.DutyPct)
-                        : (ex.Rpm > 0 ? string.Format("{0} RPM", ex.Rpm) : "-- RPM");
-                    int minR = _sessionStats.GetMinExtraFanRpm(fid);
-                    int maxR = _sessionStats.GetMaxExtraFanRpm(fid);
-                    double avgR = _sessionStats.GetAvgExtraFanRpm(fid);
-                    string peakTxt = !ex.HasTachometer
-                        ? "PWM-Only (No Tach)"
-                        : ((_sessionStats.SampleCount > 0 && maxR > 0 && minR < int.MaxValue)
-                            ? string.Format("▼{0} ~{1:0} ▲{2}", minR, avgR, maxR)
-                            : "");
                     bool isExManual = (_controller != null && _controller.IsExtraFanManual(fid));
                     FanCurveProfile exProf = (_controller != null ? _controller.GetExtraFanProfile(fid) : null) ?? _sysProfile;
                     string exModeName = exProf != null ? exProf.Name : sysModeName;
                     string exTag = ShortModeTag(exProf, exModeName);
                     string exSrcLbl;
                     int exSrcTemp = ResolveFanThermalTarget(fid, st, Math.Max(st.CpuTemp, st.GpuTemp), out exSrcLbl);
-                    string exSrcTag = (!string.IsNullOrEmpty(exSrcLbl) && exSrcTemp > 0)
-                        ? string.Format(" • {0} {1}{2}", exSrcLbl, TelemetrySessionStats.ToDisplayTemp(exSrcTemp, _useFahrenheit), tUnit)
-                        : "";
-                    string subTxt = readOnlyMonitor
-                        ? "Read-Only"
-                        : (_emergencyThermalActive
-                            ? "100% (Throttling)"
-                            : (biosAutoActive
-                                ? "BIOS Auto"
-                                : (isExManual
-                                    ? string.Format("{0}% (Man)", ex.DutyPct)
-                                    : (!ex.IsManual
-                                        ? string.Format("Auto ({0}{1})", exTag, exSrcTag)
-                                        : string.Format("{0}% ({1}{2})", ex.DutyPct, exTag, exSrcTag)))));
-                    Color subCol = readOnlyMonitor ? dimText : (_emergencyThermalActive ? pal.Warning : (isExManual ? pal.Accent : pal.Success));
-                    string roleName = (useCpuFanLbl && ex.Role == FanChannelRole.Aux)
-                        ? (ex.IsWritable ? "Chassis Fan" : "Protected Header")
-                        : FanChannelDescriptor.GetDefaultLabel(fid, ex.Role);
-                    string detail1 = readOnlyMonitor
-                        ? (roleName + " • Motherboard Controlled")
-                        : (_emergencyThermalActive
-                            ? (roleName + " • Thermal Throttling")
-                            : (biosAutoActive
-                                ? (roleName + " • BIOS Auto")
-                                : (isExManual
-                                    ? (roleName + " • Manual Override")
-                                    : (!ex.IsManual
-                                        ? (roleName + " • BIOS Auto")
-                                        : (roleName + (!ex.HasTachometer ? " • PWM-Only Curve" : " • Active Curve"))))));
-                    string detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : exModeName;
-                    tile.UpdateMetric(shortLbl, heroVal, tempFg, peakTxt, subTxt, detail1, detail2,
-                        subCol, readOnlyMonitor ? dimText : tempFg,
-                        string.Format("{0}: {1}", shortLbl, heroVal));
+
+                    DashboardTelemetryPresenter.BuildExtraFanTile(
+                        ex, fid, _sessionStats, _useFahrenheit, useCpuFanLbl, readOnlyMonitor,
+                        _emergencyThermalActive, biosAutoActive, isExManual,
+                        exModeName, exTag, exSrcLbl, exSrcTemp, pal, tempFg, dimText).ApplyTo(tile);
 
                     if (_extraFanSliderLabels[e] != null)
                     {
@@ -2163,13 +1970,24 @@ namespace MiniFanControl
         private int _testClientWidthOverride = 0;
         private int _testClientHeightOverride = 0;
 
+        private void ApplyTileSlotLayout(TelemetryTileControl tile, TileSlotLayout slot)
+        {
+            if (tile == null) return;
+            if (slot.Visible)
+            {
+                tile.Location = new Point(S(slot.LogicalBounds.X), S(slot.LogicalBounds.Y));
+                tile.Size = new Size(S(slot.LogicalBounds.Width), S(slot.LogicalBounds.Height));
+                tile.Visible = true;
+            }
+            else
+            {
+                tile.Visible = false;
+            }
+        }
+
         private int GetStatusExtraTileShift()
         {
-            if (_basicDashboardMode)
-                return (_hasDualFans && _visibleExtraFanCount >= 2) ? 110 : 0;
-            if (!_hasDualFans)
-                return 0;
-            return _visibleExtraFanCount >= 4 ? 227 : 114;
+            return DashboardLayoutCalculator.ComputeStatusExtraTileShift(_basicDashboardMode, _hasDualFans, _visibleExtraFanCount);
         }
 
         private void ApplyDynamicVerticalLayout(int rawClientH)
@@ -2177,107 +1995,80 @@ namespace MiniFanControl
             if (_modeCardPanel == null || _optCardPanel == null)
                 return;
 
-            int extraTileShift = GetStatusExtraTileShift();
-            int extraSliderRows = (!_basicDashboardMode && _visibleExtraFanCount > 0) ? ((_visibleExtraFanCount + 1) / 2) : 0;
-            int fanCardHLogical = 84 + extraSliderRows * 34;
+            DashboardVerticalLayout vl = DashboardLayoutCalculator.ComputeVerticalLayout(
+                _basicDashboardMode, _hasDualFans, _visibleExtraFanCount, _manualFanControlVisible, rawClientH, S);
 
-            bool effectiveManualVisible = _manualFanControlVisible && !_basicDashboardMode;
-            int modeHeaderTopLogical = (_basicDashboardMode ? 260 : 370) + extraTileShift;
-            int modeCardTopLogical = (_basicDashboardMode ? 280 : 390) + extraTileShift;
-            const int minCardHLogical = 242;
-            int requiredBottomLogical = effectiveManualVisible
-                ? (modeCardTopLogical + minCardHLogical + 6 + fanCardHLogical + 20 + 6 + 130)
-                : (modeCardTopLogical + minCardHLogical + 6 + 130);
-            int minBottomLogical = Math.Max(760 + extraTileShift + extraSliderRows * 34, requiredBottomLogical);
-            int bottom = Math.Max(S(minBottomLogical), rawClientH);
+            // Bottom status bar
+            if (_statusBarLabel != null) _statusBarLabel.Location = new Point(S(14), vl.StatusBarY);
+            if (_allAutoBtn != null) _allAutoBtn.Location = new Point(S(850), vl.BottomButtonsY);
+            if (_closeBtn != null) _closeBtn.Location = new Point(S(966), vl.BottomButtonsY);
 
-            // Bottom status bar (y = bottom - 29 .. bottom - 3)
-            if (_statusBarLabel != null) _statusBarLabel.Location = new Point(S(14), bottom - S(26));
-            if (_allAutoBtn != null) _allAutoBtn.Location = new Point(S(850), bottom - S(29));
-            if (_closeBtn != null) _closeBtn.Location = new Point(S(966), bottom - S(29));
-
-            // Options section (header = 20px, card = 78px, 3px gap above status bar)
-            int optHeaderY = bottom - S(130);
-            int optCardY = bottom - S(110);
-            if (_optHeaderLabel != null) _optHeaderLabel.Location = new Point(S(14), optHeaderY);
-            _optCardPanel.Location = new Point(S(14), optCardY);
-            if (_errorBanner != null) _errorBanner.Location = new Point(S(14), optCardY);
-
-            // Middle zone ends 6px above Options header
-            int middleBottom = optHeaderY - S(6);
-            int modeHeaderTop = S(modeHeaderTopLogical);
-            int modeCardTop = S(modeCardTopLogical);
+            // Options section
+            if (_optHeaderLabel != null) _optHeaderLabel.Location = new Point(S(14), vl.OptHeaderY);
+            _optCardPanel.Location = new Point(S(14), vl.OptCardY);
+            if (_errorBanner != null) _errorBanner.Location = new Point(S(14), vl.OptCardY);
 
             if (_modeHeaderLabel != null)
             {
-                _modeHeaderLabel.Location = new Point(S(14), modeHeaderTop);
+                _modeHeaderLabel.Location = new Point(S(14), vl.ModeHeaderTop);
                 _modeHeaderLabel.Text = _basicDashboardMode
                     ? "Fan Modes & Curves (Basic Mode)"
                     : "Modes, Fan Curves & Live Telemetry Graph";
             }
-            if (_modeCardPanel.Top != modeCardTop)
-                _modeCardPanel.Top = modeCardTop;
+            if (_modeCardPanel.Top != vl.ModeCardTop)
+                _modeCardPanel.Top = vl.ModeCardTop;
 
-            // Manual Fan Control section (header = 20px, card = 84px + 34px per extra 2-fan row) anchored above Options
-            int fanHeaderY = middleBottom - S(fanCardHLogical + 20);
-            int fanCardY = middleBottom - S(fanCardHLogical);
+            // Manual Fan Control section
             if (_manualFanHeaderLabel != null)
             {
-                _manualFanHeaderLabel.Location = new Point(S(14), fanHeaderY);
-                _manualFanHeaderLabel.Visible = effectiveManualVisible;
+                _manualFanHeaderLabel.Location = new Point(S(14), vl.FanHeaderY);
+                _manualFanHeaderLabel.Visible = vl.EffectiveManualVisible;
             }
             if (_calibBadgeLabel != null)
             {
-                _calibBadgeLabel.Location = new Point(S(544), fanHeaderY - S(2));
-                _calibBadgeLabel.Visible = effectiveManualVisible;
+                _calibBadgeLabel.Location = new Point(S(544), vl.FanHeaderY - S(2));
+                _calibBadgeLabel.Visible = vl.EffectiveManualVisible;
             }
             if (_fanCardPanel != null)
             {
-                _fanCardPanel.Location = new Point(S(14), fanCardY);
-                _fanCardPanel.Height = S(fanCardHLogical);
-                _fanCardPanel.Visible = effectiveManualVisible;
+                _fanCardPanel.Location = new Point(S(14), vl.FanCardY);
+                _fanCardPanel.Height = vl.FanCardHeight;
+                _fanCardPanel.Visible = vl.EffectiveManualVisible;
             }
 
-            // Modes & Graph card expands dynamically to fill all available vertical space
-            int modeCardBottom = effectiveManualVisible ? (fanHeaderY - S(6)) : middleBottom;
-            int cardHeight = Math.Max(S(minCardHLogical), modeCardBottom - modeCardTop);
-            int canvasHeight = Math.Max(S(170), cardHeight - S(68));
-            int curveHeight = Math.Max(S(110), cardHeight - S(132));
-            int hintY = cardHeight - S(22);
-
-            if (_modeCardPanel.Height != cardHeight)
-                _modeCardPanel.Height = cardHeight;
+            if (_modeCardPanel.Height != vl.ModeCardHeight)
+                _modeCardPanel.Height = vl.ModeCardHeight;
 
             if (_curveHintLabel != null)
-                _curveHintLabel.Location = new Point(S(8), hintY);
+                _curveHintLabel.Location = new Point(S(8), vl.HintY);
 
             if (_curveCanvas != null)
             {
                 _curveCanvas.Location = new Point(S(8), S(106));
-                _curveCanvas.Size = new Size(S(1056), curveHeight);
+                _curveCanvas.Size = new Size(S(1056), vl.CurveHeight);
             }
 
             if (_osdConfigPanel != null)
             {
                 _osdConfigPanel.Location = new Point(S(8), S(41));
-                _osdConfigPanel.Size = new Size(S(1056), canvasHeight + 1);
-                _osdConfigPanel.UpdateScrollPanelHeight(canvasHeight + 1);
+                _osdConfigPanel.Size = new Size(S(1056), vl.CanvasHeight + 1);
+                _osdConfigPanel.UpdateScrollPanelHeight(vl.CanvasHeight + 1);
             }
 
             if (_liveCanvas != null && !_liveCanvas.IsPoppedOut && _liveCanvas.Parent == _modeCardPanel)
             {
                 _liveCanvas.Location = new Point(S(8), S(42));
-                _liveCanvas.Size = new Size(S(1056), canvasHeight);
+                _liveCanvas.Size = new Size(S(1056), vl.CanvasHeight);
             }
             if (_perfCanvas != null && !_perfCanvas.IsPoppedOut && _perfCanvas.Parent == _modeCardPanel)
             {
                 _perfCanvas.Location = new Point(S(8), S(42));
-                _perfCanvas.Size = new Size(S(1056), canvasHeight);
+                _perfCanvas.Size = new Size(S(1056), vl.CanvasHeight);
             }
             if (_sensorsTable != null && !_sensorsTable.IsPoppedOut && _sensorsTable.Parent == _modeCardPanel)
             {
                 _sensorsTable.Location = new Point(S(8), S(42));
-                _sensorsTable.Size = new Size(S(1056), canvasHeight);
+                _sensorsTable.Size = new Size(S(1056), vl.CanvasHeight);
             }
         }
 

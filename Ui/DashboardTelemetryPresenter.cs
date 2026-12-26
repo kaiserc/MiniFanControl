@@ -571,5 +571,187 @@ namespace MiniFanControl
                 AccessibleValue = fpsActive ? string.Format("Frame Rate: {0} FPS", st.RtssFps) : "Frame Rate: Standby"
             };
         }
+
+        public static TelemetryTileViewModel BuildFan1Tile(
+            FanStatus st,
+            TelemetrySessionStats stats,
+            FanChannelDescriptor ch1Desc,
+            bool useCpuFanLbl,
+            bool readOnlyMonitor,
+            bool emergencyThermalActive,
+            bool biosAutoActive,
+            bool apuManualOverride,
+            string apuModeName,
+            string pctText,
+            Color pctColor,
+            Color tempFg,
+            Color dimText)
+        {
+            string f1Title = (ch1Desc != null && !string.IsNullOrEmpty(ch1Desc.Label))
+                ? ch1Desc.Label
+                : (useCpuFanLbl ? "CPU FAN" : "APU FAN");
+            string f1CoolerPrefix = (useCpuFanLbl || st.IsDiscreteGpu) ? "CPU Cooler" : "APU / CPU Cooler";
+            string f1ValTxt = (readOnlyMonitor && st.Fan1Rpm == 0) ? "-- RPM" : string.Format("{0} RPM", st.Fan1Rpm);
+            string fan1PeakTxt = (stats != null && stats.SampleCount > 0 && stats.MaxFan1Rpm > 0)
+                ? string.Format("▼{0} ~{1:0} ▲{2}", stats.MinFan1Rpm, stats.AvgFan1Rpm, stats.MaxFan1Rpm)
+                : "";
+            string fan1Detail1 = readOnlyMonitor
+                ? (f1CoolerPrefix + " • Motherboard Controlled")
+                : (emergencyThermalActive
+                    ? (f1CoolerPrefix + " • Thermal Throttling")
+                    : (biosAutoActive
+                        ? (f1CoolerPrefix + " • BIOS Auto (Hands-Off)")
+                        : (apuManualOverride
+                            ? (f1CoolerPrefix + " • Manual Override")
+                            : (st.Fan1Manual == 0 ? (f1CoolerPrefix + " • BIOS Auto") : (f1CoolerPrefix + " • Active Curve")))));
+            string fan1Detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : apuModeName;
+            return new TelemetryTileViewModel
+            {
+                Title = f1Title,
+                HeroValue = f1ValTxt,
+                HeroColor = tempFg,
+                PeakText = fan1PeakTxt,
+                SubText = pctText,
+                Detail1 = fan1Detail1,
+                Detail2 = fan1Detail2,
+                SubColor = pctColor,
+                Detail2Color = readOnlyMonitor ? dimText : tempFg,
+                AccessibleValue = string.Format("{0} Speed: {1} RPM", f1Title, st.Fan1Rpm)
+            };
+        }
+
+        public static TelemetryTileViewModel BuildFan2Tile(
+            FanStatus st,
+            TelemetrySessionStats stats,
+            FanChannelDescriptor ch2Desc,
+            bool hasDualFans,
+            bool useCpuFanLbl,
+            bool readOnlyMonitor,
+            bool emergencyThermalActive,
+            bool biosAutoActive,
+            bool sysManualOverride,
+            string sysModeName,
+            string pctText,
+            Color pctColor,
+            Color tempFg,
+            Color dimText)
+        {
+            string f2Title = (ch2Desc != null && !string.IsNullOrEmpty(ch2Desc.Label))
+                ? ch2Desc.Label
+                : "SYS FAN";
+            bool f2ReadOnlyChannel = (ch2Desc != null && !ch2Desc.IsWritable);
+            string f2CoolerPrefix = (useCpuFanLbl || st.IsDiscreteGpu) ? "Chassis Fan" : "RAM / NVMe Cooler";
+            string f2ValTxt = !hasDualFans ? "N/A" : (st.Fan2Rpm > 0 ? string.Format("{0} RPM", st.Fan2Rpm) : "-- RPM");
+            string fan2PeakTxt = (hasDualFans && stats != null && stats.SampleCount > 0 && stats.MaxFan2Rpm > 0)
+                ? string.Format("▼{0} ~{1:0} ▲{2}", stats.MinFan2Rpm, stats.AvgFan2Rpm, stats.MaxFan2Rpm)
+                : "";
+            string fan2Detail1 = !hasDualFans
+                ? "Single-Fan Chassis"
+                : ((readOnlyMonitor || f2ReadOnlyChannel)
+                    ? (f2ReadOnlyChannel ? "Protected Header • Motherboard Controlled" : "System Fan • Motherboard Controlled")
+                    : (emergencyThermalActive
+                        ? (f2CoolerPrefix + " • Thermal Throttling")
+                        : (biosAutoActive
+                            ? (f2CoolerPrefix + " • BIOS Auto (Hands-Off)")
+                            : (sysManualOverride
+                                ? (f2CoolerPrefix + " • Manual Override")
+                                : (st.Fan2Manual == 0 ? (f2CoolerPrefix + " • BIOS Auto") : (f2CoolerPrefix + " • Active Curve"))))));
+            string fan2Detail2 = !hasDualFans ? "Disabled" : (readOnlyMonitor ? "Safe Read-Only Mode" : (f2ReadOnlyChannel ? "Read-Only (Protected)" : sysModeName));
+            return new TelemetryTileViewModel
+            {
+                Title = f2Title,
+                HeroValue = f2ValTxt,
+                HeroColor = tempFg,
+                PeakText = fan2PeakTxt,
+                SubText = pctText,
+                Detail1 = fan2Detail1,
+                Detail2 = fan2Detail2,
+                SubColor = pctColor,
+                Detail2Color = (!hasDualFans || readOnlyMonitor || f2ReadOnlyChannel) ? dimText : tempFg,
+                AccessibleValue = !hasDualFans ? "System Fan: Disabled" : string.Format("{0} Speed: {1} RPM", f2Title, st.Fan2Rpm)
+            };
+        }
+
+        public static TelemetryTileViewModel BuildExtraFanTile(
+            FanChannelReading ex,
+            int fid,
+            TelemetrySessionStats stats,
+            bool useFahrenheit,
+            bool useCpuFanLbl,
+            bool readOnlyMonitor,
+            bool emergencyThermalActive,
+            bool biosAutoActive,
+            bool isExManual,
+            string exModeName,
+            string exTag,
+            string exSrcLbl,
+            int exSrcTemp,
+            ThemePalette pal,
+            Color tempFg,
+            Color dimText)
+        {
+            string tUnit = TelemetrySessionStats.TempUnit(useFahrenheit);
+            string shortLbl = (!string.IsNullOrEmpty(ex.Label) ? ex.Label : string.Format("FAN {0}", fid)).ToUpperInvariant();
+            string heroVal = !ex.HasTachometer
+                ? string.Format("{0}% PWM", ex.DutyPct)
+                : (ex.Rpm > 0 ? string.Format("{0} RPM", ex.Rpm) : "-- RPM");
+            int minR = stats != null ? stats.GetMinExtraFanRpm(fid) : int.MaxValue;
+            int maxR = stats != null ? stats.GetMaxExtraFanRpm(fid) : 0;
+            double avgR = stats != null ? stats.GetAvgExtraFanRpm(fid) : 0;
+            string peakTxt = !ex.HasTachometer
+                ? "PWM-Only (No Tach)"
+                : ((stats != null && stats.SampleCount > 0 && maxR > 0 && minR < int.MaxValue)
+                    ? string.Format("▼{0} ~{1:0} ▲{2}", minR, avgR, maxR)
+                    : "");
+            string exSrcTag = (!string.IsNullOrEmpty(exSrcLbl) && exSrcTemp > 0)
+                ? string.Format(" • {0} {1}{2}", exSrcLbl, TelemetrySessionStats.ToDisplayTemp(exSrcTemp, useFahrenheit), tUnit)
+                : "";
+            string subTxt = readOnlyMonitor
+                ? "Read-Only"
+                : (emergencyThermalActive
+                    ? "100% (Throttling)"
+                    : (biosAutoActive
+                        ? "BIOS Auto"
+                        : (isExManual
+                            ? string.Format("{0}% (Man)", ex.DutyPct)
+                            : (!ex.IsManual
+                                ? string.Format("Auto ({0}{1})", exTag, exSrcTag)
+                                : string.Format("{0}% ({1}{2})", ex.DutyPct, exTag, exSrcTag)))));
+            Color subCol = readOnlyMonitor
+                ? dimText
+                : (emergencyThermalActive
+                    ? (pal != null ? pal.Warning : Color.Orange)
+                    : (isExManual
+                        ? (pal != null ? pal.Accent : Color.DodgerBlue)
+                        : (pal != null ? pal.Success : Color.LimeGreen)));
+            string roleName = (useCpuFanLbl && ex.Role == FanChannelRole.Aux)
+                ? (ex.IsWritable ? "Chassis Fan" : "Protected Header")
+                : FanChannelDescriptor.GetDefaultLabel(fid, ex.Role);
+            string detail1 = readOnlyMonitor
+                ? (roleName + " • Motherboard Controlled")
+                : (emergencyThermalActive
+                    ? (roleName + " • Thermal Throttling")
+                    : (biosAutoActive
+                        ? (roleName + " • BIOS Auto")
+                        : (isExManual
+                            ? (roleName + " • Manual Override")
+                            : (!ex.IsManual
+                                ? (roleName + " • BIOS Auto")
+                                : (roleName + (!ex.HasTachometer ? " • PWM-Only Curve" : " • Active Curve"))))));
+            string detail2 = readOnlyMonitor ? "Safe Read-Only Mode" : exModeName;
+            return new TelemetryTileViewModel
+            {
+                Title = shortLbl,
+                HeroValue = heroVal,
+                HeroColor = tempFg,
+                PeakText = peakTxt,
+                SubText = subTxt,
+                Detail1 = detail1,
+                Detail2 = detail2,
+                SubColor = subCol,
+                Detail2Color = readOnlyMonitor ? dimText : tempFg,
+                AccessibleValue = string.Format("{0}: {1}", shortLbl, heroVal)
+            };
+        }
     }
 }
