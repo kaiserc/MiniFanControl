@@ -284,17 +284,33 @@ namespace MiniFanControl
 
         private void SetGraphViewMode(bool showLive, int highlightMetric)
         {
-            SetGraphViewMode(showLive, false, highlightMetric);
+            SetGraphViewMode(showLive, false, false, highlightMetric);
         }
 
         private void SetGraphViewMode(bool showLive, bool showPerf, int highlightMetric)
         {
+            SetGraphViewMode(showLive, showPerf, false, highlightMetric);
+        }
+
+        private void SetGraphViewMode(bool showLive, bool showPerf, bool showSensors, int highlightMetric)
+        {
             _showingOsdConfig = false;
             if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
 
-            if (ClientSize.Width >= S(1450) && (showLive || showPerf))
+            // If Sensors is currently popped out in its own floating window, bring that window to front
+            if (showSensors && _sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.Visible)
             {
-                _wideRightShowPerf = showPerf;
+                if (_sensorsPopOutForm.WindowState == FormWindowState.Minimized)
+                    _sensorsPopOutForm.WindowState = FormWindowState.Normal;
+                _sensorsPopOutForm.BringToFront();
+                _sensorsPopOutForm.Activate();
+                return;
+            }
+
+            int clientW = _testClientWidthOverride > 0 ? _testClientWidthOverride : ClientSize.Width;
+            if (clientW >= S(1450) && (showLive || showPerf || showSensors))
+            {
+                _wideRightMode = showSensors ? 2 : (showPerf ? 1 : 0);
                 if (showLive && highlightMetric > 0 && _liveCanvas != null)
                 {
                     _highlightedMetric = highlightMetric;
@@ -302,27 +318,41 @@ namespace MiniFanControl
                 }
                 showLive = false;
                 showPerf = false;
+                showSensors = false;
             }
 
             _showingLiveTelemetry = showLive;
             _showingPerfGraph = showPerf;
+            _showingSensorsTable = showSensors;
             if (showLive)
             {
                 _highlightedMetric = highlightMetric > 0 ? highlightMetric : 1;
             }
-            else if (ClientSize.Width < S(1450))
+            else if (clientW < S(1450))
             {
                 _highlightedMetric = 0;
             }
 
-            bool isFanTab = !showLive && !showPerf;
+            bool isFanTab = !showLive && !showPerf && !showSensors;
             SetPresetsAndCustomVisible(isFanTab);
             SetManualFanControlVisible(isFanTab);
 
-            if (showPerf)
+            if (showSensors)
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
                 if (_liveCanvas != null) _liveCanvas.Visible = false;
+                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut)
+                {
+                    _sensorsTable.Visible = true;
+                    PushSensorsTableSnapshot();
+                }
+            }
+            else if (showPerf)
+            {
+                if (_curveCanvas != null) _curveCanvas.Visible = false;
+                if (_liveCanvas != null) _liveCanvas.Visible = false;
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_perfCanvas != null)
                 {
                     _perfCanvas.Visible = true;
@@ -333,6 +363,7 @@ namespace MiniFanControl
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
                 if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_liveCanvas != null)
                 {
                     _liveCanvas.HighlightMetric = _highlightedMetric;
@@ -344,6 +375,7 @@ namespace MiniFanControl
             {
                 if (_liveCanvas != null) _liveCanvas.Visible = false;
                 if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_curveCanvas != null)
                 {
                     _curveCanvas.Visible = true;
@@ -356,6 +388,80 @@ namespace MiniFanControl
             UpdateCurveHint();
             InvalidateAllMetricBoxes();
             UpdateWideLayout();
+        }
+
+        private void PushSensorsTableSnapshot()
+        {
+            if (_sensorsTable == null) return;
+            string[] fanTargets = new string[6];
+            for (int fi = 1; fi <= 6; fi++)
+                fanTargets[fi - 1] = FormatFanThermalTargetCompact(fi, _lastStatus);
+            string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
+            string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
+            string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
+            _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans);
+            _sensorsTable.UpdateData(_lastStatus, _sessionStats, _useFahrenheit, fanTargets);
+            _sensorsTable.ForceRefreshNow();
+        }
+
+        private void ToggleSensorsPopOut()
+        {
+            if (_sensorsTable == null) return;
+            if (_sensorsTable.IsPoppedOut)
+            {
+                RedockSensorsTable();
+                return;
+            }
+
+            if (_sensorsPopOutForm == null || _sensorsPopOutForm.IsDisposed)
+            {
+                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
+                _sensorsPopOutForm = new SensorsPopOutForm(hwSummary, () => CurrentPalette, Icon);
+                _sensorsPopOutForm.RedockRequested += (s, e) => RedockSensorsTable();
+            }
+
+            _sensorsPopOutForm.AttachTable(_sensorsTable);
+            PushSensorsTableSnapshot();
+
+            // Keep the main form showing a live chart/curve instead of an empty card
+            if (_wideRightMode == 2)
+            {
+                _wideRightMode = 0;
+            }
+            if (_showingSensorsTable)
+            {
+                _showingSensorsTable = false;
+                SetGraphViewMode(false, false, false, 0);
+            }
+            else
+            {
+                UpdateWideLayout();
+                UpdateCurveTabStyles();
+            }
+
+            if (!_isUnitTest)
+            {
+                _sensorsPopOutForm.Show();
+                if (_sensorsPopOutForm.WindowState == FormWindowState.Minimized)
+                    _sensorsPopOutForm.WindowState = FormWindowState.Normal;
+                _sensorsPopOutForm.BringToFront();
+            }
+        }
+
+        private void RedockSensorsTable()
+        {
+            if (_sensorsTable == null) return;
+            if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
+            {
+                _sensorsPopOutForm.DetachTable();
+                if (_sensorsPopOutForm.Visible) _sensorsPopOutForm.Hide();
+            }
+            _sensorsTable.IsPoppedOut = false;
+            _sensorsTable.Dock = DockStyle.None;
+            if (_modeCardPanel != null && _sensorsTable.Parent != _modeCardPanel)
+                _sensorsTable.Parent = _modeCardPanel;
+
+            SetGraphViewMode(false, false, true, 0);
         }
 
         private void InvalidateAllMetricBoxes()
@@ -1552,9 +1658,28 @@ namespace MiniFanControl
             _tabPerfGraphBtn.FlatAppearance.BorderSize = 0;
             _tabPerfGraphBtn.Click += (s, e) =>
             {
-                SetGraphViewMode(false, true, 0);
+                SetGraphViewMode(false, true, false, 0);
             };
             modeCard.Controls.Add(_tabPerfGraphBtn);
+
+            _tabSensorsBtn = new Button
+            {
+                Text = "● Sensors",
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
+                Location = new Point(358, 8),
+                Size = new Size(170, 28),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _tabSensorsBtn.FlatAppearance.BorderSize = 0;
+            _tabSensorsBtn.Click += (s, e) =>
+            {
+                SetGraphViewMode(false, false, true, 0);
+            };
+            modeCard.Controls.Add(_tabSensorsBtn);
+            _uiToolTip.SetToolTip(_tabSensorsBtn,
+                "HWiNFO64-style live sensor table (Current / Min / Max / Avg) with Simple & Full views, search filter, and detachable Pop-Out window.");
 
             _tabApuCurveBtn = new Button
             {
@@ -1676,14 +1801,14 @@ namespace MiniFanControl
             }
 
             // Row 3 (y=76): Per-Fan Temp Target + Custom Modes & 1-Click JSON Import/Export Row — flush-aligned to x=8..1064
-            _fanTargetLabel = AddStaticLabel(modeCard, "Target:", 8, 79, 50, 22);
+            _fanTargetLabel = AddStaticLabel(modeCard, "Target:", 8, 79, 58, 22);
 
             _fanTargetCombo = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
-                Location = new Point(60, 77),
-                Size = new Size(152, 24)
+                Location = new Point(68, 77),
+                Size = new Size(144, 24)
             };
             Win11VisualStyle.EnableThemedComboBox(_fanTargetCombo, () => CurrentPalette);
             _fanTargetCombo.SelectedIndexChanged += OnFanTargetComboSelected;
@@ -1691,14 +1816,14 @@ namespace MiniFanControl
             _uiToolTip.SetToolTip(_fanTargetCombo,
                 "Choose which temperature sensor drives the selected fan's curve (CPU, GPU, CPU/GPU Max, Chassis Ambient, VRM/Chipset, RAM, NVMe, or Storage).\r\nSaved independently per fan tab.");
 
-            _customLabel = AddStaticLabel(modeCard, "Custom:", 220, 79, 54, 22);
+            _customLabel = AddStaticLabel(modeCard, "Custom:", 218, 79, 68, 22);
 
             _customModeCombo = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                Location = new Point(276, 77),
-                Size = new Size(240, 24)
+                Location = new Point(288, 77),
+                Size = new Size(228, 24)
             };
             Win11VisualStyle.EnableThemedComboBox(_customModeCombo, () => CurrentPalette);
             _customModeCombo.SelectedIndexChanged += OnCustomComboSelected;
@@ -1917,6 +2042,18 @@ namespace MiniFanControl
             };
             _perfCanvas.ResetPeaksRequested += (s, e) => ResetSessionPeaks();
             modeCard.Controls.Add(_perfCanvas);
+
+            _sensorsTable = new LiveSensorsTableControl
+            {
+                Location = new Point(8, 42),
+                Size = new Size(1056, 408),
+                PaletteProvider = () => CurrentPalette,
+                SimpleView = _basicDashboardMode,
+                Visible = false
+            };
+            _sensorsTable.ResetPeaksRequested += (s, e) => ResetSessionPeaks();
+            _sensorsTable.PopOutToggleRequested += (s, e) => ToggleSensorsPopOut();
+            modeCard.Controls.Add(_sensorsTable);
 
             // OSD Overlay Configuration Studio Panel (self-contained OsdStudioControl inside modeCard)
             _osdConfigPanel = CreateOsdStudioControl();
@@ -2401,13 +2538,13 @@ namespace MiniFanControl
                 Text = "• Live Trend",
                 FlatStyle = FlatStyle.Flat,
                 Font = TabFontBold,
-                Size = new Size(106, 24),
+                Size = new Size(102, 24),
                 Cursor = Cursors.Hand
             };
             _wideTrendBtn.FlatAppearance.BorderSize = 0;
             _wideTrendBtn.Click += (s, e) =>
             {
-                _wideRightShowPerf = false;
+                _wideRightMode = 0;
                 UpdateWideLayout();
                 InvalidateAllMetricBoxes();
             };
@@ -2418,17 +2555,42 @@ namespace MiniFanControl
                 Text = "• Live Perf",
                 FlatStyle = FlatStyle.Flat,
                 Font = TabFontBold,
-                Size = new Size(106, 24),
+                Size = new Size(96, 24),
                 Cursor = Cursors.Hand
             };
             _widePerfBtn.FlatAppearance.BorderSize = 0;
             _widePerfBtn.Click += (s, e) =>
             {
-                _wideRightShowPerf = true;
+                _wideRightMode = 1;
                 UpdateWideLayout();
                 InvalidateAllMetricBoxes();
             };
             _wideRightPanel.Controls.Add(_widePerfBtn);
+
+            _wideSensorsBtn = new Button
+            {
+                Text = "• Sensors",
+                FlatStyle = FlatStyle.Flat,
+                Font = TabFontBold,
+                Size = new Size(94, 24),
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
+            };
+            _wideSensorsBtn.FlatAppearance.BorderSize = 0;
+            _wideSensorsBtn.Click += (s, e) =>
+            {
+                if (_sensorsTable != null && _sensorsTable.IsPoppedOut && _sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
+                {
+                    _sensorsPopOutForm.BringToFront();
+                    _sensorsPopOutForm.Activate();
+                    return;
+                }
+                _wideRightMode = 2;
+                UpdateWideLayout();
+                PushSensorsTableSnapshot();
+                InvalidateAllMetricBoxes();
+            };
+            _wideRightPanel.Controls.Add(_wideSensorsBtn);
             Controls.Add(_wideRightPanel);
 
             SizeChanged += (s, e) => UpdateWideLayout();
@@ -2549,6 +2711,11 @@ namespace MiniFanControl
                 _perfCanvas.Location = new Point(S(8), S(42));
                 _perfCanvas.Size = new Size(S(1056), canvasHeight);
             }
+            if (_sensorsTable != null && !_sensorsTable.IsPoppedOut && _sensorsTable.Parent == _modeCardPanel)
+            {
+                _sensorsTable.Location = new Point(S(8), S(42));
+                _sensorsTable.Size = new Size(S(1056), canvasHeight);
+            }
         }
 
         private void UpdateWideLayout()
@@ -2569,14 +2736,20 @@ namespace MiniFanControl
                 int rh = Math.Max(S(520), clientH - S(24));
                 _wideRightPanel.Location = new Point(rx, S(10));
                 _wideRightPanel.Size = new Size(rw, rh);
-                if (_widePerfBtn != null) _widePerfBtn.Location = new Point(rw - S(114), S(7));
-                if (_wideTrendBtn != null) _wideTrendBtn.Location = new Point(rw - S(226), S(7));
+                if (_wideSensorsBtn != null) _wideSensorsBtn.Location = new Point(rw - S(102), S(7));
+                if (_widePerfBtn != null) _widePerfBtn.Location = new Point(rw - S(204), S(7));
+                if (_wideTrendBtn != null) _wideTrendBtn.Location = new Point(rw - S(312), S(7));
 
-                if (_showingLiveTelemetry || _showingPerfGraph)
+                if (_showingLiveTelemetry || _showingPerfGraph || _showingSensorsTable)
                 {
-                    // Keep the left column on the Fan Curve editor when wide mode docks Live/Perf on the right
+                    if (_showingSensorsTable) _wideRightMode = 2;
+                    else if (_showingPerfGraph) _wideRightMode = 1;
+                    else _wideRightMode = 0;
+
+                    // Keep the left column on the Fan Curve editor when wide mode docks Live/Perf/Sensors on the right
                     _showingLiveTelemetry = false;
                     _showingPerfGraph = false;
+                    _showingSensorsTable = false;
                     SetPresetsAndCustomVisible(!_showingOsdConfig);
                     SetManualFanControlVisible(!_showingOsdConfig);
                     if (!_showingOsdConfig && _curveCanvas != null)
@@ -2587,23 +2760,33 @@ namespace MiniFanControl
                     UpdateCurveHint();
                 }
 
-                Control activeRight = _wideRightShowPerf ? (Control)_perfCanvas : (Control)_liveCanvas;
-                Control inactiveRight = _wideRightShowPerf ? (Control)_liveCanvas : (Control)_perfCanvas;
+                if (_wideRightMode == 2 && (_sensorsTable == null || _sensorsTable.IsPoppedOut))
+                    _wideRightMode = 0;
 
-                if (inactiveRight.Parent != _modeCardPanel)
-                {
-                    inactiveRight.Parent = _modeCardPanel;
-                }
-                inactiveRight.Visible = false;
+                Control activeRight = _wideRightMode == 2
+                    ? (Control)_sensorsTable
+                    : (_wideRightMode == 1 ? (Control)_perfCanvas : (Control)_liveCanvas);
 
-                if (activeRight.Parent != _wideRightPanel)
+                Control[] dockedCandidates = new Control[] { _liveCanvas, _perfCanvas, _sensorsTable };
+                for (int i = 0; i < dockedCandidates.Length; i++)
                 {
-                    activeRight.Parent = _wideRightPanel;
+                    Control c = dockedCandidates[i];
+                    if (c == null || c == activeRight) continue;
+                    if (c == _sensorsTable && _sensorsTable.IsPoppedOut) continue;
+                    if (c.Parent != _modeCardPanel) c.Parent = _modeCardPanel;
+                    c.Visible = false;
                 }
-                activeRight.Location = new Point(S(8), S(38));
-                activeRight.Size = new Size(rw - S(16), rh - S(46));
-                activeRight.Visible = true;
-                activeRight.Invalidate();
+
+                if (activeRight != null)
+                {
+                    if (activeRight.Parent != _wideRightPanel)
+                        activeRight.Parent = _wideRightPanel;
+                    activeRight.Location = new Point(S(8), S(38));
+                    activeRight.Size = new Size(rw - S(16), rh - S(46));
+                    activeRight.Visible = true;
+                    if (activeRight == _sensorsTable) PushSensorsTableSnapshot();
+                    else activeRight.Invalidate();
+                }
 
                 if (!_wideRightPanel.Visible) _wideRightPanel.Visible = true;
                 UpdateWideRightButtonStyles();
@@ -2621,6 +2804,12 @@ namespace MiniFanControl
                 if (_perfCanvas.Parent != _modeCardPanel) _perfCanvas.Parent = _modeCardPanel;
                 _perfCanvas.Visible = _showingPerfGraph;
 
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut)
+                {
+                    if (_sensorsTable.Parent != _modeCardPanel) _sensorsTable.Parent = _modeCardPanel;
+                    _sensorsTable.Visible = _showingSensorsTable;
+                }
+
                 ApplyDynamicVerticalLayout(clientH);
 
                 if (AutoScroll)
@@ -2634,6 +2823,10 @@ namespace MiniFanControl
         private void SetBasicDashboardMode(bool basic, bool save)
         {
             _basicDashboardMode = basic;
+            if (_sensorsTable != null)
+            {
+                _sensorsTable.SimpleView = basic;
+            }
             if (basic && (_showingLiveTelemetry || _showingPerfGraph || _showingOsdConfig))
             {
                 _showingLiveTelemetry = false;
@@ -2643,8 +2836,8 @@ namespace MiniFanControl
                 if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
                 if (_liveCanvas != null) _liveCanvas.Visible = false;
                 if (_perfCanvas != null) _perfCanvas.Visible = false;
-                if (_curveCanvas != null) _curveCanvas.Visible = true;
-                SetPresetsAndCustomVisible(true);
+                if (!_showingSensorsTable && _curveCanvas != null) _curveCanvas.Visible = true;
+                SetPresetsAndCustomVisible(!_showingSensorsTable);
             }
 
             ApplyFanLayoutMode();
@@ -2658,8 +2851,8 @@ namespace MiniFanControl
                 if (_statusBarLabel != null)
                 {
                     _statusBarLabel.Text = basic
-                        ? "◉ Switched to Basic Mode (CPU temp + all fans + guided Calibrate & Auto-Tune)"
-                        : "✦ Switched to Advanced Mode (full sensor telemetry, Live Trend, Perf, OSD Studio & manual sliders)";
+                        ? "◉ Switched to Basic Mode (CPU temp + all fans + Simple Sensors + guided Calibrate & Auto-Tune)"
+                        : "✦ Switched to Advanced Mode (full sensor telemetry, HWiNFO Sensors table, Live Trend, Perf, OSD Studio & manual sliders)";
                 }
             }
         }
@@ -2681,8 +2874,10 @@ namespace MiniFanControl
         {
             if (_wideTrendBtn == null || _widePerfBtn == null) return;
             ThemePalette pal = CurrentPalette;
-            Win11VisualStyle.StylePillButton(_wideTrendBtn, pal, !_wideRightShowPerf);
-            Win11VisualStyle.StylePillButton(_widePerfBtn, pal, _wideRightShowPerf);
+            Win11VisualStyle.StylePillButton(_wideTrendBtn, pal, _wideRightMode == 0);
+            Win11VisualStyle.StylePillButton(_widePerfBtn, pal, _wideRightMode == 1);
+            if (_wideSensorsBtn != null)
+                Win11VisualStyle.StylePillButton(_wideSensorsBtn, pal, _wideRightMode == 2);
         }
 
     }

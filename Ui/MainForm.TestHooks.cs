@@ -33,9 +33,15 @@ namespace MiniFanControl
         internal CheckBox TestAlwaysOnTopCb { get { return _alwaysOnTopCb; } }
         internal Button TestTabLiveGraphBtn { get { return _tabLiveGraphBtn; } }
         internal Button TestTabPerfGraphBtn { get { return _tabPerfGraphBtn; } }
+        internal Button TestTabSensorsBtn { get { return _tabSensorsBtn; } }
         internal Button TestTabApuCurveBtn { get { return _tabApuCurveBtn; } }
         internal Button TestTabSysCurveBtn { get { return _tabSysCurveBtn; } }
         internal Button TestTabOsdConfigBtn { get { return _tabOsdConfigBtn; } }
+        internal Button TestWideSensorsBtn { get { return _wideSensorsBtn; } }
+        internal LiveSensorsTableControl TestSensorsTable { get { return _sensorsTable; } }
+        internal SensorsPopOutForm TestSensorsPopOutForm { get { return _sensorsPopOutForm; } }
+        internal void TestSetSensorsViewMode(bool show) { SetGraphViewMode(false, false, show, 0); }
+        internal void TestToggleSensorsPopOut() { ToggleSensorsPopOut(); }
         internal Panel TestModeCardPanel { get { return _modeCardPanel; } }
         internal Panel TestWideRightPanel { get { return _wideRightPanel; } }
         internal Panel TestFanCardPanel { get { return _fanCardPanel; } }

@@ -1243,12 +1243,14 @@ namespace MiniFanControl
             {
                 using (MainForm mf = new MainForm(true, true, true))
                 {
-                    // 1. Verify Tab Order: Live Trend (1st) -> Live Perf (2nd) -> APU Fan (3rd) -> Sys Fan (4th) -> OSD Studio (5th)
+                    // 1. Verify Tab Order: Live Trend (1st) -> Live Perf (2nd) -> Sensors (3rd) -> APU Fan (4th) -> Sys Fan (5th) -> OSD Studio (6th)
                     bool orderOk = (mf.TestTabLiveGraphBtn != null && mf.TestTabLiveGraphBtn.Location.X == 8) &&
-                                   (mf.TestTabPerfGraphBtn != null && mf.TestTabPerfGraphBtn.Location.X == 220) &&
-                                   (mf.TestTabApuCurveBtn != null && mf.TestTabApuCurveBtn.Location.X == 432) &&
-                                   (mf.TestTabSysCurveBtn != null && mf.TestTabSysCurveBtn.Location.X == 644) &&
-                                   (mf.TestTabOsdConfigBtn != null && mf.TestTabOsdConfigBtn.Location.X == 856);
+                                   (mf.TestTabPerfGraphBtn != null && mf.TestTabPerfGraphBtn.Location.X > mf.TestTabLiveGraphBtn.Right) &&
+                                   (mf.TestTabSensorsBtn != null && mf.TestTabSensorsBtn.Location.X > mf.TestTabPerfGraphBtn.Right) &&
+                                   (mf.TestTabApuCurveBtn != null && mf.TestTabApuCurveBtn.Location.X > mf.TestTabSensorsBtn.Right) &&
+                                   (mf.TestTabSysCurveBtn != null && mf.TestTabSysCurveBtn.Location.X > mf.TestTabApuCurveBtn.Right) &&
+                                   (mf.TestTabOsdConfigBtn != null && mf.TestTabOsdConfigBtn.Location.X > mf.TestTabSysCurveBtn.Right) &&
+                                   (mf.TestTabOsdConfigBtn.Right <= 1068);
 
                     // 2. Verify Tab Naming includes "Fan"
                     bool namesOk = (mf.TestTabApuCurveBtn.Text.IndexOf("Fan", StringComparison.OrdinalIgnoreCase) >= 0) &&

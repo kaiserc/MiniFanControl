@@ -337,12 +337,13 @@ namespace MiniFanControl
             {
                 _showingLiveTelemetry = false;
                 _showingPerfGraph = false;
+                _showingSensorsTable = false;
                 _highlightedMetric = 0;
             }
 
             if (_osdConfigPanel != null) _osdConfigPanel.Visible = show;
 
-            bool isFanTab = !show && !_showingLiveTelemetry && !_showingPerfGraph;
+            bool isFanTab = !show && !_showingLiveTelemetry && !_showingPerfGraph && !_showingSensorsTable;
             SetPresetsAndCustomVisible(isFanTab);
             SetManualFanControlVisible(isFanTab);
 
@@ -351,28 +352,40 @@ namespace MiniFanControl
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
                 if (_liveCanvas != null) _liveCanvas.Visible = false;
                 if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_curveHintLabel != null)
                     _curveHintLabel.Text = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
                 SyncOsdStudioUiFromOverlay();
             }
             else
             {
-                if (_showingPerfGraph)
+                if (_showingSensorsTable && _sensorsTable != null && !_sensorsTable.IsPoppedOut)
                 {
                     if (_curveCanvas != null) _curveCanvas.Visible = false;
                     if (_liveCanvas != null) _liveCanvas.Visible = false;
+                    if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    _sensorsTable.Visible = true;
+                    PushSensorsTableSnapshot();
+                }
+                else if (_showingPerfGraph)
+                {
+                    if (_curveCanvas != null) _curveCanvas.Visible = false;
+                    if (_liveCanvas != null) _liveCanvas.Visible = false;
+                    if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                     if (_perfCanvas != null) { _perfCanvas.Visible = true; _perfCanvas.Invalidate(); }
                 }
                 else if (_showingLiveTelemetry)
                 {
                     if (_curveCanvas != null) _curveCanvas.Visible = false;
                     if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                     if (_liveCanvas != null) { _liveCanvas.Visible = true; _liveCanvas.Invalidate(); }
                 }
                 else
                 {
                     if (_liveCanvas != null) _liveCanvas.Visible = false;
                     if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                     if (_curveCanvas != null) { _curveCanvas.Visible = true; _curveCanvas.Invalidate(); }
                 }
                 UpdateCurveHint();

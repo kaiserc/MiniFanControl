@@ -63,12 +63,44 @@ namespace MiniFanControl
         public int MaxAmbientTemp { get; private set; }
         public int MinPchTemp { get; private set; }
         public int MaxPchTemp { get; private set; }
+        public int MinCpuSocketTemp { get; private set; }
+        public int MaxCpuSocketTemp { get; private set; }
+        public int MinCpuClockMhz { get; private set; }
+        public int MaxCpuClockMhz { get; private set; }
+        public int MinCpuPkgPowerWatts { get; private set; }
+        public int MaxCpuPkgPowerWatts { get; private set; }
+        public int MinGpuPowerWatts { get; private set; }
+        public int MaxGpuPowerWatts { get; private set; }
+        public int MinGfxClockMhz { get; private set; }
+        public int MaxGfxClockMhz { get; private set; }
+        public int MinGfxVoltageMv { get; private set; }
+        public int MaxGfxVoltageMv { get; private set; }
+        public int MinGpuHotspotTemp { get; private set; }
         public int MaxGpuHotspotTemp { get; private set; }
+        public int MinGpuMemTemp { get; private set; }
         public int MaxGpuMemTemp { get; private set; }
         public int MinGpuFanRpm { get; private set; }
         public int MaxGpuFanRpm { get; private set; }
         public double MinRail12V { get; private set; }
         public double MaxRail12V { get; private set; }
+        public double MinRail5V { get; private set; }
+        public double MaxRail5V { get; private set; }
+        public double MinRail33V { get; private set; }
+        public double MaxRail33V { get; private set; }
+        public double MinVcoreVolts { get; private set; }
+        public double MaxVcoreVolts { get; private set; }
+        public double MinVsocVolts { get; private set; }
+        public double MaxVsocVolts { get; private set; }
+        public double MinDcInputVolts { get; private set; }
+        public double MaxDcInputVolts { get; private set; }
+        public double MinVddEdcAmps { get; private set; }
+        public double MaxVddEdcAmps { get; private set; }
+        public int MinNvme2Temp { get; private set; }
+        public int MaxNvme2Temp { get; private set; }
+        public int MinHddTemp { get; private set; }
+        public int MaxHddTemp { get; private set; }
+        public double MinRenderLatencyMs { get; private set; }
+        public double MaxRenderLatencyMs { get; private set; }
         public int MinDdrTemp { get; private set; }
         public int MaxDdrTemp { get; private set; }
         public int MinDdrTemp1 { get; private set; }
@@ -133,6 +165,54 @@ namespace MiniFanControl
         private int _vrmTempSampleCount;
         private long _sumNpuActivityPct;
         private int _npuSampleCount;
+        private long _sumCpuSocketTemp;
+        private int _cpuSocketCount;
+        private long _sumCpuClockMhz;
+        private int _cpuClockCount;
+        private long _sumCpuPkgPower;
+        private int _cpuPkgPowerCount;
+        private long _sumGpuPower;
+        private int _gpuPowerCount;
+        private long _sumGfxClockMhz;
+        private int _gfxClockCount;
+        private long _sumGfxVoltageMv;
+        private int _gfxVoltageCount;
+        private long _sumGpuHotspotTemp;
+        private int _gpuHotspotCount;
+        private long _sumGpuMemTemp;
+        private int _gpuMemCount;
+        private long _sumGpuFanRpm;
+        private int _gpuFanCount;
+        private double _sumRail12V;
+        private int _rail12VCount;
+        private double _sumRail5V;
+        private int _rail5VCount;
+        private double _sumRail33V;
+        private int _rail33VCount;
+        private double _sumVcoreVolts;
+        private int _vcoreCount;
+        private double _sumVsocVolts;
+        private int _vsocCount;
+        private double _sumDcInputVolts;
+        private int _dcInputCount;
+        private double _sumVrmCurrentAmps;
+        private int _vrmCurrentCount;
+        private double _sumVddEdcAmps;
+        private int _vddEdcCount;
+        private long _sumDdrTemp1;
+        private int _ddrTemp1Count;
+        private long _sumDdrTemp2;
+        private int _ddrTemp2Count;
+        private long _sumNvme2Temp;
+        private int _nvme2Count;
+        private long _sumHddTemp;
+        private int _hddCount;
+        private double _sumRenderLatencyMs;
+        private int _renderLatencyCount;
+        private int[] _minCoreClocks;
+        private int[] _maxCoreClocks;
+        private long[] _sumCoreClocks;
+        private int[] _coreClockCounts;
 
         private readonly List<int> _cpuHist = new List<int>(HISTORY_LEN);
         private readonly List<int> _gpuHist = new List<int>(HISTORY_LEN);
@@ -201,6 +281,31 @@ namespace MiniFanControl
         public List<int> GpuFanRpmHistory { get { return _gpuFanRpmHist; } }
         public double AvgVrmTemp { get { return _vrmTempSampleCount > 0 ? (double)_sumVrmTemp / _vrmTempSampleCount : 0.0; } }
         public double AvgNpuActivityPct { get { return _npuSampleCount > 0 ? (double)_sumNpuActivityPct / _npuSampleCount : 0.0; } }
+        public double AvgCpuSocketTemp { get { return _cpuSocketCount > 0 ? (double)_sumCpuSocketTemp / _cpuSocketCount : 0.0; } }
+        public double AvgCpuClockMhz { get { return _cpuClockCount > 0 ? (double)_sumCpuClockMhz / _cpuClockCount : 0.0; } }
+        public double AvgCpuPkgPowerWatts { get { return _cpuPkgPowerCount > 0 ? (double)_sumCpuPkgPower / _cpuPkgPowerCount : 0.0; } }
+        public double AvgGpuPowerWatts { get { return _gpuPowerCount > 0 ? (double)_sumGpuPower / _gpuPowerCount : 0.0; } }
+        public double AvgGfxClockMhz { get { return _gfxClockCount > 0 ? (double)_sumGfxClockMhz / _gfxClockCount : 0.0; } }
+        public double AvgGfxVoltageMv { get { return _gfxVoltageCount > 0 ? (double)_sumGfxVoltageMv / _gfxVoltageCount : 0.0; } }
+        public double AvgGpuHotspotTemp { get { return _gpuHotspotCount > 0 ? (double)_sumGpuHotspotTemp / _gpuHotspotCount : 0.0; } }
+        public double AvgGpuMemTemp { get { return _gpuMemCount > 0 ? (double)_sumGpuMemTemp / _gpuMemCount : 0.0; } }
+        public double AvgGpuFanRpm { get { return _gpuFanCount > 0 ? (double)_sumGpuFanRpm / _gpuFanCount : 0.0; } }
+        public double AvgRail12V { get { return _rail12VCount > 0 ? _sumRail12V / _rail12VCount : 0.0; } }
+        public double AvgRail5V { get { return _rail5VCount > 0 ? _sumRail5V / _rail5VCount : 0.0; } }
+        public double AvgRail33V { get { return _rail33VCount > 0 ? _sumRail33V / _rail33VCount : 0.0; } }
+        public double AvgVcoreVolts { get { return _vcoreCount > 0 ? _sumVcoreVolts / _vcoreCount : 0.0; } }
+        public double AvgVsocVolts { get { return _vsocCount > 0 ? _sumVsocVolts / _vsocCount : 0.0; } }
+        public double AvgDcInputVolts { get { return _dcInputCount > 0 ? _sumDcInputVolts / _dcInputCount : 0.0; } }
+        public double AvgVrmCurrentAmps { get { return _vrmCurrentCount > 0 ? _sumVrmCurrentAmps / _vrmCurrentCount : 0.0; } }
+        public double AvgVddEdcAmps { get { return _vddEdcCount > 0 ? _sumVddEdcAmps / _vddEdcCount : 0.0; } }
+        public double AvgDdrTemp1 { get { return _ddrTemp1Count > 0 ? (double)_sumDdrTemp1 / _ddrTemp1Count : 0.0; } }
+        public double AvgDdrTemp2 { get { return _ddrTemp2Count > 0 ? (double)_sumDdrTemp2 / _ddrTemp2Count : 0.0; } }
+        public double AvgNvme2Temp { get { return _nvme2Count > 0 ? (double)_sumNvme2Temp / _nvme2Count : 0.0; } }
+        public double AvgHddTemp { get { return _hddCount > 0 ? (double)_sumHddTemp / _hddCount : 0.0; } }
+        public double AvgRenderLatencyMs { get { return _renderLatencyCount > 0 ? _sumRenderLatencyMs / _renderLatencyCount : 0.0; } }
+        public int GetMinCoreClock(int idx) { return (_minCoreClocks != null && idx >= 0 && idx < _minCoreClocks.Length) ? _minCoreClocks[idx] : int.MaxValue; }
+        public int GetMaxCoreClock(int idx) { return (_maxCoreClocks != null && idx >= 0 && idx < _maxCoreClocks.Length) ? _maxCoreClocks[idx] : 0; }
+        public double GetAvgCoreClock(int idx) { return (_coreClockCounts != null && idx >= 0 && idx < _coreClockCounts.Length && _coreClockCounts[idx] > 0) ? (double)_sumCoreClocks[idx] / _coreClockCounts[idx] : 0.0; }
 
         public List<int> CpuHistory { get { return _cpuHist; } }
         public List<int> GpuHistory { get { return _gpuHist; } }
@@ -429,12 +534,29 @@ namespace MiniFanControl
             MaxPchTemp = 0;
             _sumPchTemp = 0;
             _pchSampleCount = 0;
-            MaxGpuHotspotTemp = 0;
-            MaxGpuMemTemp = 0;
-            MinGpuFanRpm = int.MaxValue;
-            MaxGpuFanRpm = 0;
-            MinRail12V = double.MaxValue;
-            MaxRail12V = 0.0;
+            MinCpuSocketTemp = int.MaxValue; MaxCpuSocketTemp = 0; _sumCpuSocketTemp = 0; _cpuSocketCount = 0;
+            MinCpuClockMhz = int.MaxValue; MaxCpuClockMhz = 0; _sumCpuClockMhz = 0; _cpuClockCount = 0;
+            MinCpuPkgPowerWatts = int.MaxValue; MaxCpuPkgPowerWatts = 0; _sumCpuPkgPower = 0; _cpuPkgPowerCount = 0;
+            MinGpuPowerWatts = int.MaxValue; MaxGpuPowerWatts = 0; _sumGpuPower = 0; _gpuPowerCount = 0;
+            MinGfxClockMhz = int.MaxValue; MaxGfxClockMhz = 0; _sumGfxClockMhz = 0; _gfxClockCount = 0;
+            MinGfxVoltageMv = int.MaxValue; MaxGfxVoltageMv = 0; _sumGfxVoltageMv = 0; _gfxVoltageCount = 0;
+            MinGpuHotspotTemp = int.MaxValue; MaxGpuHotspotTemp = 0; _sumGpuHotspotTemp = 0; _gpuHotspotCount = 0;
+            MinGpuMemTemp = int.MaxValue; MaxGpuMemTemp = 0; _sumGpuMemTemp = 0; _gpuMemCount = 0;
+            MinGpuFanRpm = int.MaxValue; MaxGpuFanRpm = 0; _sumGpuFanRpm = 0; _gpuFanCount = 0;
+            MinRail12V = double.MaxValue; MaxRail12V = 0.0; _sumRail12V = 0.0; _rail12VCount = 0;
+            MinRail5V = double.MaxValue; MaxRail5V = 0.0; _sumRail5V = 0.0; _rail5VCount = 0;
+            MinRail33V = double.MaxValue; MaxRail33V = 0.0; _sumRail33V = 0.0; _rail33VCount = 0;
+            MinVcoreVolts = double.MaxValue; MaxVcoreVolts = 0.0; _sumVcoreVolts = 0.0; _vcoreCount = 0;
+            MinVsocVolts = double.MaxValue; MaxVsocVolts = 0.0; _sumVsocVolts = 0.0; _vsocCount = 0;
+            MinDcInputVolts = double.MaxValue; MaxDcInputVolts = 0.0; _sumDcInputVolts = 0.0; _dcInputCount = 0;
+            _sumVrmCurrentAmps = 0.0; _vrmCurrentCount = 0;
+            MinVddEdcAmps = double.MaxValue; MaxVddEdcAmps = 0.0; _sumVddEdcAmps = 0.0; _vddEdcCount = 0;
+            _sumDdrTemp1 = 0; _ddrTemp1Count = 0;
+            _sumDdrTemp2 = 0; _ddrTemp2Count = 0;
+            MinNvme2Temp = int.MaxValue; MaxNvme2Temp = 0; _sumNvme2Temp = 0; _nvme2Count = 0;
+            MinHddTemp = int.MaxValue; MaxHddTemp = 0; _sumHddTemp = 0; _hddCount = 0;
+            MinRenderLatencyMs = double.MaxValue; MaxRenderLatencyMs = 0.0; _sumRenderLatencyMs = 0.0; _renderLatencyCount = 0;
+            _minCoreClocks = null; _maxCoreClocks = null; _sumCoreClocks = null; _coreClockCounts = null;
             _gpuFanRpmHist.Clear();
             _sumVrmTemp = 0;
             _vrmTempSampleCount = 0;
@@ -582,22 +704,120 @@ namespace MiniFanControl
                 if (st.PchTemp < MinPchTemp) MinPchTemp = st.PchTemp;
                 if (st.PchTemp > MaxPchTemp) MaxPchTemp = st.PchTemp;
             }
-            if (st.GpuHotspotTemp > MaxGpuHotspotTemp) MaxGpuHotspotTemp = st.GpuHotspotTemp;
-            if (st.GpuMemTemp > MaxGpuMemTemp) MaxGpuMemTemp = st.GpuMemTemp;
+            if (st.CpuSocketTemp > 0)
+            {
+                _cpuSocketCount++; _sumCpuSocketTemp += st.CpuSocketTemp;
+                if (st.CpuSocketTemp < MinCpuSocketTemp) MinCpuSocketTemp = st.CpuSocketTemp;
+                if (st.CpuSocketTemp > MaxCpuSocketTemp) MaxCpuSocketTemp = st.CpuSocketTemp;
+            }
+            if (st.CpuClockMhz > 0)
+            {
+                _cpuClockCount++; _sumCpuClockMhz += st.CpuClockMhz;
+                if (st.CpuClockMhz < MinCpuClockMhz) MinCpuClockMhz = st.CpuClockMhz;
+                if (st.CpuClockMhz > MaxCpuClockMhz) MaxCpuClockMhz = st.CpuClockMhz;
+            }
+            int effCpuW = st.EffectiveCpuPowerWatts;
+            if (effCpuW > 0)
+            {
+                _cpuPkgPowerCount++; _sumCpuPkgPower += effCpuW;
+                if (effCpuW < MinCpuPkgPowerWatts) MinCpuPkgPowerWatts = effCpuW;
+                if (effCpuW > MaxCpuPkgPowerWatts) MaxCpuPkgPowerWatts = effCpuW;
+            }
+            int effGpuW = st.EffectiveGpuPowerWatts;
+            if (effGpuW > 0)
+            {
+                _gpuPowerCount++; _sumGpuPower += effGpuW;
+                if (effGpuW < MinGpuPowerWatts) MinGpuPowerWatts = effGpuW;
+                if (effGpuW > MaxGpuPowerWatts) MaxGpuPowerWatts = effGpuW;
+            }
+            if (st.GfxClockMhz > 0)
+            {
+                _gfxClockCount++; _sumGfxClockMhz += st.GfxClockMhz;
+                if (st.GfxClockMhz < MinGfxClockMhz) MinGfxClockMhz = st.GfxClockMhz;
+                if (st.GfxClockMhz > MaxGfxClockMhz) MaxGfxClockMhz = st.GfxClockMhz;
+            }
+            if (st.GfxVoltageMv > 0)
+            {
+                _gfxVoltageCount++; _sumGfxVoltageMv += st.GfxVoltageMv;
+                if (st.GfxVoltageMv < MinGfxVoltageMv) MinGfxVoltageMv = st.GfxVoltageMv;
+                if (st.GfxVoltageMv > MaxGfxVoltageMv) MaxGfxVoltageMv = st.GfxVoltageMv;
+            }
+            if (st.GpuHotspotTemp > 0)
+            {
+                _gpuHotspotCount++; _sumGpuHotspotTemp += st.GpuHotspotTemp;
+                if (st.GpuHotspotTemp < MinGpuHotspotTemp) MinGpuHotspotTemp = st.GpuHotspotTemp;
+                if (st.GpuHotspotTemp > MaxGpuHotspotTemp) MaxGpuHotspotTemp = st.GpuHotspotTemp;
+            }
+            if (st.GpuMemTemp > 0)
+            {
+                _gpuMemCount++; _sumGpuMemTemp += st.GpuMemTemp;
+                if (st.GpuMemTemp < MinGpuMemTemp) MinGpuMemTemp = st.GpuMemTemp;
+                if (st.GpuMemTemp > MaxGpuMemTemp) MaxGpuMemTemp = st.GpuMemTemp;
+            }
             if (st.GpuFanSupported)
             {
                 int gf = Math.Max(0, st.GpuFanRpm);
                 PushSample(_gpuFanRpmHist, gf);
                 if (gf > 0)
                 {
+                    _gpuFanCount++; _sumGpuFanRpm += gf;
                     if (gf < MinGpuFanRpm) MinGpuFanRpm = gf;
                     if (gf > MaxGpuFanRpm) MaxGpuFanRpm = gf;
                 }
             }
             if (st.Rail12V > 0.0)
             {
+                _rail12VCount++; _sumRail12V += st.Rail12V;
                 if (st.Rail12V < MinRail12V) MinRail12V = st.Rail12V;
                 if (st.Rail12V > MaxRail12V) MaxRail12V = st.Rail12V;
+            }
+            if (st.Rail5V > 0.0)
+            {
+                _rail5VCount++; _sumRail5V += st.Rail5V;
+                if (st.Rail5V < MinRail5V) MinRail5V = st.Rail5V;
+                if (st.Rail5V > MaxRail5V) MaxRail5V = st.Rail5V;
+            }
+            if (st.Rail33V > 0.0)
+            {
+                _rail33VCount++; _sumRail33V += st.Rail33V;
+                if (st.Rail33V < MinRail33V) MinRail33V = st.Rail33V;
+                if (st.Rail33V > MaxRail33V) MaxRail33V = st.Rail33V;
+            }
+            if (st.VcoreVolts > 0.0)
+            {
+                _vcoreCount++; _sumVcoreVolts += st.VcoreVolts;
+                if (st.VcoreVolts < MinVcoreVolts) MinVcoreVolts = st.VcoreVolts;
+                if (st.VcoreVolts > MaxVcoreVolts) MaxVcoreVolts = st.VcoreVolts;
+            }
+            if (st.VsocVolts > 0.0)
+            {
+                _vsocCount++; _sumVsocVolts += st.VsocVolts;
+                if (st.VsocVolts < MinVsocVolts) MinVsocVolts = st.VsocVolts;
+                if (st.VsocVolts > MaxVsocVolts) MaxVsocVolts = st.VsocVolts;
+            }
+            if (st.DcInputVolts > 0.0)
+            {
+                _dcInputCount++; _sumDcInputVolts += st.DcInputVolts;
+                if (st.DcInputVolts < MinDcInputVolts) MinDcInputVolts = st.DcInputVolts;
+                if (st.DcInputVolts > MaxDcInputVolts) MaxDcInputVolts = st.DcInputVolts;
+            }
+            if (st.Nvme2Temp > 0)
+            {
+                _nvme2Count++; _sumNvme2Temp += st.Nvme2Temp;
+                if (st.Nvme2Temp < MinNvme2Temp) MinNvme2Temp = st.Nvme2Temp;
+                if (st.Nvme2Temp > MaxNvme2Temp) MaxNvme2Temp = st.Nvme2Temp;
+            }
+            if (st.HddTemp > 0)
+            {
+                _hddCount++; _sumHddTemp += st.HddTemp;
+                if (st.HddTemp < MinHddTemp) MinHddTemp = st.HddTemp;
+                if (st.HddTemp > MaxHddTemp) MaxHddTemp = st.HddTemp;
+            }
+            if (st.RenderLatencyMs > 0.0 && st.RenderLatencyMs <= 250.0)
+            {
+                _renderLatencyCount++; _sumRenderLatencyMs += st.RenderLatencyMs;
+                if (st.RenderLatencyMs < MinRenderLatencyMs) MinRenderLatencyMs = st.RenderLatencyMs;
+                if (st.RenderLatencyMs > MaxRenderLatencyMs) MaxRenderLatencyMs = st.RenderLatencyMs;
             }
 
             double ramPwr = st.RamPowerWatts;
@@ -794,9 +1014,16 @@ namespace MiniFanControl
 
             if (st.VddTdcCurrentAmps > 0)
             {
+                _vrmCurrentCount++; _sumVrmCurrentAmps += st.VddTdcCurrentAmps;
                 if (st.VddTdcCurrentAmps < MinVrmCurrentAmps) MinVrmCurrentAmps = st.VddTdcCurrentAmps;
                 if (st.VddTdcCurrentAmps > MaxVrmCurrentAmps) MaxVrmCurrentAmps = st.VddTdcCurrentAmps;
                 PushSample(_vrmHist, (int)Math.Round(st.VddTdcCurrentAmps));
+            }
+            if (st.VddEdcCurrentAmps > 0)
+            {
+                _vddEdcCount++; _sumVddEdcAmps += st.VddEdcCurrentAmps;
+                if (st.VddEdcCurrentAmps < MinVddEdcAmps) MinVddEdcAmps = st.VddEdcCurrentAmps;
+                if (st.VddEdcCurrentAmps > MaxVddEdcAmps) MaxVddEdcAmps = st.VddEdcCurrentAmps;
             }
 
             if (st.VrmTemp > 0)
@@ -844,11 +1071,13 @@ namespace MiniFanControl
             }
             if (st.DdrTemp1 > 0)
             {
+                _ddrTemp1Count++; _sumDdrTemp1 += st.DdrTemp1;
                 if (st.DdrTemp1 < MinDdrTemp1) MinDdrTemp1 = st.DdrTemp1;
                 if (st.DdrTemp1 > MaxDdrTemp1) MaxDdrTemp1 = st.DdrTemp1;
             }
             if (st.DdrTemp2 > 0)
             {
+                _ddrTemp2Count++; _sumDdrTemp2 += st.DdrTemp2;
                 if (st.DdrTemp2 < MinDdrTemp2) MinDdrTemp2 = st.DdrTemp2;
                 if (st.DdrTemp2 > MaxDdrTemp2) MaxDdrTemp2 = st.DdrTemp2;
             }
@@ -900,6 +1129,22 @@ namespace MiniFanControl
                         _sumCoreTemps[i] += ct;
                         if (ct < _minCoreTemps[i]) _minCoreTemps[i] = ct;
                         if (ct > _maxCoreTemps[i]) _maxCoreTemps[i] = ct;
+                    }
+                    if (st.CpuCoreClocksMhz != null && i < st.CpuCoreClocksMhz.Length && st.CpuCoreClocksMhz[i] > 0)
+                    {
+                        if (_minCoreClocks == null || _minCoreClocks.Length != cc)
+                        {
+                            _minCoreClocks = new int[cc];
+                            _maxCoreClocks = new int[cc];
+                            _sumCoreClocks = new long[cc];
+                            _coreClockCounts = new int[cc];
+                            for (int ci = 0; ci < cc; ci++) _minCoreClocks[ci] = int.MaxValue;
+                        }
+                        int ck = st.CpuCoreClocksMhz[i];
+                        _coreClockCounts[i]++;
+                        _sumCoreClocks[i] += ck;
+                        if (ck < _minCoreClocks[i]) _minCoreClocks[i] = ck;
+                        if (ck > _maxCoreClocks[i]) _maxCoreClocks[i] = ck;
                     }
                 }
             }

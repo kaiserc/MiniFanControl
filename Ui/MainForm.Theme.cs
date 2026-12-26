@@ -183,6 +183,8 @@ namespace MiniFanControl
                 if (_curveCanvas != null) _curveCanvas.Invalidate();
                 if (_liveCanvas != null) _liveCanvas.Invalidate();
                 if (_perfCanvas != null) _perfCanvas.Invalidate();
+                if (_sensorsTable != null) _sensorsTable.ApplyTheme(CurrentPalette);
+                if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed) _sensorsPopOutForm.ApplyTheme();
                 return;
             }
 
@@ -326,6 +328,14 @@ namespace MiniFanControl
                 _perfCanvas.IsDarkMode = _isDarkMode;
                 _perfCanvas.IsRadeonTheme = isRadeon; _perfCanvas.IsAfterburnerTheme = IsAb; _perfCanvas.IsXmasTheme = isXmas;
                 _perfCanvas.Invalidate();
+            }
+            if (_sensorsTable != null)
+            {
+                _sensorsTable.ApplyTheme(pal);
+            }
+            if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
+            {
+                _sensorsPopOutForm.ApplyTheme();
             }
 
             UpdateCurveTabStyles();

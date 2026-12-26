@@ -301,6 +301,12 @@ Click the **`Live Trend`** tab at the top of the curve card to switch to the ful
 - Click any **Legend Pill** or top status box to spotlight that metric with an emphasized stroke while dimming other lines.
 - Hover over any point on the timeline to inspect the exact historical data cursor.
 
+### Live Hardware Sensors Table (HWiNFO64 Style & Pop-Out Window)
+Click the **`● Sensors`** tab (available in both Basic and Advanced Mode, and as **`• Sensors`** in Wide 2-Column Mode) to view every collected hardware metric in a live **`Sensor | Current | Min | Max | Avg`** table:
+- **Simple / Full Toggle**: Switch directly in the table header between a compact **Simple** summary (default in Basic Mode) and a collapsible **Full** HWiNFO64-style sensor tree covering CPU & Per-Core Clocks/Usage, GPU/iGPU, DDR4/DDR5 Memory, NVMe/SATA Storage, Motherboard & ATX/DC Voltage Rails, Cooling Fans & Targets, and PresentMon/FPS Latencies (default in Advanced Mode).
+- **2-Column Split & Search Filter**: Automatically splits into 2 side-by-side columns when the viewport is wide enough (full-width tab or popped-out window, controlled via `Cols: Auto / 1 / 2`), with an instant live search filter (`+12V`, `VRM`, `Core`, `NVMe`, etc.), **Pause**, **Reset**, and **Copy** (TSV clipboard export).
+- **Detachable Pop-Out Window (`⧉ Pop Out`)**: Detach the live sensors table into its own resizable window with an **Always on top** toggle — ideal for a second monitor. Closing the window or clicking **`↙ Dock`** returns it cleanly to the main dashboard.
+
 ### Live Performance & Digital Foundry Frametime Analysis
 Click the **`Perf`** tab to switch to the dedicated Digital Foundry twin-graph stutter analysis view:
 

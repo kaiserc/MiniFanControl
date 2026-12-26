@@ -5,7 +5,7 @@
 [![Release: v1.8.3](assets/badges/release.svg)](https://github.com/kaiserc/MiniFanControl/releases)
 [![CI](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiserc/MiniFanControl/actions/workflows/ci.yml)
 [![Windows x64](assets/badges/platform.svg)](https://github.com/kaiserc/MiniFanControl/releases)
-[![Tests: 212/212 Passing](assets/badges/tests.svg)](Tests/README.md)
+[![Tests: 213/213 Passing](assets/badges/tests.svg)](Tests/README.md)
 [![Security: Fail-Closed](assets/badges/security.svg)](#-safety--security-architecture)
 [![Themes](assets/badges/themes.svg)](#key-features)
 [![License: MIT](assets/badges/license.svg)](LICENSE)
@@ -47,7 +47,7 @@ Desktop fan utilities typically cannot control Ryzen Mini PCs because they use l
 | If you are a… | Start here | Highlights for your setup |
 | :--- | :--- | :--- |
 | **🖥️ Mini PC Owner** *(Ryzen 3000–AI 300, DDR4 or DDR5)* | **Quick Start → 3-Pass Calibration → Auto-Tune** | Quiet blower curves with anti-stall floor protection, **Acoustic Resonance Avoid Bands** (skip cabinet/bearing whine like `42-48%`), per-fan **Soft Max %**, automatic **DDR5 SPD5118 / DDR4 JC42.4** RAM temps, and 1-click **Basic Mode**. |
-| **🖥️ Desktop PC Owner** *(AM5 / AM4 / Intel — Nuvoton or ITE Super I/O)* | **Tier 2 Safe Pairing → 5–10% PWM Calibration → Per-Fan Curves** | Native **Nuvoton `NCT6687D-R` / `NCT6687D` / `NCT6798D`–`NCT6701D`** (MSI, ASUS, ASRock) & ITE support with **AIO `PUMP FAN` read-only protection**, **5% desktop PWM floor**, strict per-fan tab curves with selectable **`Target:`** temperature sensors (`CPU`, `GPU`, `CPU / GPU`, `Chassis`, `VRM / Chipset`, `RAM`, `NVMe`, `Storage`), **Basic Mode** showing CPU + all active fans, dedicated **`FPS`** tile, and **Total Power** (AMD RAPL CPU + GPU + RAM + NVMe), **GPU Fan/VRAM/Hotspot**, **PCH**, & **ATX `+12V/+5V/+3.3V`/Vcore** telemetry. |
+| **🖥️ Desktop PC Owner** *(AM5 / AM4 / Intel — Nuvoton or ITE Super I/O)* | **Tier 2 Safe Pairing → 5–10% PWM Calibration → Per-Fan Curves** | Native **Nuvoton `NCT6687D-R` / `NCT6687D` / `NCT6798D`–`NCT6701D`** (MSI, ASUS, ASRock) & ITE support with **AIO `PUMP FAN` read-only protection**, **5% desktop PWM floor**, strict per-fan tab curves with selectable **`Target:`** temperature sensors (`CPU`, `GPU`, `CPU / GPU`, `Chassis`, `VRM / Chipset`, `RAM`, `NVMe`, `Storage`), **Basic Mode** showing CPU + all active fans, dedicated **`FPS`** tile, **HWiNFO64-style Live Sensors Table** (`Simple`/`Full` + detachable Pop-Out window), and **Total Power** (AMD RAPL CPU + GPU + RAM + NVMe), **GPU Fan/VRAM/Hotspot**, **PCH**, & **ATX `+12V/+5V/+3.3V`/Vcore** telemetry. |
 | **🗄️ NAS & Workstation Owner** *(3–6 fans, 24/7 headless)* | **Tier 2 Super I/O Pairing → Multi-Fan Curves → Service Mode** | Independent 1–6 fan control (APU, Sys, HDD Bay, Rear Exhaust, SSD, PCIe) driven by **up to 12 NVMe + SATA HDD** temps (USB excluded by default), per-fan acoustic limits, low-RAM **Windows Service (`~1.8–5 MB`)**, and **MQTT / Home Assistant**. |
 | **🎮 Gaming Enthusiast** *(Borderless / Windowed + OLED)* | **OSD Studio → Pick Preset → `Ctrl+Alt+F9`** | Hook-free Digital Foundry frametime/stutter graphs, **OLED Safe + Pixel Shift**, passive **CapFrameX 1.9.3** (`2x`/`3x`/`4x` FG & FSR/DLSS/XeSS versions — Active vs. Detected), live AMD **FSR4/MFG** badges, and automatic **Run History** session reports. |
 

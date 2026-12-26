@@ -6,7 +6,7 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ## Shipped Foundations (`v1.0.0` → `v1.8.3` + `Unreleased`)
 
-Everything below is already live in code and covered by **212/212 automated self-tests**:
+Everything below is already live in code and covered by **213/213 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AM5 Nuvoton Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -26,7 +26,7 @@ Everything below is already live in code and covered by **212/212 automated self
   - Direct AMD SMN `Tctl/Tdie` (Ryzen 3000 through Ryzen AI 300 & AM5 Ryzen 9000, including cold-room `CUR_TEMP_RANGE_SEL` Bit 19 & APU generation detection), read-only PawnIO `APERF/MPERF` + zero-driver native Windows PDH (`% Processor Performance`) live per-core/per-thread boost clocks (AM5/9800X3D, hybrid Zen5/Zen5c & Intel P/E), HVCI-safe **DDR5 SPD5118 & DDR4 JC42.4 TSOD** dual-DIMM temps (with read-only scan first, SMBIOS-gated one-shot EE1004 Page-0 recovery & upstream Linux `jc42.c` capability/mfg/device ID validation), WHQL AMD ADL2 iGPU/PPT/NPU, NVIDIA NVML, and **12-drive NVMe + SATA HDD** SMART polling with **USB drive exclusion** and stable `Serial|Model` drive identity.
   - Hook-free **AMD `HKIDs` FSR4/MLFG/MFG/RR/NRC** & passive **CapFrameX 1.9.3** (`CFF1`/`CFV1`/`CUU1` live `2x`/`3x`/`4x` FG multipliers, `Detected`/`Active`/`Unavailable` state distinction, & FSR/DLSS/XeSS DLL versions), **Smart Game Library detection** + 12 s sticky anti-flapping, Gaming & Thermal Session Reports (`.txt`/`.json`), Run History, and rotating CSV/JSONL disk logging.
 - **UI, OSD, Service Mode, MQTT & Supply Chain:**
-  - **Basic / Advanced Dashboard Mode**, **1-Click Versioned Curve JSON Import/Export** (`profiles/curves/`), native **`PerMonitorV2` High-DPI Scaling**, 6 themes (incl. Xmas Edition), **6 validated translation packs** (`lang/*.json`), hook-free **Digital Foundry OSD** with **`OLED Safe`** preset + 60 s orbital pixel shift, Edge Strip layout, anti-clipping `FPS Session Avg` layout, Read-Only OSD fan option gating, Run History mini-table, and **Per-Game OSD Presets**.
+  - **Basic / Advanced Dashboard Mode**, **HWiNFO64-Style Live Sensors Table** (`Simple`/`Full` header toggle, collapsible sections, 2-column split, live filter, TSV copy & detachable Always-On-Top Pop-Out window), **1-Click Versioned Curve JSON Import/Export** (`profiles/curves/`), native **`PerMonitorV2` High-DPI Scaling**, 6 themes (incl. Xmas Edition), **6 validated translation packs** (`lang/*.json`), hook-free **Digital Foundry OSD** with **`OLED Safe`** preset + 60 s orbital pixel shift, Edge Strip layout, anti-clipping `FPS Session Avg` layout, Read-Only OSD fan option gating, Run History mini-table, and **Per-Game OSD Presets**.
   - Zero-UI **`MiniFanControlService`** (~1.8–5 MB RAM, GUI ↔ Service handoff, headless AI/LLM switching, hardened `%ProgramData%\MiniFanControl` directory/file ACLs & ownership verification), zero-dependency **MQTT 3.1.1 & Home Assistant Auto-Discovery** (TLS 1.2/1.3, fail-closed DPAPI secret ACLs, QoS 1 `PUBACK` probe, `telemetry_stale` & discovery cleanup).
   - EV-signed **PawnIO** Priority-0 driver (`2.1.0+` FACEIT-compatible tip), SHA256-pinned modules, SLSA Build Provenance Attestations, CodeQL analysis, `.NET 10` Cobertura coverage reporting, resource soak gate, and zero-warning `.NET 4.8` + `.NET 10.0-windows` CI builds.
 

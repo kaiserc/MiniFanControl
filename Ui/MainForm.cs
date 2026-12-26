@@ -375,7 +375,13 @@ namespace MiniFanControl
         private Label _wideRightHeaderLabel;
         private Button _wideTrendBtn;
         private Button _widePerfBtn;
-        private bool _wideRightShowPerf = false;
+        private Button _wideSensorsBtn;
+        private int _wideRightMode = 0; // 0 = Live Trend, 1 = Live Perf, 2 = Sensors
+        private bool _wideRightShowPerf
+        {
+            get { return _wideRightMode == 1; }
+            set { _wideRightMode = value ? 1 : 0; }
+        }
 
         private Label _hwBadgeLabel;
         private Label _hwSubLabel;
@@ -450,6 +456,7 @@ namespace MiniFanControl
         private readonly Button[] _tabExtraCurveBtns = new Button[4];
         private Button _tabLiveGraphBtn;
         private Button _tabPerfGraphBtn;
+        private Button _tabSensorsBtn;
         private Button _tabOsdConfigBtn;
         private OsdStudioControl _osdConfigPanel;
         private bool _showingOsdConfig = false;
@@ -457,8 +464,11 @@ namespace MiniFanControl
         private FanCurveCanvas _curveCanvas;
         private LiveTelemetryCanvas _liveCanvas;
         private LivePerformanceCanvas _perfCanvas;
+        private LiveSensorsTableControl _sensorsTable;
+        private SensorsPopOutForm _sensorsPopOutForm;
         private bool _showingLiveTelemetry = false;
         private bool _showingPerfGraph = false;
+        private bool _showingSensorsTable = false;
         private int _highlightedMetric = 0;
         private Label _curveHintLabel;
         private Label _calibBadgeLabel;
@@ -2376,6 +2386,17 @@ namespace MiniFanControl
                     if (_showingPerfGraph) UpdateCurveHint();
                 }
             }
+            if (_sensorsTable != null && (_sensorsTable.Visible || (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.Visible)))
+            {
+                string[] fanTargets = new string[6];
+                for (int fi = 1; fi <= 6; fi++)
+                    fanTargets[fi - 1] = FormatFanThermalTargetCompact(fi, st);
+                string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
+                string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
+                string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
+                _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans);
+                _sensorsTable.UpdateData(st, _sessionStats, _useFahrenheit, fanTargets);
+            }
 
             bool isRadeon = (_themePref == ThemePreference.Radeon);
             bool isXmas = (_themePref == ThemePreference.Xmas);
@@ -2907,6 +2928,16 @@ namespace MiniFanControl
                 }
                 catch { }
                 _activeSetupAssistantDialog = null;
+            }
+            if (_sensorsPopOutForm != null)
+            {
+                try
+                {
+                    _sensorsPopOutForm.CloseForAppExit();
+                    if (!_sensorsPopOutForm.IsDisposed) _sensorsPopOutForm.Dispose();
+                }
+                catch { }
+                _sensorsPopOutForm = null;
             }
             if (_refreshTimer != null)
             {

@@ -430,6 +430,30 @@ namespace MiniFanControl
             return cfgLabel;
         }
 
+        private string FormatFanThermalTargetCompact(int fanId, FanStatus st)
+        {
+            bool desktop = IsDesktopThermalPlatform(st);
+            FanChannelDescriptor desc = GetFanChannelDescriptor(fanId);
+            FanThermalSource sel = _settings.GetFanThermalSource(fanId);
+            FanThermalSource effective = (sel == FanThermalSource.Auto)
+                ? FanControllerService.ResolveDefaultThermalSource(fanId, desc, desktop)
+                : sel;
+            switch (effective)
+            {
+                case FanThermalSource.CpuOnly: return "CPU";
+                case FanThermalSource.GpuOnly: return "GPU";
+                case FanThermalSource.CpuGpu: return "CPU/GPU";
+                case FanThermalSource.ChassisAmbient: return "Chassis";
+                case FanThermalSource.VrmOrPch: return "VRM/PCH";
+                case FanThermalSource.RamOnly: return "RAM";
+                case FanThermalSource.RamAndNvme: return "RAM/NVMe";
+                case FanThermalSource.NvmeMax: return "NVMe";
+                case FanThermalSource.HddMax: return "HDD";
+                case FanThermalSource.StorageMax: return "Storage";
+                default: return "Auto";
+            }
+        }
+
         private static string FormatShortThermalSourceLabel(FanThermalSource src)
         {
             switch (src)
@@ -724,10 +748,11 @@ namespace MiniFanControl
             Color liveFg = isXmas ? Color.White : ((_highlightedMetric == 2 || _highlightedMetric == 3 || _highlightedMetric == 6 || _highlightedMetric == 7) ? Color.Black : activeFg);
 
             bool osdActive = _showingOsdConfig;
-            bool perfActive = !osdActive && _showingPerfGraph;
-            bool liveActive = !osdActive && !perfActive && _showingLiveTelemetry;
-            bool apuActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 1;
-            bool sysActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 2;
+            bool sensorsActive = !osdActive && _showingSensorsTable;
+            bool perfActive = !osdActive && !sensorsActive && _showingPerfGraph;
+            bool liveActive = !osdActive && !sensorsActive && !perfActive && _showingLiveTelemetry;
+            bool apuActive = !osdActive && !sensorsActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 1;
+            bool sysActive = !osdActive && !sensorsActive && !perfActive && !liveActive && _curveCanvas.EditFanId == 2;
 
             if (_tabLiveGraphBtn != null)
             {
@@ -743,6 +768,16 @@ namespace MiniFanControl
                 Font f = perfActive ? TabFontBold : TabFontRegular;
                 if (_tabPerfGraphBtn.Font != f) _tabPerfGraphBtn.Font = f;
             }
+            if (_tabSensorsBtn != null)
+            {
+                string sensTxt = (_sensorsTable != null && _sensorsTable.IsPoppedOut) ? "⧉ Sensors" : "● Sensors";
+                if (_tabSensorsBtn.Text != sensTxt) _tabSensorsBtn.Text = sensTxt;
+                Color sensAcc = isXmas ? XmasRed : Color.FromArgb(0xF5, 0x9E, 0x0B);
+                Color sensFg = isXmas ? Color.White : Color.Black;
+                Win11VisualStyle.StylePillButton(_tabSensorsBtn, pal, sensorsActive, sensAcc, sensFg);
+                Font f = sensorsActive ? TabFontBold : TabFontRegular;
+                if (_tabSensorsBtn.Font != f) _tabSensorsBtn.Font = f;
+            }
             Win11VisualStyle.StylePillButton(_tabApuCurveBtn, pal, apuActive, apuAccent, activeFg);
             {
                 Font f = apuActive ? TabFontBold : TabFontRegular;
@@ -757,7 +792,7 @@ namespace MiniFanControl
             {
                 Button exBtn = _tabExtraCurveBtns[e];
                 if (exBtn == null || !exBtn.Visible) continue;
-                bool exActive = !osdActive && !perfActive && !liveActive && _curveCanvas.EditFanId == (3 + e);
+                bool exActive = !osdActive && !sensorsActive && !perfActive && !liveActive && _curveCanvas.EditFanId == (3 + e);
                 Color exAcc = TelemetryTileControl.ResolveSeriesColor(10 + e, pal);
                 Color exFg = pal.IsAfterburner ? Color.Black : Color.White;
                 Win11VisualStyle.StylePillButton(exBtn, pal, exActive, exAcc, exFg);
@@ -785,6 +820,10 @@ namespace MiniFanControl
                     nextHint = "OSD Overlay Studio — ℹ AMD Minimal/Driver-Only install: FreeSync & iGPU sensors work, but RIS/AFMF/per-game FSR pills need Adrenalin";
                 else
                     nextHint = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
+            }
+            else if (_showingSensorsTable)
+            {
+                nextHint = "Live Hardware Sensors (HWiNFO64 Style) — switch Simple/Full, filter by keyword, click headers to collapse, or Pop Out to a standalone window";
             }
             else if (_showingPerfGraph)
             {

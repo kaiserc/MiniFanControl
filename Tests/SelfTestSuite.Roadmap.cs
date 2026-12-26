@@ -6481,6 +6481,121 @@ namespace MiniFanControl
             Check(fanTargetOk,
                 "Per-Fan Temperature Target Selector, Desktop Non-NVMe Defaults & Settings Persistence",
                 fanTargetDetail);
+
+            // HWiNFO64-Style Live Sensors Table (Simple/Full Toggle, Collapsible Groups, Search Filter, Wide Dock & Pop-Out Window)
+            bool sensorsTableOk = false;
+            string sensorsTableDetail = "";
+            try
+            {
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1100, 1080);
+                        mf.TestSetBasicDashboardMode(false);
+
+                        DateTime now = DateTime.UtcNow;
+                        FanStatus s1 = new FanStatus
+                        {
+                            CpuTemp = 58, CpuSocketTemp = 51, CpuLoadPct = 14, CpuClockMhz = 5250, CpuPackagePowerWatts = 37,
+                            CpuCoreLoads = new int[] { 20, 10, 15, 12 },
+                            CpuCoreClocksMhz = new int[] { 5250, 5100, 5200, 4950 },
+                            GpuTemp = 50, GpuHotspotTemp = 55, GpuMemTemp = 70, GfxActivityPct = 10, GfxClockMhz = 240, GfxVoltageMv = 620,
+                            GfxPowerWatts = 51, GpuFanSupported = true, GpuFanRpm = 0, GpuFanPct = 0, IsDiscreteGpu = true, GpuName = "AMD Radeon RX 9070",
+                            DdrTemp = 45, DdrTemp1 = 44, DdrTemp2 = 45, DdrStickCount = 2, DdrSampledUtc = now,
+                            RamUsedGb = 18.0, RamTotalGb = 64.0, RamLoadPct = 28, MemClockMhz = 2800, FabricClockMhz = 2000, IsFabricSynced = true,
+                            NvmeTemp = 52, NvmeHealthPct = 98, NvmeSampledUtc = now, NvmeModel = "Netac NVMe SSD 4TB",
+                            AmbientTemp = 44, PchTemp = 52, VrmTemp = 56, Rail12V = 12.12, Rail5V = 4.98, Rail33V = 3.31, VcoreVolts = 1.18, VsocVolts = 1.22,
+                            Fan1Rpm = 600, Fan1Pct = 24, Fan2Rpm = 520, Fan2Pct = 25,
+                            RtssFps = 144, RtssFrametimeMs = 6.9, RtssP1LowFps = 112, RtssP01LowFps = 91, DisplayLatencyMs = 10.5, PresentFlipMode = "Indep. Flip", RtssProcessName = "Cyberpunk2077",
+                            SampledUtc = now
+                        };
+                        FanStatus s2 = s1;
+                        s2.CpuTemp = 64; s2.CpuClockMhz = 5350; s2.Rail12V = 12.04; s2.RtssFps = 160;
+                        mf.TestUpdateTelemetryWithStatus(s1);
+                        mf.TestUpdateTelemetryWithStatus(s2);
+
+                        // Open Sensors tab in Advanced Mode (defaults to Full view)
+                        mf.TestSetSensorsViewMode(true);
+                        LiveSensorsTableControl tbl = mf.TestSensorsTable;
+                        bool fullViewOk = tbl != null && tbl.Visible && !tbl.SimpleView && tbl.VisibleRowCount >= 25;
+
+                        // Verify Min/Max/Avg recorded for extended sensors
+                        bool statsOk = mf.TestSessionStats.MinCpuClockMhz == 5250 && mf.TestSessionStats.MaxCpuClockMhz == 5350
+                            && Math.Abs(mf.TestSessionStats.MinRail12V - 12.04) < 0.01
+                            && Math.Abs(mf.TestSessionStats.MaxRail12V - 12.12) < 0.01
+                            && mf.TestSessionStats.MaxCpuPkgPowerWatts == 37
+                            && mf.TestSessionStats.MaxGpuHotspotTemp == 55;
+
+                        // Simple / Full toggle on table header
+                        int fullCount = tbl.VisibleRowCount;
+                        tbl.SimpleView = true;
+                        int simpleCount = tbl.VisibleRowCount;
+                        bool toggleSimpleOk = tbl.SimpleView && simpleCount >= 8 && simpleCount < fullCount;
+                        tbl.SimpleView = false;
+
+                        // Collapsible group test
+                        int beforeCollapse = tbl.VisibleRowCount;
+                        tbl.ToggleGroup("Cores");
+                        int afterCollapse = tbl.VisibleRowCount;
+                        bool collapseOk = tbl.IsGroupCollapsed("Cores") && afterCollapse < beforeCollapse;
+                        tbl.ToggleGroup("Cores");
+
+                        // Live search filter test (auto-expands matches and narrows rows)
+                        tbl.FilterText = "+12V";
+                        bool filterOk = tbl.VisibleRowCount == 2; // Board header + ATX +12V Rail
+                        tbl.FilterText = "";
+
+                        // Clipboard TSV export
+                        string clip = tbl.BuildClipboardText();
+                        bool clipOk = clip.Contains("Sensor\tCurrent\tMinimum\tMaximum\tAverage")
+                            && clip.Contains("ATX +12V Rail")
+                            && clip.Contains("12.040 V");
+
+                        // Render 1-column and 2-column bitmaps without GDI exceptions
+                        tbl.ColumnMode = 2;
+                        using (Bitmap b = new Bitmap(Math.Max(1, tbl.Width), Math.Max(1, tbl.Height)))
+                        {
+                            tbl.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                        }
+                        tbl.ColumnMode = 0;
+
+                        // Pop-Out window attach and re-dock back into MainForm
+                        mf.TestToggleSensorsPopOut();
+                        bool poppedOutOk = tbl.IsPoppedOut && mf.TestSensorsPopOutForm != null && tbl.Parent != mf.TestModeCardPanel;
+                        mf.TestToggleSensorsPopOut();
+                        bool redockedOk = !tbl.IsPoppedOut && tbl.Parent == mf.TestModeCardPanel && tbl.Visible;
+
+                        // Wide mode docking + Basic Mode auto-Simple view
+                        mf.TestApplyWideLayoutSize(1600, 1000);
+                        mf.TestSetSensorsViewMode(true);
+                        bool wideDockOk = tbl.Parent == mf.TestWideRightPanel && tbl.Visible;
+                        mf.TestApplyWideLayoutSize(1100, 1080);
+
+                        mf.TestSetBasicDashboardMode(true);
+                        bool basicSimpleOk = tbl.SimpleView && mf.TestTabSensorsBtn != null && mf.TestTabSensorsBtn.Visible;
+                        mf.TestSetBasicDashboardMode(false);
+                        bool advFullBackOk = !tbl.SimpleView;
+
+                        sensorsTableOk = fullViewOk && statsOk && toggleSimpleOk && collapseOk && filterOk && clipOk && poppedOutOk && redockedOk && wideDockOk && basicSimpleOk && advFullBackOk;
+                        sensorsTableDetail = string.Format("Full={0}({1}r), Stats={2}, Simple={3}({4}r), Collapse={5}, Filter={6}, Clip={7}, PopOut={8}/{9}, Wide={10}, BasicSync={11}/{12}",
+                            fullViewOk, fullCount, statsOk, toggleSimpleOk, simpleCount, collapseOk, filterOk, clipOk, poppedOutOk, redockedOk, wideDockOk, basicSimpleOk, advFullBackOk);
+                    }
+                    finally
+                    {
+                        mf.Hide();
+                    }
+                }
+            }
+            catch (Exception ex) { sensorsTableDetail = ex.Message; }
+            Check(sensorsTableOk,
+                "HWiNFO64-Style Live Sensors Table (Simple/Full Toggle, Collapsible Groups, Search Filter, Wide Dock & Pop-Out Window)",
+                sensorsTableDetail);
         }
     }
 }

@@ -1045,73 +1045,18 @@ namespace MiniFanControl
                         _basicCalibrateBtn.Size = new Size(S(316), S(28));
                         _basicCalibrateBtn.Visible = true;
                     }
+                    const int gap = 4;
+                    int totalW = 734;
+                    int fanTabs = _hasDualFans ? (2 + exCount) : 1;
+                    int totalTabs = fanTabs + (_tabSensorsBtn != null ? 1 : 0);
+                    int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
+                    int curX = 8;
+                    _tabApuCurveBtn.Location = new Point(S(curX), S(8));
+                    _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
+                    _tabApuCurveBtn.Visible = true;
+                    curX += eachW + gap;
                     if (_hasDualFans)
                     {
-                        int totalTabs = 2 + exCount;
-                        const int gap = 4;
-                        int totalW = 734;
-                        int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
-                        int curX = 8;
-                        _tabApuCurveBtn.Location = new Point(S(curX), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
-                        _tabApuCurveBtn.Visible = true;
-                        curX += eachW + gap;
-                        _tabSysCurveBtn.Location = new Point(S(curX), S(8));
-                        _tabSysCurveBtn.Size = new Size(S(eachW), S(28));
-                        _tabSysCurveBtn.Visible = true;
-                        curX += eachW + gap;
-                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
-                        {
-                            Button eb = _tabExtraCurveBtns[e];
-                            if (eb == null) continue;
-                            if (e < exCount)
-                            {
-                                int w = (e == exCount - 1) ? (8 + totalW - curX) : eachW;
-                                eb.Location = new Point(S(curX), S(8));
-                                eb.Size = new Size(S(w), S(28));
-                                eb.Visible = true;
-                                curX += w + gap;
-                            }
-                            else
-                            {
-                                eb.Visible = false;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        _tabApuCurveBtn.Location = new Point(S(8), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(734), S(28));
-                        _tabApuCurveBtn.Visible = true;
-                        _tabSysCurveBtn.Visible = false;
-                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
-                        {
-                            if (_tabExtraCurveBtns[e] != null) _tabExtraCurveBtns[e].Visible = false;
-                        }
-                    }
-                }
-                else
-                {
-                    _tabLiveGraphBtn.Visible = true;
-                    _tabOsdConfigBtn.Visible = true;
-                    if (_basicCalibrateBtn != null) _basicCalibrateBtn.Visible = false;
-                    if (_hasDualFans)
-                    {
-                        int totalTabs = 5 + exCount;
-                        const int gap = 4;
-                        int totalW = 1056;
-                        int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
-                        int curX = 8;
-                        _tabLiveGraphBtn.Location = new Point(S(curX), S(8));
-                        _tabLiveGraphBtn.Size = new Size(S(eachW), S(28));
-                        curX += eachW + gap;
-                        _tabPerfGraphBtn.Location = new Point(S(curX), S(8));
-                        _tabPerfGraphBtn.Size = new Size(S(eachW), S(28));
-                        _tabPerfGraphBtn.Visible = true;
-                        curX += eachW + gap;
-                        _tabApuCurveBtn.Location = new Point(S(curX), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
-                        curX += eachW + gap;
                         _tabSysCurveBtn.Location = new Point(S(curX), S(8));
                         _tabSysCurveBtn.Size = new Size(S(eachW), S(28));
                         _tabSysCurveBtn.Visible = true;
@@ -1132,27 +1077,92 @@ namespace MiniFanControl
                                 eb.Visible = false;
                             }
                         }
-                        int osdW = Math.Max(eachW, (8 + totalW) - curX);
-                        _tabOsdConfigBtn.Location = new Point(S(curX), S(8));
-                        _tabOsdConfigBtn.Size = new Size(S(osdW), S(28));
                     }
                     else
                     {
-                        _tabLiveGraphBtn.Location = new Point(S(8), S(8));
-                        _tabLiveGraphBtn.Size = new Size(S(258), S(28));
-                        _tabPerfGraphBtn.Location = new Point(S(274), S(8));
-                        _tabPerfGraphBtn.Size = new Size(S(258), S(28));
-                        _tabPerfGraphBtn.Visible = true;
-                        _tabApuCurveBtn.Location = new Point(S(540), S(8));
-                        _tabApuCurveBtn.Size = new Size(S(258), S(28));
                         _tabSysCurveBtn.Visible = false;
                         for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
                         {
                             if (_tabExtraCurveBtns[e] != null) _tabExtraCurveBtns[e].Visible = false;
                         }
-                        _tabOsdConfigBtn.Location = new Point(S(806), S(8));
-                        _tabOsdConfigBtn.Size = new Size(S(258), S(28));
                     }
+                    if (_tabSensorsBtn != null)
+                    {
+                        int sensW = Math.Max(eachW, (8 + totalW) - curX);
+                        _tabSensorsBtn.Location = new Point(S(curX), S(8));
+                        _tabSensorsBtn.Size = new Size(S(sensW), S(28));
+                        _tabSensorsBtn.Visible = true;
+                    }
+                }
+                else
+                {
+                    _tabLiveGraphBtn.Visible = true;
+                    _tabOsdConfigBtn.Visible = true;
+                    if (_basicCalibrateBtn != null) _basicCalibrateBtn.Visible = false;
+                    const int gap = 4;
+                    int totalW = 1056;
+                    int fanTabs = _hasDualFans ? (2 + exCount) : 1;
+                    int totalTabs = 3 + (_tabSensorsBtn != null ? 1 : 0) + fanTabs;
+                    int eachW = (totalW - gap * (totalTabs - 1)) / totalTabs;
+                    int curX = 8;
+
+                    _tabLiveGraphBtn.Location = new Point(S(curX), S(8));
+                    _tabLiveGraphBtn.Size = new Size(S(eachW), S(28));
+                    curX += eachW + gap;
+
+                    _tabPerfGraphBtn.Location = new Point(S(curX), S(8));
+                    _tabPerfGraphBtn.Size = new Size(S(eachW), S(28));
+                    _tabPerfGraphBtn.Visible = true;
+                    curX += eachW + gap;
+
+                    if (_tabSensorsBtn != null)
+                    {
+                        _tabSensorsBtn.Location = new Point(S(curX), S(8));
+                        _tabSensorsBtn.Size = new Size(S(eachW), S(28));
+                        _tabSensorsBtn.Visible = true;
+                        curX += eachW + gap;
+                    }
+
+                    _tabApuCurveBtn.Location = new Point(S(curX), S(8));
+                    _tabApuCurveBtn.Size = new Size(S(eachW), S(28));
+                    _tabApuCurveBtn.Visible = true;
+                    curX += eachW + gap;
+
+                    if (_hasDualFans)
+                    {
+                        _tabSysCurveBtn.Location = new Point(S(curX), S(8));
+                        _tabSysCurveBtn.Size = new Size(S(eachW), S(28));
+                        _tabSysCurveBtn.Visible = true;
+                        curX += eachW + gap;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            Button eb = _tabExtraCurveBtns[e];
+                            if (eb == null) continue;
+                            if (e < exCount)
+                            {
+                                eb.Location = new Point(S(curX), S(8));
+                                eb.Size = new Size(S(eachW), S(28));
+                                eb.Visible = true;
+                                curX += eachW + gap;
+                            }
+                            else
+                            {
+                                eb.Visible = false;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        _tabSysCurveBtn.Visible = false;
+                        for (int e = 0; e < _tabExtraCurveBtns.Length; e++)
+                        {
+                            if (_tabExtraCurveBtns[e] != null) _tabExtraCurveBtns[e].Visible = false;
+                        }
+                    }
+
+                    int osdW = Math.Max(eachW, (8 + totalW) - curX);
+                    _tabOsdConfigBtn.Location = new Point(S(curX), S(8));
+                    _tabOsdConfigBtn.Size = new Size(S(osdW), S(28));
                 }
             }
 
@@ -1542,6 +1552,12 @@ namespace MiniFanControl
                 "✨ First-Time Setup Assistant & Auto-Tune Guide...",
                 "Opens the 2-step guided setup to calibrate your fan spin-up floor and generate an Auto-Tuned curve.\r\n⚠ Fans drop to 0 RPM briefly during calibration — best run when your PC is idle.",
                 (s, e) => ShowSetupAssistantDialog(true));
+            AddToolMenuItem(menu,
+                (_sensorsTable != null && _sensorsTable.IsPoppedOut)
+                    ? "↙ Dock Live Sensors Table Back Into Main Window"
+                    : "⧉ Pop Out Live Sensors Table (HWiNFO64 Style)...",
+                "Detaches the live Current / Min / Max / Avg hardware sensors table into its own resizable window (ideal for a 2nd monitor).",
+                (s, e) => ToggleSensorsPopOut());
             menu.Items.Add(new ToolStripSeparator());
 
             string calMenuLabel = string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate)

@@ -100,6 +100,8 @@ namespace MiniFanControl
         }
 
         private bool _isSimulatedMode = false;
+        private int _lastValidCpuClockMhz = 0;
+        private DateTime _lastValidCpuClockUtc = DateTime.MinValue;
         public bool IsSimulatedMode { get { return _isSimulatedMode; } }
         private readonly byte[] _simulatedEcRegs = new byte[EC_SIZE];
         private readonly byte[] _simulatedSioRegs = new byte[256];
@@ -1453,7 +1455,7 @@ namespace MiniFanControl
                         && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
                         && PawnIoDriver.HasAmdSmnModule;
                     cpuCores = CpuCoreSensor.Sample(cpuClk, allowReadOnlyMsrClocks, true);
-                    if (cpuClk <= 0 && cpuCores.IsAvailable && cpuCores.HasLiveClocks && cpuCores.CoreClocksMhz != null)
+                    if (cpuClk <= 0 && cpuCores.IsAvailable && cpuCores.CoreClocksMhz != null)
                     {
                         int peakCoreClk = 0;
                         for (int ci = 0; ci < cpuCores.CoreClocksMhz.Length; ci++)
@@ -1462,6 +1464,15 @@ namespace MiniFanControl
                                 peakCoreClk = cpuCores.CoreClocksMhz[ci];
                         }
                         if (peakCoreClk > 0) cpuClk = peakCoreClk;
+                    }
+                    if (cpuClk > 0)
+                    {
+                        _lastValidCpuClockMhz = cpuClk;
+                        _lastValidCpuClockUtc = DateTime.UtcNow;
+                    }
+                    else if (_lastValidCpuClockMhz > 0 && (DateTime.UtcNow - _lastValidCpuClockUtc).TotalSeconds <= 5.0)
+                    {
+                        cpuClk = _lastValidCpuClockMhz;
                     }
                     smu = AmdSmuSiliconSensor.Sample(
                         cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
