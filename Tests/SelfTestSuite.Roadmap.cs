@@ -6885,6 +6885,201 @@ namespace MiniFanControl
             Check(v191GuardOk,
                 "Low-Floor (5%-13%) Slew-Rate Limiting, JSON Curve Floor & Nuvoton Pump Write-Chokepoint Guard",
                 v191GuardDetail);
+
+            // 217. Pure HWND-Free UI Presenter & Sensors Row-Builder Decomposition
+            //      (LiveSensorsRowBuilder, DashboardTelemetryPresenter & MainDashboardStatePresenter — Qwen4Max #3)
+            bool presenterDecompOk = false;
+            string presenterDecompDetail = "";
+            try
+            {
+                DateTime nowUtc = DateTime.UtcNow;
+                FanStatus deskSt = new FanStatus
+                {
+                    CpuTemp = 62,
+                    CpuSocketTemp = 54,
+                    CpuLoadPct = 22,
+                    CpuClockMhz = 5240,
+                    CpuPackagePowerWatts = 44,
+                    CpuCoreLoads = new int[] { 25, 18, 12, 30 },
+                    CpuCoreClocksMhz = new int[] { 5240, 5180, 5100, 5210 },
+                    GpuTemp = 48,
+                    GpuHotspotTemp = 61,
+                    GpuMemTemp = 72,
+                    GfxActivityPct = 98,
+                    GfxClockMhz = 2620,
+                    GfxVoltageMv = 845,
+                    GfxPowerWatts = 205,
+                    GpuFanSupported = true,
+                    GpuFanRpm = 1780,
+                    GpuFanPct = 49,
+                    IsDiscreteGpu = true,
+                    GpuName = "AMD Radeon RX 9070",
+                    HasNpu = true,
+                    NpuName = "AMD XDNA 2 NPU",
+                    NpuActivityPct = 15,
+                    NpuClockMhz = 1200,
+                    DdrTemp = 47,
+                    DdrTemp1 = 46,
+                    DdrTemp2 = 47,
+                    DdrStickCount = 2,
+                    DdrSampledUtc = nowUtc,
+                    RamUsedGb = 19.2,
+                    RamTotalGb = 64.0,
+                    RamLoadPct = 30,
+                    MemClockMhz = 3000,
+                    FabricClockMhz = 2000,
+                    IsFabricSynced = true,
+                    NvmeTemp = 51,
+                    Nvme2Temp = 50,
+                    NvmeHealthPct = 98,
+                    NvmeDriveCount = 2,
+                    HddDriveCount = 1,
+                    NvmeSampledUtc = nowUtc,
+                    NvmeModel = "Netac NVMe SSD 4TB",
+                    AmbientTemp = 58,
+                    VrmTemp = 60,
+                    PchTemp = 61,
+                    Rail12V = 12.13,
+                    Rail5V = 4.97,
+                    Rail33V = 3.29,
+                    VcoreVolts = 1.20,
+                    VsocVolts = 1.21,
+                    Fan1Rpm = 1028,
+                    Fan1Pct = 48,
+                    Fan2Rpm = 771,
+                    Fan2Pct = 41,
+                    RtssFps = 280,
+                    RtssFrametimeMs = 3.6,
+                    RtssP1LowFps = 148,
+                    RtssP01LowFps = 141,
+                    DisplayLatencyMs = 15.3,
+                    RtssProcessName = "heaven.exe",
+                    PresentFlipMode = "Composed",
+                    SampledUtc = nowUtc
+                };
+                TelemetrySessionStats pStats = new TelemetrySessionStats();
+                pStats.Record(deskSt);
+
+                // A. LiveSensorsRowBuilder: pure HWND-free Simple/Full population, delta tracking, filter, TSV & orphan-header-free split
+                SensorsTableContext sCtx = new SensorsTableContext
+                {
+                    SystemTitle = "MS-7E59",
+                    CpuTitle = "AMD Ryzen 7 9800X3D",
+                    BoardTitle = "MAG X870E TOMAHAWK WIFI",
+                    PrimaryFanLabel = "CPU Fan",
+                    SecondaryFanLabel = "SYS FAN 2",
+                    HasDualFans = true,
+                    UseFahrenheit = false,
+                    FanTargetSummaries = new string[] { "CPU", "CPU/GPU", "CPU/GPU", "", "", "" }
+                };
+                List<SensorRow> fullRows = new List<SensorRow>();
+                HashSet<string> collapsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, string> prevVals = new Dictionary<string, string>(StringComparer.Ordinal);
+                LiveSensorsRowBuilder.PopulateRows(fullRows, deskSt, pStats, sCtx, false, "", collapsed, prevVals, true);
+                int fullRowCount = fullRows.Count;
+
+                // Second tick with higher CPU temp should mark CPU Package row ChangedSinceLastTick
+                FanStatus deskSt2 = deskSt;
+                deskSt2.CpuTemp = 67;
+                pStats.Record(deskSt2);
+                LiveSensorsRowBuilder.PopulateRows(fullRows, deskSt2, pStats, sCtx, false, "", collapsed, prevVals, true);
+                bool deltaTrackedOk = false;
+                for (int i = 0; i < fullRows.Count; i++)
+                {
+                    if (!fullRows[i].IsGroupHeader && fullRows[i].Name != null && fullRows[i].Name.IndexOf("CPU Package", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        deltaTrackedOk = fullRows[i].ChangedSinceLastTick;
+                        break;
+                    }
+                }
+
+                List<SensorRow> simpleRows = new List<SensorRow>();
+                LiveSensorsRowBuilder.PopulateRows(simpleRows, deskSt2, pStats, sCtx, true, "", collapsed, null, false);
+                List<SensorRow> filteredRows = new List<SensorRow>();
+                LiveSensorsRowBuilder.PopulateRows(filteredRows, deskSt2, pStats, sCtx, false, "NPU", collapsed, null, false);
+                string tsv = LiveSensorsRowBuilder.BuildClipboardText(fullRows);
+
+                // Orphan group-header guard: [H1, r1, H2, r2, r3, r4] has n=6 -> midpoint=3, index 2 is H2 (header) and index 3 is r2 (child) -> split backs up to 2!
+                List<SensorRow> orphanProbe = new List<SensorRow>
+                {
+                    new SensorRow { IsGroupHeader = true, Name = "G1" },
+                    new SensorRow { IsGroupHeader = false, Name = "R1" },
+                    new SensorRow { IsGroupHeader = true, Name = "G2" },
+                    new SensorRow { IsGroupHeader = false, Name = "R2" },
+                    new SensorRow { IsGroupHeader = false, Name = "R3" },
+                    new SensorRow { IsGroupHeader = false, Name = "R4" }
+                };
+                int orphanSplit = LiveSensorsRowBuilder.ComputeTwoColSplitIndex(orphanProbe);
+                bool rowBuilderOk = fullRowCount >= 25
+                    && simpleRows.Count >= 8 && simpleRows.Count < fullRowCount
+                    && filteredRows.Count == 3 // NPU header + Utilization + Clock
+                    && deltaTrackedOk
+                    && orphanSplit == 2
+                    && tsv.Contains("Total System Power (Est)")
+                    && tsv.Contains("NPU: AMD XDNA 2 NPU");
+
+                // B. DashboardTelemetryPresenter: pure HWND-free tile view-models across Desktop & Mini PC
+                ThemePalette pal = ThemePalette.Resolve(ThemePreference.StandbyOled, false);
+                TelemetryTileViewModel cpuVm = DashboardTelemetryPresenter.BuildCpuTile(deskSt, pStats, false, pal, pal.Text);
+                TelemetryTileViewModel gpuVm = DashboardTelemetryPresenter.BuildGpuTile(deskSt, pStats, false, "GPU", pal, pal.Text);
+                TelemetryTileViewModel ramVm = DashboardTelemetryPresenter.BuildRamTile(deskSt, pStats, false, nowUtc, pal, pal.Text, pal.Danger);
+                TelemetryTileViewModel nvmeVm = DashboardTelemetryPresenter.BuildNvmeTile(deskSt, pStats, false, nowUtc, pal, pal.Text);
+                TelemetryTileViewModel deskPwrVm = DashboardTelemetryPresenter.BuildPowerTile(deskSt, pStats, false, false, pal.Text);
+                TelemetryTileViewModel deskChasVm = DashboardTelemetryPresenter.BuildChassisTile(deskSt, pStats, false, true, pal, pal.Text);
+                TelemetryTileViewModel miniChasVm = DashboardTelemetryPresenter.BuildChassisTile(deskSt, pStats, false, false, pal, pal.Text);
+                TelemetryTileViewModel fpsActiveVm = DashboardTelemetryPresenter.BuildFpsTile(deskSt, pStats, pal.Text, pal.TextDim);
+                FanStatus idleSt = deskSt;
+                idleSt.RtssFps = 0;
+                idleSt.IsDiscreteGpu = false;
+                idleSt.ApuPowerWatts = 45;
+                idleSt.ApuPowerLimitWatts = 65;
+                TelemetryTileViewModel miniPwrVm = DashboardTelemetryPresenter.BuildPowerTile(idleSt, pStats, false, false, pal.Text);
+                TelemetryTileViewModel fpsStandbyVm = DashboardTelemetryPresenter.BuildFpsTile(idleSt, pStats, pal.Text, pal.TextDim);
+
+                bool tilePresenterOk = cpuVm.Title == "CPU" && cpuVm.HeroValue == "62°C" && cpuVm.Detail2.Contains("NPU 15%")
+                    && gpuVm.Title == "GPU" && gpuVm.Detail1.Contains("VRAM 72°") && gpuVm.Detail2.Contains("GPU 205W")
+                    && ramVm.HeroValue == "47°C" && ramVm.Detail1.Contains("Sticks 46/47°") && ramVm.Detail2.Contains("FCLK 2000 MHz (1:1)")
+                    && nvmeVm.Title == "NVMe / HDD" && nvmeVm.Detail1.Contains("Health 98%")
+                    && deskPwrVm.Title == "TOTAL POWER" && deskPwrVm.Detail1.Contains("+12V 12.13V")
+                    && miniPwrVm.Title == "POWER" && miniPwrVm.HeroValue == "45W" && miniPwrVm.SubText.Contains("/ 65W Limit")
+                    && deskChasVm.HeroColor.ToArgb() == pal.Warning.ToArgb() // 58°C >= 55°C desktop warm, < 65°C desktop hot
+                    && miniChasVm.HeroColor.ToArgb() == pal.Danger.ToArgb()  // 58°C >= 55°C Mini PC hot
+                    && fpsActiveVm.HeroValue == "280 FPS" && fpsActiveVm.Detail1.Contains("1% 148")
+                    && fpsStandbyVm.HeroValue == "-- FPS" && fpsStandbyVm.SubText == "Standby";
+
+                // C. MainDashboardStatePresenter: pure HWND-free routing, spotlight, pop-out fallback & thermal source labels
+                int fb0 = MainDashboardStatePresenter.ResolveWideRightFallbackMode(false, true, true);
+                int fb1 = MainDashboardStatePresenter.ResolveWideRightFallbackMode(false, false, true);
+                int fbNone = MainDashboardStatePresenter.ResolveWideRightFallbackMode(false, false, false);
+                TileActivationDecision fpsClick1 = MainDashboardStatePresenter.ResolveTileActivation(15, false, false, true, false, false, 1, true);
+                TileActivationDecision fpsClick2 = MainDashboardStatePresenter.ResolveTileActivation(15, false, false, false, true, false, 0, true);
+                TileActivationDecision fpsWide = MainDashboardStatePresenter.ResolveTileActivation(15, true, false, false, false, false, 0, true);
+                TileActivationDecision cpuClick1 = MainDashboardStatePresenter.ResolveTileActivation(1, false, false, false, false, false, 0, true);
+                TileActivationDecision cpuClick2 = MainDashboardStatePresenter.ResolveTileActivation(1, false, false, true, false, false, 1, true);
+                TileActivationDecision extraFanClick = MainDashboardStatePresenter.ResolveTileActivation(11, false, true, false, false, false, 0, true);
+                bool spotOk = MainDashboardStatePresenter.IsTileSpotlit(15, false, true, false, 0)
+                    && !MainDashboardStatePresenter.IsTileSpotlit(15, true, false, false, 1)
+                    && MainDashboardStatePresenter.IsTileSpotlit(1, true, false, false, 1);
+                bool labelsOk = MainDashboardStatePresenter.FormatShortThermalSourceLabel(FanThermalSource.CpuGpu) == "CPU / GPU"
+                    && MainDashboardStatePresenter.FormatCompactThermalTargetTag(FanThermalSource.RamAndNvme) == "RAM/NVMe";
+
+                bool statePresenterOk = fb0 == 1 && fb1 == 2 && fbNone == -1
+                    && fpsClick1.Action == TileActivationAction.ShowPerf
+                    && fpsClick2.Action == TileActivationAction.ShowLiveMetric && fpsClick2.HighlightMetric == 1
+                    && fpsWide.Action == TileActivationAction.ToggleWidePerf
+                    && cpuClick1.Action == TileActivationAction.ShowLiveMetric && cpuClick1.HighlightMetric == 1
+                    && cpuClick2.Action == TileActivationAction.SelectFanCurveTab && cpuClick2.TargetFanId == 1
+                    && extraFanClick.Action == TileActivationAction.SelectFanCurveTab && extraFanClick.TargetFanId == 4
+                    && spotOk && labelsOk;
+
+                presenterDecompOk = rowBuilderOk && tilePresenterOk && statePresenterOk;
+                presenterDecompDetail = string.Format("RowBuilder={0}(Full={1},Simple={2},OrphanSplit={3}), TilePresenter={4}, StatePresenter={5}",
+                    rowBuilderOk, fullRowCount, simpleRows.Count, orphanSplit, tilePresenterOk, statePresenterOk);
+            }
+            catch (Exception ex) { presenterDecompDetail = ex.Message; }
+            Check(presenterDecompOk,
+                "Pure HWND-Free UI Presenter & Sensors Row-Builder Decomposition (LiveSensorsRowBuilder, DashboardTelemetryPresenter & MainDashboardStatePresenter)",
+                presenterDecompDetail);
         }
     }
 }

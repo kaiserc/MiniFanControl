@@ -13,7 +13,10 @@ For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
   - Added an explicit fail-closed `IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel)` guard directly inside `WriteNuvotonChannelDuty()` so protected MSI `NCT6687D`/`NCT6687D-R` Ch2 `PUMP FAN` headers cannot be written even if a descriptor bug occurs, documented the MSI Ch2 wiring assumption, and surfaced an AIO pump protection note in the Nuvoton first-launch Quick-Pair dialog.
 - **Measured vs. Estimated Total Power Labels & README Multi-Platform Positioning (`Core/FanStatus.cs`, `Ui/LiveSensorsTableControl.cs`, `README.md`)**:
   - Updated `FormatPowerTooltip()` and the Live Sensors table to clearly label `Total System Power (Est)` (CPU/GPU measured + RAM/NVMe estimated) instead of implying direct whole-system measurement, and updated the `README.md` lead headline/intro to reflect **AMD Ryzen Mini PCs, Multi-Fan NAS & Desktop PCs**.
-  - Expanded automated regression suite to **216/216 passing tests**.
+- **UI Presenter & Sensors Row-Builder Decomposition (`Ui/LiveSensorsRowBuilder.cs`, `Ui/DashboardTelemetryPresenter.cs`, `Ui/MainDashboardStatePresenter.cs`, `Ui/MainForm.PopOuts.cs`, `Ui/LiveSensorsTableControl.cs`, `Ui/MainForm.Layout.cs`, Test #217 — Qwen4Max #3)**:
+  - Split `LiveSensorsTableControl` (~95 KB / 1,973 lines) into a pure, HWND-free `LiveSensorsRowBuilder` (Simple/Full sensor row catalog, substring filtering, live delta tracking, TSV export, orphan-header-free 2-column split) and a slim WinForms/GDI+ rendering control (`~1,065 lines`), making future sensor additions clean and directly unit-testable.
+  - Extracted `DashboardTelemetryPresenter` (pure HWND-free view-model builders for all 7 dashboard sensor tiles), `MainDashboardStatePresenter` (tile click activation, spotlight resolution, Wide Mode pop-out fallback, thermal target label formatting), and `MainForm.PopOuts.cs` (dedicated pop-out/redock lifecycle partial) out of `MainForm.Layout.cs` (~629 lines removed).
+  - Expanded automated regression suite to **217/217 passing tests**.
 
 ## [1.9.0] - 2026-12-26
 

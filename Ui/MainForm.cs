@@ -1941,10 +1941,7 @@ namespace MiniFanControl
 
         private static Color ResolveThermalHeroColor(int tempC, int warmThresholdC, int hotThresholdC, Color normalFg, ThemePalette pal)
         {
-            if (tempC <= 0 || pal == null || pal.IsHighContrast) return normalFg;
-            if (tempC >= hotThresholdC) return pal.Danger;
-            if (tempC >= warmThresholdC) return pal.IsXmas ? normalFg : pal.Warning;
-            return normalFg;
+            return DashboardTelemetryPresenter.ResolveThermalHeroColor(tempC, warmThresholdC, hotThresholdC, normalFg, pal);
         }
 
         private void SetRefreshInterval(int ms)

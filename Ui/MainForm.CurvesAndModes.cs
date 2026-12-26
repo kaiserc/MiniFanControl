@@ -438,38 +438,12 @@ namespace MiniFanControl
             FanThermalSource effective = (sel == FanThermalSource.Auto)
                 ? FanControllerService.ResolveDefaultThermalSource(fanId, desc, desktop)
                 : sel;
-            switch (effective)
-            {
-                case FanThermalSource.CpuOnly: return "CPU";
-                case FanThermalSource.GpuOnly: return "GPU";
-                case FanThermalSource.CpuGpu: return "CPU/GPU";
-                case FanThermalSource.ChassisAmbient: return "Chassis";
-                case FanThermalSource.VrmOrPch: return "VRM/PCH";
-                case FanThermalSource.RamOnly: return "RAM";
-                case FanThermalSource.RamAndNvme: return "RAM/NVMe";
-                case FanThermalSource.NvmeMax: return "NVMe";
-                case FanThermalSource.HddMax: return "HDD";
-                case FanThermalSource.StorageMax: return "Storage";
-                default: return "Auto";
-            }
+            return MainDashboardStatePresenter.FormatCompactThermalTargetTag(effective);
         }
 
         private static string FormatShortThermalSourceLabel(FanThermalSource src)
         {
-            switch (src)
-            {
-                case FanThermalSource.CpuOnly: return "CPU";
-                case FanThermalSource.GpuOnly: return "GPU";
-                case FanThermalSource.CpuGpu: return "CPU / GPU";
-                case FanThermalSource.ChassisAmbient: return "Chassis";
-                case FanThermalSource.VrmOrPch: return "VRM / PCH";
-                case FanThermalSource.RamOnly: return "RAM";
-                case FanThermalSource.RamAndNvme: return "RAM & NVMe";
-                case FanThermalSource.NvmeMax: return "NVMe";
-                case FanThermalSource.HddMax: return "SATA HDD";
-                case FanThermalSource.StorageMax: return "Storage";
-                default: return "Auto";
-            }
+            return MainDashboardStatePresenter.FormatShortThermalSourceLabel(src);
         }
 
         private void PopulateFanTargetCombo()

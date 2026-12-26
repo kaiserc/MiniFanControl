@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (216/216 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (217/217 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 216 automated self-tests (standalone Windows build)
+# Run all 217 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 216-Test Catalog
+## Full 217-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -253,3 +253,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 215. **Standby OLED Theme (Obsidian/White/Vermilion Palette, Hatched Sparklines, Concept `#7` Logo & OSD Sync)**: Verifies `Theme=6` (`ThemePreference.StandbyOled`) `AppSettings` round-trip, `ThemePalette.Resolve` obsidian/alabaster/vermilion tokens, `TelemetryTileControl.DrawMiniSparklineChart` vertical-hatched sparkline + glowing orange endpoint rendering, `AppLogoRenderer` Concept `#7` bitmap generation, and `OsdOverlayConfig` Standby OLED synchronization.
 
 216. **Low-Floor (`5%–13%`) Slew-Rate Limiting, JSON Curve Floor & Nuvoton Pump Write-Chokepoint Guard**: Verifies `FanControllerService.ApplySlewRateLimit()` honors calibrated desktop floors (`5%`, `8%`, `10%`, `12%`, `13%`) across both `0% → floor` start-up jumps and running-fan ramp-down transitions without reverting to `30%`, verifies `SafetyPolicy.MinCalibratedSpinFloorPct == 5` and `CurvePresetSerializer.TryImportFromJson()` preserve `8%–10%` points on desktop profiles, and verifies `HardwareBackend.WriteNuvotonChannelDuty()` fails closed at the write choke point for MSI `NCT6687D-R` AIO `PUMP FAN` (Ch2) while allowing normal writes on Ch1 (`CPU FAN`).
+217. **Pure HWND-Free UI Presenter & Sensors Row-Builder Decomposition (`LiveSensorsRowBuilder`, `DashboardTelemetryPresenter`, `MainDashboardStatePresenter`)**: Directly exercises the decoupled UI presenter layer without creating WinForms windows — verifying `LiveSensorsRowBuilder` Simple/Full row generation, live delta tracking, substring filtering (including `NPU`), TSV clipboard export, and orphan-header-free 2-column splitting; `DashboardTelemetryPresenter` desktop vs. Mini PC tile formatting across all 7 telemetry tiles (`CPU`, `GPU`, `RAM`, `NVMe / HDD`, `TOTAL POWER`/`POWER`, `CHASSIS` warm/hot thresholds, and `FPS` active/Standby); and `MainDashboardStatePresenter` Wide Mode fallback routing, tile spotlighting, FPS/Fan-tab click activation, and thermal-source label formatting.

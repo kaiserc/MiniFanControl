@@ -409,223 +409,6 @@ namespace MiniFanControl
             UpdatePerCoreClockProbingDemand();
         }
 
-        private void UpdatePerCoreClockProbingDemand()
-        {
-            bool dockedVisible = _sensorsTable != null
-                && !_sensorsTable.IsPoppedOut
-                && _sensorsTable.Visible
-                && Visible
-                && WindowState != FormWindowState.Minimized;
-            bool popOutVisible = _sensorsTable != null
-                && _sensorsTable.IsPoppedOut
-                && _sensorsPopOutForm != null
-                && !_sensorsPopOutForm.IsDisposed
-                && (_sensorsPopOutForm.Visible || _isUnitTest)
-                && _sensorsPopOutForm.WindowState != FormWindowState.Minimized;
-            CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = dockedVisible || popOutVisible;
-        }
-
-        private void PushSensorsTableSnapshot()
-        {
-            if (_sensorsTable == null) return;
-            string[] fanTargets = new string[6];
-            for (int fi = 1; fi <= 6; fi++)
-                fanTargets[fi - 1] = FormatFanThermalTargetCompact(fi, _lastStatus);
-            string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
-            string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
-            string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
-            _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans);
-            _sensorsTable.UpdateData(_lastStatus, _sessionStats, _useFahrenheit, fanTargets);
-            _sensorsTable.ForceRefreshNow();
-        }
-
-        private void ToggleSensorsPopOut()
-        {
-            if (_sensorsTable == null) return;
-            if (_sensorsTable.IsPoppedOut)
-            {
-                RedockSensorsTable();
-                return;
-            }
-
-            if (_sensorsPopOutForm == null || _sensorsPopOutForm.IsDisposed)
-            {
-                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
-                _sensorsPopOutForm = new SensorsPopOutForm(hwSummary, () => CurrentPalette, Icon);
-                _sensorsPopOutForm.RedockRequested += (s, e) => RedockSensorsTable();
-            }
-
-            _sensorsPopOutForm.AttachTable(_sensorsTable);
-            PushSensorsTableSnapshot();
-
-            // Keep the main form showing a live chart/curve instead of an empty card
-            if (_wideRightMode == 2)
-            {
-                _wideRightMode = PickFallbackWideRightMode();
-            }
-            if (_showingSensorsTable)
-            {
-                _showingSensorsTable = false;
-                SetGraphViewMode(false, false, false, 0);
-            }
-            else
-            {
-                UpdateWideLayout();
-                UpdateCurveTabStyles();
-            }
-
-            if (!_isUnitTest)
-            {
-                _sensorsPopOutForm.Show();
-                if (_sensorsPopOutForm.WindowState == FormWindowState.Minimized)
-                    _sensorsPopOutForm.WindowState = FormWindowState.Normal;
-                _sensorsPopOutForm.BringToFront();
-            }
-            UpdatePerCoreClockProbingDemand();
-        }
-
-        private int PickFallbackWideRightMode()
-        {
-            if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) return 0;
-            if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) return 1;
-            if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) return 2;
-            return -1;
-        }
-
-        private void ToggleLiveTrendPopOut()
-        {
-            if (_liveCanvas == null) return;
-            if (_liveCanvas.IsPoppedOut)
-            {
-                RedockLiveTrend();
-                return;
-            }
-
-            if (_trendPopOutForm == null || _trendPopOutForm.IsDisposed)
-            {
-                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
-                _trendPopOutForm = new PanelPopOutForm("Live Trend", hwSummary, new Size(920, 560), () => CurrentPalette, Icon);
-                _trendPopOutForm.RedockRequested += (s, e) => RedockLiveTrend();
-            }
-
-            _liveCanvas.IsPoppedOut = true;
-            _trendPopOutForm.AttachControl(_liveCanvas);
-
-            if (_wideRightMode == 0)
-            {
-                _wideRightMode = PickFallbackWideRightMode();
-            }
-            if (_showingLiveTelemetry)
-            {
-                _showingLiveTelemetry = false;
-                SetGraphViewMode(false, false, false, 0);
-            }
-            else
-            {
-                UpdateWideLayout();
-                UpdateCurveTabStyles();
-            }
-
-            if (!_isUnitTest)
-            {
-                _trendPopOutForm.Show();
-                if (_trendPopOutForm.WindowState == FormWindowState.Minimized)
-                    _trendPopOutForm.WindowState = FormWindowState.Normal;
-                _trendPopOutForm.BringToFront();
-            }
-        }
-
-        private void RedockLiveTrend()
-        {
-            if (_liveCanvas == null) return;
-            if (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed)
-            {
-                _trendPopOutForm.DetachControl();
-                if (_trendPopOutForm.Visible) _trendPopOutForm.Hide();
-            }
-            _liveCanvas.IsPoppedOut = false;
-            _liveCanvas.Dock = DockStyle.None;
-            if (_modeCardPanel != null && _liveCanvas.Parent != _modeCardPanel)
-                _liveCanvas.Parent = _modeCardPanel;
-
-            SetGraphViewMode(true, false, false, _highlightedMetric);
-        }
-
-        private void ToggleLivePerfPopOut()
-        {
-            if (_perfCanvas == null) return;
-            if (_perfCanvas.IsPoppedOut)
-            {
-                RedockLivePerf();
-                return;
-            }
-
-            if (_perfPopOutForm == null || _perfPopOutForm.IsDisposed)
-            {
-                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
-                _perfPopOutForm = new PanelPopOutForm("Live Performance", hwSummary, new Size(920, 560), () => CurrentPalette, Icon);
-                _perfPopOutForm.RedockRequested += (s, e) => RedockLivePerf();
-            }
-
-            _perfCanvas.IsPoppedOut = true;
-            _perfPopOutForm.AttachControl(_perfCanvas);
-
-            if (_wideRightMode == 1)
-            {
-                _wideRightMode = PickFallbackWideRightMode();
-            }
-            if (_showingPerfGraph)
-            {
-                _showingPerfGraph = false;
-                SetGraphViewMode(false, false, false, 0);
-            }
-            else
-            {
-                UpdateWideLayout();
-                UpdateCurveTabStyles();
-            }
-
-            if (!_isUnitTest)
-            {
-                _perfPopOutForm.Show();
-                if (_perfPopOutForm.WindowState == FormWindowState.Minimized)
-                    _perfPopOutForm.WindowState = FormWindowState.Normal;
-                _perfPopOutForm.BringToFront();
-            }
-        }
-
-        private void RedockLivePerf()
-        {
-            if (_perfCanvas == null) return;
-            if (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed)
-            {
-                _perfPopOutForm.DetachControl();
-                if (_perfPopOutForm.Visible) _perfPopOutForm.Hide();
-            }
-            _perfCanvas.IsPoppedOut = false;
-            _perfCanvas.Dock = DockStyle.None;
-            if (_modeCardPanel != null && _perfCanvas.Parent != _modeCardPanel)
-                _perfCanvas.Parent = _modeCardPanel;
-
-            SetGraphViewMode(false, true, false, 0);
-        }
-
-        private void RedockSensorsTable()
-        {
-            if (_sensorsTable == null) return;
-            if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
-            {
-                _sensorsPopOutForm.DetachTable();
-                if (_sensorsPopOutForm.Visible) _sensorsPopOutForm.Hide();
-            }
-            _sensorsTable.IsPoppedOut = false;
-            _sensorsTable.Dock = DockStyle.None;
-            if (_modeCardPanel != null && _sensorsTable.Parent != _modeCardPanel)
-                _sensorsTable.Parent = _modeCardPanel;
-
-            SetGraphViewMode(false, false, true, 0);
-        }
-
         private void InvalidateAllMetricBoxes()
         {
             if (_telemetryTiles == null) return;
@@ -635,9 +418,8 @@ namespace MiniFanControl
             {
                 TelemetryTileControl tile = _telemetryTiles[i];
                 if (tile == null) continue;
-                tile.IsSpotlit = (tile.MetricKind == 15)
-                    ? (_showingPerfGraph || widePerf)
-                    : (_showingLiveTelemetry && _highlightedMetric == tile.MetricKind);
+                tile.IsSpotlit = MainDashboardStatePresenter.IsTileSpotlit(
+                    tile.MetricKind, _showingLiveTelemetry, _showingPerfGraph, widePerf, _highlightedMetric);
                 tile.Invalidate();
             }
         }
@@ -647,73 +429,43 @@ namespace MiniFanControl
             int clientW = _testClientWidthOverride > 0 ? _testClientWidthOverride : ClientSize.Width;
             bool isWide = clientW >= S(1450);
 
-            if (metricKind == 15)
+            TileActivationDecision decision = MainDashboardStatePresenter.ResolveTileActivation(
+                metricKind,
+                isWide,
+                _basicDashboardMode,
+                _showingLiveTelemetry,
+                _showingPerfGraph,
+                _wideRightShowPerf,
+                _highlightedMetric,
+                _hasDualFans);
+
+            switch (decision.Action)
             {
-                if (isWide)
-                {
+                case TileActivationAction.ToggleWidePerf:
                     _wideRightShowPerf = !_wideRightShowPerf;
                     UpdateWideLayout();
                     InvalidateAllMetricBoxes();
-                }
-                else if (_showingPerfGraph)
-                {
-                    SetGraphViewMode(true, false, 1);
-                }
-                else
-                {
+                    break;
+                case TileActivationAction.ShowPerf:
                     SetGraphViewMode(false, true, 0);
-                }
-                return;
-            }
-
-            if (_basicDashboardMode && !isWide)
-            {
-                if (_curveCanvas != null)
-                {
-                    if (metricKind >= 10 && metricKind <= 13)
+                    break;
+                case TileActivationAction.ShowLiveMetric:
+                    if (metricKind == 15)
+                        SetGraphViewMode(true, false, decision.HighlightMetric);
+                    else
+                        SetGraphViewMode(true, decision.HighlightMetric);
+                    break;
+                case TileActivationAction.SelectFanCurveTab:
+                    if (_curveCanvas != null && decision.TargetFanId >= 1)
                     {
-                        int targetFid = metricKind - 7;
-                        _curveCanvas.EditFanId = targetFid;
-                        if (_controller != null) _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(targetFid);
+                        _curveCanvas.EditFanId = decision.TargetFanId;
+                        if (decision.TargetFanId >= 3 && _controller != null)
+                            _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(decision.TargetFanId);
                     }
-                    else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
-                        _curveCanvas.EditFanId = 2;
-                    else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
-                        _curveCanvas.EditFanId = 1;
-                }
-                SetGraphViewMode(false, 0);
-                PopulateCustomCombo();
-                if (_curveCanvas != null) _curveCanvas.Invalidate();
-                return;
-            }
-
-            bool liveVisible = _showingLiveTelemetry || (isWide && !_wideRightShowPerf);
-            if (liveVisible && _highlightedMetric == metricKind)
-            {
-                if (_curveCanvas != null)
-                {
-                    // Second click opens the fan curve tab responsible for cooling this sensor:
-                    // Extra Fan tiles (10..13) -> Fan 3..6 tuning tab;
-                    // RAM (7), NVMe (6), and Sys Fan (5) -> Sys Fan (dual-fan systems);
-                    // CPU (1), iGPU (2), and APU Fan (4) -> APU Fan.
-                    if (metricKind >= 10 && metricKind <= 13)
-                    {
-                        int targetFid = metricKind - 7;
-                        _curveCanvas.EditFanId = targetFid;
-                        if (_controller != null) _curveCanvas.ActiveExtraProfile = _controller.GetExtraFanProfile(targetFid);
-                    }
-                    else if (_hasDualFans && (metricKind == 5 || metricKind == 6 || metricKind == 7))
-                        _curveCanvas.EditFanId = 2;
-                    else if (metricKind == 1 || metricKind == 2 || metricKind == 4)
-                        _curveCanvas.EditFanId = 1;
-                }
-                SetGraphViewMode(false, 0);
-                PopulateCustomCombo();
-                if (_curveCanvas != null) _curveCanvas.Invalidate();
-            }
-            else
-            {
-                SetGraphViewMode(true, metricKind);
+                    SetGraphViewMode(false, 0);
+                    PopulateCustomCombo();
+                    if (_curveCanvas != null) _curveCanvas.Invalidate();
+                    break;
             }
         }
 
@@ -763,419 +515,38 @@ namespace MiniFanControl
             Color dimText,
             Color warnRose)
         {
+            DateTime nowUtc = DateTime.UtcNow;
+
             // 1. CPU Tile (Row 1, Col 0)
             if (_cpuTile != null)
-            {
-                string cpuValTxt = st.CpuTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.CpuTemp, _useFahrenheit), tUnit) : "N/A";
-                Color cpuHeroFg = ResolveThermalHeroColor(st.CpuTemp, 75, 88, tempFg, pal);
-                string cpuPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxCpuTemp > 0)
-                    ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinCpuTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgCpuTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxCpuTemp, _useFahrenheit))
-                    : "";
-                string cpuSubTxt = "";
-                if (st.CpuClockMhz > 0 && st.CpuLoadPct >= 0)
-                    cpuSubTxt = string.Format("{0}% • {1} MHz", st.CpuLoadPct, st.CpuClockMhz);
-                else if (st.CpuClockMhz > 0)
-                    cpuSubTxt = string.Format("{0} MHz", st.CpuClockMhz);
-                else if (st.CpuLoadPct > 0)
-                    cpuSubTxt = string.Format("{0}% Load", st.CpuLoadPct);
-                string cpuLoadRange = (_sessionStats.SampleCount > 0 && _sessionStats.MaxCpuLoad > 0)
-                    ? string.Format("Load ▼{0}% ~{1:0}% ▲{2}%", _sessionStats.MinCpuLoad, _sessionStats.AvgCpuLoad, _sessionStats.MaxCpuLoad)
-                    : string.Format("Load {0}%", st.CpuLoadPct);
-                int effCpuW = st.EffectiveCpuPowerWatts;
-                string cpuRailPart = effCpuW > 0
-                    ? string.Format(st.CpuPackagePowerWatts > 0 ? " • CPU {0}W" : " • CPU ~{0}W", effCpuW)
-                    : "";
-                string cpuDetail2;
-                if (st.IsThermalThrottling)
-                {
-                    cpuDetail2 = "⚠ Thermal Throttling Active";
-                }
-                else if (st.NpuActivityPct > 0 || st.NpuClockMhz > 0)
-                {
-                    cpuDetail2 = string.Format("Tctl/Tdie • NPU {0}% ({1} MHz)", st.NpuActivityPct, st.NpuClockMhz);
-                }
-                else if (st.VcoreVolts > 0)
-                {
-                    string socPart = st.VsocVolts > 0 ? string.Format(" • VSOC {0:0.00}V", st.VsocVolts) : "";
-                    cpuDetail2 = string.Format("Tctl/Tdie • Vcore {0:0.00}V{1}", st.VcoreVolts, socPart);
-                }
-                else
-                {
-                    cpuDetail2 = "Ryzen Package • Tctl/Tdie";
-                }
-                Color cpuAlertCol = st.IsThermalThrottling ? pal.Warning : Color.Empty;
-                _cpuTile.UpdateMetric("CPU", cpuValTxt, cpuHeroFg, cpuPeakTxt, cpuSubTxt, cpuLoadRange + cpuRailPart, cpuDetail2,
-                    cpuAlertCol, cpuAlertCol, string.Format("CPU Temperature: {0}", cpuValTxt));
-            }
+                DashboardTelemetryPresenter.BuildCpuTile(st, _sessionStats, _useFahrenheit, pal, tempFg).ApplyTo(_cpuTile);
 
             // 2. GPU / iGPU Tile (Row 1, Col 1)
             if (_gpuTile != null)
-            {
-                string gpuValTxt = st.GpuTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.GpuTemp, _useFahrenheit), tUnit) : "N/A";
-                Color gpuHeroFg = ResolveThermalHeroColor(st.GpuTemp, 70, 84, tempFg, pal);
-                string gpuPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxGpuTemp > 0)
-                    ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinGpuTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgGpuTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxGpuTemp, _useFahrenheit))
-                    : "";
-                string gpuSubTxt = st.GfxClockMhz > 0
-                    ? string.Format("{0}% • {1} MHz", st.GfxActivityPct, st.GfxClockMhz)
-                    : (st.GfxActivityPct > 0 ? string.Format("{0}% Load", st.GfxActivityPct) : "0% • Idle");
-                string gpuDetail1;
-                string gpuDetail2;
-                if (st.IsDiscreteGpu && (st.GpuHotspotTemp > 0 || st.GpuMemTemp > 0 || st.GpuFanSupported))
-                {
-                    List<string> d1Parts = new List<string>(3);
-                    if (st.GpuHotspotTemp > 0)
-                        d1Parts.Add(string.Format("HS {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuHotspotTemp, _useFahrenheit)));
-                    if (st.GpuMemTemp > 0)
-                        d1Parts.Add(string.Format("VRAM {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuMemTemp, _useFahrenheit)));
-                    if (st.GpuFanSupported)
-                    {
-                        string pctSuffix = st.GpuFanPct >= 0 ? string.Format(" ({0}%)", st.GpuFanPct) : "";
-                        d1Parts.Add(string.Format("Fan {0} RPM{1}", st.GpuFanRpm, pctSuffix));
-                    }
-                    gpuDetail1 = string.Join(" • ", d1Parts.ToArray());
-
-                    List<string> d2Parts = new List<string>(3);
-                    int effGpuW = st.EffectiveGpuPowerWatts;
-                    if (effGpuW > 0) d2Parts.Add(string.Format("GPU {0}W", effGpuW));
-                    if (st.GfxVoltageMv > 0) d2Parts.Add(string.Format("{0}mV", st.GfxVoltageMv));
-                    if (!string.IsNullOrEmpty(st.RadeonFeaturesSummary)) d2Parts.Add(st.RadeonFeaturesSummary);
-                    else if (!string.IsNullOrEmpty(st.RadeonSoftwareVer)) d2Parts.Add("Adrenalin " + st.RadeonSoftwareVer);
-                    else if (!string.IsNullOrEmpty(st.GpuName)) d2Parts.Add(st.GpuName);
-                    gpuDetail2 = d2Parts.Count > 0 ? string.Join(" • ", d2Parts.ToArray()) : (st.GpuName ?? "Discrete GPU");
-                }
-                else
-                {
-                    string gpuLoadRange = (_sessionStats.SampleCount > 0 && _sessionStats.MaxGpuLoad > 0)
-                        ? string.Format("Load ▼{0}% ~{1:0}% ▲{2}%", _sessionStats.MinGpuLoad, _sessionStats.AvgGpuLoad, _sessionStats.MaxGpuLoad)
-                        : string.Format("Load {0}%", st.GfxActivityPct);
-                    string gpuExtraPart = st.GpuHotspotTemp > 0
-                        ? string.Format(" • HS {0}°", TelemetrySessionStats.ToDisplayTemp(st.GpuHotspotTemp, _useFahrenheit))
-                        : (st.GfxPowerWatts > 0 ? string.Format(" • GFX ~{0}W", st.GfxPowerWatts) : "");
-                    string gpuDrvPart = !string.IsNullOrEmpty(st.RadeonSoftwareVer) ? ("Adrenalin " + st.RadeonSoftwareVer) : (!string.IsNullOrEmpty(st.GpuName) ? st.GpuName : "Radeon 780M");
-                    string gpuFeatPart = !string.IsNullOrEmpty(st.RadeonFeaturesSummary) ? (" • " + st.RadeonFeaturesSummary) : "";
-                    gpuDetail1 = gpuLoadRange + gpuExtraPart;
-                    gpuDetail2 = gpuDrvPart + gpuFeatPart;
-                }
-                _gpuTile.UpdateMetric(gpuLbl, gpuValTxt, gpuHeroFg, gpuPeakTxt, gpuSubTxt, gpuDetail1, gpuDetail2,
-                    Color.Empty, Color.Empty, string.Format("{0} Temperature: {1}", gpuLbl, gpuValTxt));
-            }
+                DashboardTelemetryPresenter.BuildGpuTile(st, _sessionStats, _useFahrenheit, gpuLbl, pal, tempFg).ApplyTo(_gpuTile);
 
             // 3. RAM (DDR5) Tile (Row 1, Col 2)
             if (_ramTile != null)
-            {
-                string ramValTxt = st.DdrTemp > 0
-                    ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.DdrTemp, _useFahrenheit), tUnit)
-                    : (st.RamPowerWatts > 0 ? string.Format("~{0:F1}W", st.RamPowerWatts) : ("--" + tUnit));
-                Color ramHeroFg = st.DdrTemp > 0 ? ResolveThermalHeroColor(st.DdrTemp, SafetyPolicy.SysAutoOverrideDdrTempC, 75, tempFg, pal) : tempFg;
-                string ramPeakTxt = "";
-                if (st.DdrTemp > 0 && _sessionStats.SampleCount > 0 && _sessionStats.MaxDdrTemp > 0)
-                {
-                    ramPeakTxt = string.Format("▼{0}° ~{1:0}° ▲{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinDdrTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgDdrTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxDdrTemp, _useFahrenheit));
-                }
-                else if (_sessionStats.SampleCount > 0 && _sessionStats.MaxRamPowerWatts > 0)
-                {
-                    ramPeakTxt = string.Format("▼{0:F1}W ~{1:F1}W ▲{2:F1}W",
-                        _sessionStats.MinRamPowerWatts, _sessionStats.AvgRamPowerWatts, _sessionStats.MaxRamPowerWatts);
-                }
-                string ramSubTxt = st.RamTotalGb > 0
-                    ? string.Format("{0:F1}/{1:F1}G ({2}%)", st.RamUsedGb, st.RamTotalGb, st.RamLoadPct)
-                    : "N/A";
-                string ramStickPart = (st.DdrStickCount == 2 && st.DdrTemp1 > 0 && st.DdrTemp2 > 0)
-                    ? string.Format("Sticks {0}/{1}° Δ{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(st.DdrTemp1, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(st.DdrTemp2, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTempDelta(st.DdrTempSpread, _useFahrenheit))
-                    : (_sessionStats.SampleCount > 0 && _sessionStats.MaxRamLoad > 0
-                        ? string.Format("Load ▼{0}% ▲{1}%", _sessionStats.MinRamLoad, _sessionStats.MaxRamLoad)
-                        : "DDR5");
-                string ramPwrPart = st.RamPowerWatts > 0 ? string.Format(" • ~{0:0.0}W", st.RamPowerWatts) : "";
-                string ramLoadPkPart = (st.DdrStickCount == 2 && _sessionStats.MaxRamLoad > 0)
-                    ? string.Format(" • ▲{0}%", _sessionStats.MaxRamLoad)
-                    : "";
-                string ramSpdPart = st.RamSpeedMhz > 0 ? string.Format("{0} MHz", st.RamSpeedMhz) : "DDR5";
-                string fclkPart = st.FabricClockMhz > 0
-                    ? string.Format(" • FCLK {0} MHz{1}", st.FabricClockMhz, st.IsFabricSynced ? " (1:1)" : "")
-                    : "";
-                bool ddrStale = st.IsDdrStale(DateTime.UtcNow);
-                string ramDetail2 = ramSpdPart + fclkPart + (st.IsDdrEstimated ? " [Est]" : (ddrStale ? " [Stale]" : ""));
-                Color ramSubCol = (st.RamLoadPct >= 90) ? warnRose : Color.Empty;
-                _ramTile.UpdateMetric("RAM (DDR5)", ramValTxt, ramHeroFg, ramPeakTxt, ramSubTxt, ramStickPart + ramPwrPart + ramLoadPkPart, ramDetail2,
-                    ramSubCol, Color.Empty, string.Format("RAM Sensor: {0}", ramValTxt));
-            }
+                DashboardTelemetryPresenter.BuildRamTile(st, _sessionStats, _useFahrenheit, nowUtc, pal, tempFg, warnRose).ApplyTo(_ramTile);
 
-            // 4. NVMe Storage Tile (Row 1, Col 3)
+            // 4. NVMe / HDD Storage Tile (Row 1, Col 3)
             if (_nvmeTile != null)
-            {
-                string nvmeValTxt = st.NvmeTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.NvmeTemp, _useFahrenheit), tUnit) : "N/A";
-                Color nvmeFg = ResolveThermalHeroColor(st.NvmeTemp, 58, 70, tempFg, pal);
-                string nvmePeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxNvmeTemp > 0)
-                    ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinNvmeTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgNvmeTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxNvmeTemp, _useFahrenheit))
-                    : "";
-                string nvmePwrTxt = st.NvmePowerWatts > 0 ? string.Format("~{0:0.0}W", st.NvmePowerWatts) : "";
-                string nvmeIoTxt = (st.NvmeReadMBs > 0.1 || st.NvmeWriteMBs > 0.1)
-                    ? string.Format("{0:0.#}R/{1:0.#}W MB/s", st.NvmeReadMBs, st.NvmeWriteMBs)
-                    : (st.NvmeTemp > 0 ? "Idle I/O" : "");
-                string nvmeSubTxt = (!string.IsNullOrEmpty(nvmePwrTxt) && !string.IsNullOrEmpty(nvmeIoTxt))
-                    ? (nvmePwrTxt + " • " + nvmeIoTxt)
-                    : (!string.IsNullOrEmpty(nvmePwrTxt) ? nvmePwrTxt : nvmeIoTxt);
-                string nvmeHealthPart = st.NvmeHealthPct > 0 ? string.Format("Health {0}%", st.NvmeHealthPct) : "SMART OK";
-                string nvmeQdPart = string.Format(" • QD {0}", st.NvmeQueueDepth);
-                string nvmeSsd2Part = st.Nvme2Temp > 0
-                    ? string.Format(" • SSD2 {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.Nvme2Temp, _useFahrenheit), tUnit)
-                    : "";
-                bool nvmeStale = st.IsNvmeStale(DateTime.UtcNow);
-                string nvmeTitle = (st.HddDriveCount > 0 || st.HddTemp > 0) ? "NVMe / HDD" : "NVMe";
-                string hddPart = (st.HddTemp > 0)
-                    ? string.Format(" • HDD {0}{1} ({2})", TelemetrySessionStats.ToDisplayTemp(st.HddTemp, _useFahrenheit), tUnit, Math.Max(1, st.HddDriveCount))
-                    : (st.HddDriveCount > 0 ? string.Format(" • {0} SATA", st.HddDriveCount) : "");
-                string nvmeDetail2 = ((st.HddTemp > 0 && st.HddDriveCount > 0)
-                    ? string.Format("{0} NVMe + {1} SATA (HDD Max {2}{3})", Math.Max(0, st.NvmeDriveCount), st.HddDriveCount, TelemetrySessionStats.ToDisplayTemp(st.HddTemp, _useFahrenheit), tUnit)
-                    : (!string.IsNullOrEmpty(st.NvmeModel) ? st.NvmeModel : "NVMe SSD")) + (nvmeStale ? " [Stale]" : "");
-                _nvmeTile.UpdateMetric(nvmeTitle, nvmeValTxt, nvmeFg, nvmePeakTxt, nvmeSubTxt, nvmeHealthPart + nvmeQdPart + nvmeSsd2Part + hddPart, nvmeDetail2,
-                    Color.Empty, Color.Empty, string.Format("Storage Temperature: {0}", nvmeValTxt));
-            }
+                DashboardTelemetryPresenter.BuildNvmeTile(st, _sessionStats, _useFahrenheit, nowUtc, pal, tempFg).ApplyTo(_nvmeTile);
 
             // 5. APU Power / Desktop Total Power Tile (Row 2, Col 0)
             if (_pwrTile != null)
-            {
-                bool desktopPowerTile = st.IsDiscreteGpu;
-                int displayPowerW = desktopPowerTile ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
-                string pwrTitle = desktopPowerTile ? "TOTAL POWER" : "POWER";
-                string pwrValTxt = displayPowerW > 0 ? string.Format("{0}W", displayPowerW) : "--W";
-                string pwrPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxPowerWatts > 0)
-                    ? string.Format("▼{0}W ~{1:0}W ▲{2}W", _sessionStats.MinPowerWatts, _sessionStats.AvgPowerWatts, _sessionStats.MaxPowerWatts)
-                    : "";
-                string pwrSubTxt;
-                string pwrDetail1;
-                string pwrDetail2;
-                if (desktopPowerTile)
-                {
-                    int effCpuW = st.EffectiveCpuPowerWatts;
-                    int effGpuW = st.EffectiveGpuPowerWatts;
-                    if (effCpuW > 0 && effGpuW > 0)
-                        pwrSubTxt = string.Format("CPU {0}W • GPU {1}W", effCpuW, effGpuW);
-                    else if (effGpuW > 0 && st.ApuPowerLimitWatts > 0)
-                        pwrSubTxt = string.Format("GPU {0}W / {1}W", effGpuW, st.ApuPowerLimitWatts);
-                    else if (effGpuW > 0)
-                        pwrSubTxt = string.Format("GPU {0}W", effGpuW);
-                    else
-                        pwrSubTxt = st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit) : "System";
-
-                    List<string> railParts = new List<string>(3);
-                    if (st.Rail12V > 0) railParts.Add(string.Format("+12V {0:0.00}V", st.Rail12V));
-                    if (st.Rail5V > 0) railParts.Add(string.Format("+5V {0:0.00}V", st.Rail5V));
-                    if (st.Rail33V > 0) railParts.Add(string.Format("+3.3V {0:0.00}V", st.Rail33V));
-                    if (railParts.Count > 0)
-                    {
-                        pwrDetail1 = string.Join(" • ", railParts.ToArray());
-                    }
-                    else
-                    {
-                        double auxW = Math.Max(0.0, st.RamPowerWatts) + Math.Max(0.0, st.NvmePowerWatts);
-                        if (effCpuW > 0 && effGpuW > 0)
-                            pwrDetail1 = auxW > 0.2
-                                ? string.Format("CPU {0}W • GPU {1}W • RAM+SSD ~{2:0.0}W", effCpuW, effGpuW, auxW)
-                                : string.Format("CPU {0}W • GPU {1}W", effCpuW, effGpuW);
-                        else if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
-                            pwrDetail1 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps);
-                        else
-                            pwrDetail1 = "Measured Component Power";
-                    }
-
-                    List<string> d2Parts = new List<string>(3);
-                    if (st.VcoreVolts > 0) d2Parts.Add(string.Format("Vcore {0:0.00}V", st.VcoreVolts));
-                    if (st.VsocVolts > 0) d2Parts.Add(string.Format("VSOC {0:0.00}V", st.VsocVolts));
-                    double auxTotalW = Math.Max(0.0, st.RamPowerWatts) + Math.Max(0.0, st.NvmePowerWatts);
-                    if (d2Parts.Count < 2 && auxTotalW > 0.2)
-                        d2Parts.Add(string.Format("RAM+SSD ~{0:0.0}W", auxTotalW));
-                    if (st.VrmTemp > 0)
-                        d2Parts.Add(string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit));
-                    pwrDetail2 = d2Parts.Count > 0 ? string.Join(" • ", d2Parts.ToArray()) : "CPU + GPU + RAM + NVMe";
-                }
-                else
-                {
-                    pwrSubTxt = st.ApuPowerLimitWatts > 0
-                        ? string.Format("/ {0}W Limit", st.ApuPowerLimitWatts)
-                        : (st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit) : "Package");
-                    pwrDetail1 = (st.CpuPowerWatts > 0 || st.GfxPowerWatts > 0 || st.SocPowerWatts > 0)
-                        ? string.Format("CPU {0}W • GFX {1}W • SoC {2}W", st.CpuPowerWatts, st.GfxPowerWatts, st.SocPowerWatts)
-                        : (st.ApuPowerWatts > 0 && st.ApuPowerLimitWatts > 0
-                            ? string.Format("{0}% of {1}W TDP Budget", Math.Min(999, (int)Math.Round(st.ApuPowerWatts * 100.0 / st.ApuPowerLimitWatts)), st.ApuPowerLimitWatts)
-                            : (st.IsApuPowerEstimated ? "Estimated TDP Envelope" : (readOnlyMonitor ? "Package / Board Rail" : "APU Package Rail")));
-                    if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
-                    {
-                        string vrmPart = st.VrmTemp > 0 ? string.Format(" • VRM {0}°", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit)) : "";
-                        pwrDetail2 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart);
-                    }
-                    else if (st.VrmTemp > 0)
-                    {
-                        pwrDetail2 = string.Format("VRM {0}{1}{2}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit, st.IsVrmEstimated ? " [Est]" : "");
-                    }
-                    else if (st.DcInputVolts > 0.1)
-                    {
-                        pwrDetail2 = string.Format("DC Input Rail {0:0.0}V", st.DcInputVolts);
-                    }
-                    else
-                    {
-                        pwrDetail2 = st.PowerSource ?? "AC Power";
-                    }
-                }
-                _pwrTile.UpdateMetric(pwrTitle, pwrValTxt, tempFg, pwrPeakTxt, pwrSubTxt, pwrDetail1, pwrDetail2,
-                    Color.Empty, Color.Empty, string.Format("{0}: {1}", desktopPowerTile ? "Total Power" : "APU Power", pwrValTxt));
-            }
+                DashboardTelemetryPresenter.BuildPowerTile(st, _sessionStats, _useFahrenheit, readOnlyMonitor, tempFg).ApplyTo(_pwrTile);
 
             // 6. Chassis / VRM / PCH Ambient Tile (Row 2, Col 1 — dedicated platform thermals, no FPS)
             if (_ambientTile != null)
             {
-                string ambValTxt = st.AmbientTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.AmbientTemp, _useFahrenheit), tUnit) : "N/A";
                 bool desktopChassis = st.IsDiscreteGpu || (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
-                Color ambHeroFg = ResolveThermalHeroColor(st.AmbientTemp, desktopChassis ? 55 : 45, desktopChassis ? 65 : 55, tempFg, pal);
-                string ambPeakTxt = (_sessionStats.SampleCount > 0 && _sessionStats.MaxAmbientTemp > 0)
-                    ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinAmbientTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgAmbientTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxAmbientTemp, _useFahrenheit))
-                    : "";
-                string ambSubTxt = st.PchTemp > 0
-                    ? string.Format("PCH {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.PchTemp, _useFahrenheit), tUnit)
-                    : (st.VrmTemp > 0
-                        ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit), tUnit)
-                        : (st.IsAmbientEstimated ? "Ambient [Est]" : "Board Ambient"));
-                string ambDetail1;
-                if (st.PchTemp > 0 && st.VrmTemp > 0)
-                {
-                    int vrmPk = (_sessionStats.MaxVrmTemp > 0) ? _sessionStats.MaxVrmTemp : st.VrmTemp;
-                    int pchPk = (_sessionStats.MaxPchTemp > 0) ? _sessionStats.MaxPchTemp : st.PchTemp;
-                    ambDetail1 = string.Format("VRM {0}° (▲{1}°) • PCH {2}° (▲{3}°)",
-                        TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(vrmPk, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(st.PchTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(pchPk, _useFahrenheit));
-                }
-                else if (st.VrmTemp > 0 && _sessionStats.MaxVrmTemp > 0)
-                {
-                    ambDetail1 = string.Format("VRM ▼{0}° ~{1:0}° ▲{2}°{3}",
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MinVrmTemp, _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp((int)Math.Round(_sessionStats.AvgVrmTemp), _useFahrenheit),
-                        TelemetrySessionStats.ToDisplayTemp(_sessionStats.MaxVrmTemp, _useFahrenheit),
-                        st.IsVrmEstimated ? " [Est]" : "");
-                }
-                else if (st.CpuTemp > 0 && st.AmbientTemp > 0)
-                {
-                    int delta = Math.Max(0, st.CpuTemp - st.AmbientTemp);
-                    ambDetail1 = string.Format("CPU Δ+{0}{1} over Ambient", TelemetrySessionStats.ToDisplayTempDelta(delta, _useFahrenheit), tUnit);
-                }
-                else
-                {
-                    ambDetail1 = st.IsAmbientEstimated ? "Modeled Chassis Ambient" : "Motherboard Thermistor";
-                }
-                string ambDeltaPart = (st.CpuTemp > 0 && st.AmbientTemp > 0)
-                    ? string.Format(" • CPU Δ+{0}°", TelemetrySessionStats.ToDisplayTempDelta(Math.Max(0, st.CpuTemp - st.AmbientTemp), _useFahrenheit))
-                    : "";
-                string ambDcPart = st.DcInputVolts > 0.1 ? string.Format(" • {0:0.0}V DC", st.DcInputVolts) : "";
-                string ambDetail2 = (st.IsAmbientEstimated ? "Board Ambient [Est]" : "Board Ambient") + ambDeltaPart + ambDcPart;
-                _ambientTile.UpdateMetric("CHASSIS", ambValTxt, ambHeroFg, ambPeakTxt, ambSubTxt, ambDetail1, ambDetail2,
-                    Color.Empty, Color.Empty, string.Format("Chassis Ambient Temperature: {0}", ambValTxt));
+                DashboardTelemetryPresenter.BuildChassisTile(st, _sessionStats, _useFahrenheit, desktopChassis, pal, tempFg).ApplyTo(_ambientTile);
             }
 
             // 6b. Dedicated Live FPS & Frame Pacing Tile (Row 2, Col 2)
             if (_fpsTile != null)
-            {
-                bool fpsActive = st.RtssFps > 0;
-                string fpsValTxt = fpsActive ? string.Format("{0} FPS", st.RtssFps) : "-- FPS";
-                string fpsPeakTxt = (_sessionStats.MaxFps > 0)
-                    ? string.Format("▼{0} ~{1:0} ▲{2}",
-                        _sessionStats.MinFps < int.MaxValue ? _sessionStats.MinFps : (fpsActive ? st.RtssFps : 0),
-                        _sessionStats.AvgFps > 0 ? _sessionStats.AvgFps : (fpsActive ? st.RtssFps : 0),
-                        _sessionStats.MaxFps)
-                    : "";
-
-                string fpsSubTxt;
-                Color fpsSubCol = Color.Empty;
-                string fpsDetail1;
-                string fpsDetail2;
-
-                if (fpsActive)
-                {
-                    double ftMs = st.RtssFrametimeMs > 0 ? st.RtssFrametimeMs : (1000.0 / st.RtssFps);
-                    fpsSubTxt = !string.IsNullOrEmpty(st.FrameGenSummary)
-                        ? string.Format("{0:0.0} ms • {1}", ftMs, st.FrameGenSummary)
-                        : string.Format("{0:0.0} ms", ftMs);
-
-                    int p1 = st.RtssP1LowFps > 0 ? st.RtssP1LowFps : _sessionStats.P1LowFps;
-                    int p01 = st.RtssP01LowFps > 0 ? st.RtssP01LowFps : _sessionStats.P01LowFps;
-                    List<string> d1Parts = new List<string>(3);
-                    if (p1 > 0) d1Parts.Add(string.Format("1% {0}", p1));
-                    if (p01 > 0) d1Parts.Add(string.Format("0.1% {0}", p01));
-                    if (st.DisplayLatencyMs > 0.0) d1Parts.Add(string.Format("Lat {0:0.0}ms", st.DisplayLatencyMs));
-                    fpsDetail1 = d1Parts.Count > 0
-                        ? string.Join(" • ", d1Parts.ToArray())
-                        : (_sessionStats.MaxFrametimeMs > 0.0
-                            ? string.Format("FT ▼{0:0.0} ~{1:0.0} ▲{2:0.0} ms",
-                                _sessionStats.MinFrametimeMs < double.MaxValue ? _sessionStats.MinFrametimeMs : ftMs,
-                                _sessionStats.AvgFrametimeMs > 0.0 ? _sessionStats.AvgFrametimeMs : ftMs,
-                                _sessionStats.MaxFrametimeMs)
-                            : "Live Frame Pacing");
-
-                    List<string> d2Parts = new List<string>(3);
-                    if (!string.IsNullOrEmpty(st.RtssProcessName))
-                        d2Parts.Add(st.RtssProcessName);
-                    if (!string.IsNullOrEmpty(st.PresentFlipMode))
-                        d2Parts.Add(st.PresentFlipMode);
-                    if (d2Parts.Count == 0)
-                    {
-                        if (st.RtssRunning && st.EtwLatencyActive) d2Parts.Add("RTSS + Native ETW");
-                        else if (st.EtwLatencyActive) d2Parts.Add("Native ETW PresentMon");
-                        else if (st.RtssRunning) d2Parts.Add("RTSS Frame Telemetry");
-                        else d2Parts.Add("Frame Pacing Telemetry");
-                    }
-                    fpsDetail2 = string.Join(" • ", d2Parts.ToArray());
-                }
-                else
-                {
-                    fpsSubTxt = "Standby";
-                    fpsSubCol = dimText;
-                    if (_sessionStats.MaxFps > 0)
-                    {
-                        List<string> lastParts = new List<string>(3);
-                        if (_sessionStats.P1LowFps > 0) lastParts.Add(string.Format("1% {0}", _sessionStats.P1LowFps));
-                        if (_sessionStats.P01LowFps > 0) lastParts.Add(string.Format("0.1% {0}", _sessionStats.P01LowFps));
-                        if (_sessionStats.AvgFrametimeMs > 0.0) lastParts.Add(string.Format("Avg {0:0.0}ms", _sessionStats.AvgFrametimeMs));
-                        fpsDetail1 = lastParts.Count > 0
-                            ? ("Last: " + string.Join(" • ", lastParts.ToArray()))
-                            : "Session FPS captured";
-                    }
-                    else
-                    {
-                        fpsDetail1 = "No active 3D game detected";
-                    }
-
-                    if (st.RtssRunning && st.EtwLatencyActive)
-                        fpsDetail2 = "RTSS + Native ETW Ready • Click for Live Perf";
-                    else if (st.RtssRunning)
-                        fpsDetail2 = "RTSS Ready • Click for Live Perf";
-                    else if (st.EtwLatencyActive)
-                        fpsDetail2 = "Native ETW Ready • Click for Live Perf";
-                    else
-                        fpsDetail2 = "Click for Live Perf Graph";
-                }
-
-                _fpsTile.UpdateMetric("FPS", fpsValTxt, fpsActive ? tempFg : dimText, fpsPeakTxt, fpsSubTxt, fpsDetail1, fpsDetail2,
-                    fpsSubCol, Color.Empty, fpsActive ? string.Format("Frame Rate: {0} FPS", st.RtssFps) : "Frame Rate: Standby");
-            }
+                DashboardTelemetryPresenter.BuildFpsTile(st, _sessionStats, tempFg, dimText).ApplyTo(_fpsTile);
 
             // 7. APU / CPU Fan Tile (Row 2, Col 2)
             bool useCpuFanLbl = UseDesktopCpuFanLabel;
