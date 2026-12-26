@@ -225,11 +225,18 @@ namespace MiniFanControl
         private static bool _pdhSeeded = false;
 
         /// <summary>
-        /// Controls whether per-core/per-thread PawnIO APERF/MPERF MSR clock probing is active.
+        /// Controls whether per-core/per-thread PawnIO APERF/MPERF MSR clock probing is active for the OSD overlay.
         /// Set automatically when ShowCpuCores or ShowCpuThreads is enabled on the overlay so there
         /// is zero MSR affinity-switching overhead when the per-core/thread grids are hidden.
         /// </summary>
         public static volatile bool EnablePerCoreClockProbing = false;
+
+        /// <summary>
+        /// Controls whether per-core PawnIO APERF/MPERF (or PDH) clock probing is active for the
+        /// docked or popped-out Live Sensors Table. Kept separate from EnablePerCoreClockProbing
+        /// so OSD settings updates never disable Live Sensors per-core clock sampling.
+        /// </summary>
+        public static volatile bool EnablePerCoreClockProbingForSensorsTable = false;
 
         /// <summary>
         /// When true, samples APERF/MPERF per logical thread; when false, samples once per physical core
@@ -543,7 +550,8 @@ namespace MiniFanControl
                 pinned = SetThreadGroupAffinity(hThread, ref target, out prev);
                 if (!pinned) return false;
                 return PawnIoDriver.TryReadAmdMsr(MSR_MPERF_RO, out mperf)
-                    && PawnIoDriver.TryReadAmdMsr(MSR_APERF_RO, out aperf);
+                    && PawnIoDriver.TryReadAmdMsr(MSR_APERF_RO, out aperf)
+                    && (mperf != 0UL || aperf != 0UL);
             }
             catch
             {
@@ -640,8 +648,9 @@ namespace MiniFanControl
                 }
 
                 // 3. Tier-0 HVCI-safe read-only PawnIO AMDFamily17 APERF/MPERF active boost clock per core/thread
+                bool probePerCore = EnablePerCoreClockProbing || EnablePerCoreClockProbingForSensorsTable;
                 bool usePawnMsr = allowMsrClockProbe
-                    && EnablePerCoreClockProbing
+                    && probePerCore
                     && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
                     && PawnIoDriver.HasAmdSmnModule;
 
@@ -706,13 +715,20 @@ namespace MiniFanControl
                 // 3b. Tier-1 zero-driver native Windows PDH fallback (\Processor Information(g,t)\% Processor Performance)
                 // Provides live kernel-measured APERF/MPERF boost clocks on AMD AM5 & Intel desktops even without PawnIO
                 // or on read-only desktop motherboards where CallNtPowerInformation only reports static base clock.
-                bool needPdh = allowPdhClockProbe && !msrAnyReadOk && (EnablePerCoreClockProbing || packageClockMhz <= 0);
+                bool needPdh = allowPdhClockProbe && !msrAnyReadOk && (probePerCore || packageClockMhz <= 0);
                 if (needPdh)
                 {
                     if (TrySampleClocksViaPdhNoLock(topo, osMaxMhz))
                     {
                         liveClocksUpdated = true;
                     }
+                }
+                else if (!usePawnMsr)
+                {
+                    // Probing was turned off while packageClockMhz is available: clear stale per-thread clocks &
+                    // MSR baselines so fallback mode never freezes on an old sample and re-enabling starts fresh.
+                    Array.Clear(_hasPrevPerfMsr, 0, _hasPrevPerfMsr.Length);
+                    Array.Clear(_lastThreadClocks, 0, _lastThreadClocks.Length);
                 }
 
                 // 4. Aggregate physical core loads & clocks from their SMT sibling threads

@@ -66,37 +66,61 @@ namespace MiniFanControl
         private int _preferredAdapterIndex = -1;
         private bool _initAttempted = false;
         private static bool? _cachedNpuHardwarePresent = null;
+        private static string _cachedNpuHardwareName = null;
+
+        private static void EnsureNpuHardwareDetected()
+        {
+            if (_cachedNpuHardwarePresent.HasValue) return;
+            bool found = false;
+            string name = "";
+            try
+            {
+                using (RegistryKey pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI", false))
+                {
+                    if (pci != null)
+                    {
+                        foreach (string sub in pci.GetSubKeyNames())
+                        {
+                            // AMD XDNA 2 (Strix Point / Strix Halo / Krackan Point: 17F0/17F8)
+                            if (sub.StartsWith("VEN_1022&DEV_17F0", StringComparison.OrdinalIgnoreCase) ||
+                                sub.StartsWith("VEN_1022&DEV_17F8", StringComparison.OrdinalIgnoreCase))
+                            {
+                                found = true;
+                                name = "AMD XDNA 2 NPU";
+                                break;
+                            }
+                            // AMD XDNA 1 (Phoenix / Hawk Point: 1502/1508)
+                            if (sub.StartsWith("VEN_1022&DEV_1502", StringComparison.OrdinalIgnoreCase) ||
+                                sub.StartsWith("VEN_1022&DEV_1508", StringComparison.OrdinalIgnoreCase))
+                            {
+                                found = true;
+                                name = "AMD XDNA NPU";
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            _cachedNpuHardwarePresent = found;
+            _cachedNpuHardwareName = name;
+        }
 
         public static bool HasNpuHardware
         {
             get
             {
-                if (_cachedNpuHardwarePresent.HasValue) return _cachedNpuHardwarePresent.Value;
-                bool found = false;
-                try
-                {
-                    using (RegistryKey pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI", false))
-                    {
-                        if (pci != null)
-                        {
-                            foreach (string sub in pci.GetSubKeyNames())
-                            {
-                                // AMD XDNA / IPU PCI device IDs (Phoenix/Hawk Point 1502/1508, Strix Point 17F0/17F8)
-                                if (sub.StartsWith("VEN_1022&DEV_1502", StringComparison.OrdinalIgnoreCase) ||
-                                    sub.StartsWith("VEN_1022&DEV_17F0", StringComparison.OrdinalIgnoreCase) ||
-                                    sub.StartsWith("VEN_1022&DEV_1508", StringComparison.OrdinalIgnoreCase) ||
-                                    sub.StartsWith("VEN_1022&DEV_17F8", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    found = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-                _cachedNpuHardwarePresent = found;
-                return found;
+                EnsureNpuHardwareDetected();
+                return _cachedNpuHardwarePresent.Value;
+            }
+        }
+
+        public static string NpuHardwareName
+        {
+            get
+            {
+                EnsureNpuHardwareDetected();
+                return _cachedNpuHardwareName ?? "";
             }
         }
 

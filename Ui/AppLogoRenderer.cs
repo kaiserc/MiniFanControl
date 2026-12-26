@@ -66,6 +66,10 @@ namespace MiniFanControl
                 {
                     RenderConceptFrontBevel3D(g, size, 3, fanAngleDeg, drawImpeller);
                 }
+                else if (conceptId == 7)
+                {
+                    RenderConceptFrontBevel3D(g, size, 4, fanAngleDeg, drawImpeller);
+                }
                 else
                 {
                     RenderConceptFrontBevel3D(g, size, 0, fanAngleDeg, drawImpeller);
@@ -81,19 +85,20 @@ namespace MiniFanControl
         public static void DrawLogoImpellerOverlay(Graphics g, float offsetX, float offsetY, float size, int conceptId, float fanAngleDeg)
         {
             if (g == null || size <= 4f) return;
-            int themeMode = (conceptId == 4) ? 1 : ((conceptId == 5) ? 2 : ((conceptId == 6) ? 3 : 0));
+            int themeMode = (conceptId == 4) ? 1 : ((conceptId == 5) ? 2 : ((conceptId == 6) ? 3 : ((conceptId == 7) ? 4 : 0)));
             bool isRadeon = (themeMode == 1);
             bool isAfterburner = (themeMode == 2);
             bool isXmas = (themeMode == 3);
+            bool isStandby = (themeMode == 4);
 
             float s = size / 512f;
             float cx = offsetX + 256f * s;
             float cy = offsetY + 180f * s;
             float fanR = 85f * s;
 
-            Color bladeC1 = isXmas ? Color.White : (isAfterburner ? Color.FromArgb(0xD1, 0xFA, 0xE5) : (isRadeon ? Color.FromArgb(0xFF, 0xE4, 0xE6) : Color.FromArgb(0xBA, 0xE6, 0xFD)));
-            Color bladeC2 = isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x34, 0xD3, 0x99) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8)));
-            Color hubRingCol = isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xE2, 0xE8, 0xF0)));
+            Color bladeC1 = isStandby ? Color.FromArgb(0xF4, 0xF4, 0xF5) : (isXmas ? Color.White : (isAfterburner ? Color.FromArgb(0xD1, 0xFA, 0xE5) : (isRadeon ? Color.FromArgb(0xFF, 0xE4, 0xE6) : Color.FromArgb(0xBA, 0xE6, 0xFD))));
+            Color bladeC2 = isStandby ? Color.FromArgb(0x9C, 0xA3, 0xAF) : (isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x34, 0xD3, 0x99) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8))));
+            Color hubRingCol = isStandby ? Color.FromArgb(0xFF, 0x55, 0x22) : (isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xE2, 0xE8, 0xF0))));
 
             SmoothingMode prevSmooth = g.SmoothingMode;
             PixelOffsetMode prevPixel = g.PixelOffsetMode;
@@ -116,6 +121,7 @@ namespace MiniFanControl
             bool isRadeon = (themeMode == 1);
             bool isAfterburner = (themeMode == 2);
             bool isXmas = (themeMode == 3);
+            bool isStandby = (themeMode == 4);
 
             float s = size / 512f;
 
@@ -140,12 +146,12 @@ namespace MiniFanControl
             float cornerR = 84f * s;
             float lidH = 362f * s;
 
-            Color wallEdge = isXmas ? Color.FromArgb(0xCB, 0xD5, 0xE1) : (isAfterburner ? Color.FromArgb(0x0E, 0x11, 0x16) : (isRadeon ? Color.FromArgb(0x14, 0x08, 0x0C) : Color.FromArgb(0x0F, 0x17, 0x2A)));
-            Color wallSheen = isXmas ? Color.FromArgb(0xFF, 0xFF, 0xFF) : (isAfterburner ? Color.FromArgb(0x2D, 0x35, 0x40) : (isRadeon ? Color.FromArgb(0x3B, 0x18, 0x22) : Color.FromArgb(0x33, 0x41, 0x55)));
-            Color wallMid = isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x16, 0x1A, 0x20) : (isRadeon ? Color.FromArgb(0x1E, 0x0E, 0x13) : Color.FromArgb(0x15, 0x1E, 0x30)));
+            Color wallEdge = isStandby ? Color.FromArgb(0x0A, 0x0A, 0x0C) : (isXmas ? Color.FromArgb(0xCB, 0xD5, 0xE1) : (isAfterburner ? Color.FromArgb(0x0E, 0x11, 0x16) : (isRadeon ? Color.FromArgb(0x14, 0x08, 0x0C) : Color.FromArgb(0x0F, 0x17, 0x2A))));
+            Color wallSheen = isStandby ? Color.FromArgb(0x2A, 0x2A, 0x30) : (isXmas ? Color.FromArgb(0xFF, 0xFF, 0xFF) : (isAfterburner ? Color.FromArgb(0x2D, 0x35, 0x40) : (isRadeon ? Color.FromArgb(0x3B, 0x18, 0x22) : Color.FromArgb(0x33, 0x41, 0x55))));
+            Color wallMid = isStandby ? Color.FromArgb(0x13, 0x13, 0x16) : (isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x16, 0x1A, 0x20) : (isRadeon ? Color.FromArgb(0x1E, 0x0E, 0x13) : Color.FromArgb(0x15, 0x1E, 0x30))));
 
-            Color bezelTop = isXmas ? Color.FromArgb(0xEF, 0x44, 0x44) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8)));
-            Color bezelBot = isXmas ? Color.FromArgb(0x99, 0x1B, 0x1B) : (isAfterburner ? Color.FromArgb(0x00, 0x8C, 0x44) : (isRadeon ? Color.FromArgb(0xBE, 0x12, 0x3C) : Color.FromArgb(0x02, 0x84, 0xC7)));
+            Color bezelTop = isStandby ? Color.FromArgb(0xFF, 0x55, 0x22) : (isXmas ? Color.FromArgb(0xEF, 0x44, 0x44) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8))));
+            Color bezelBot = isStandby ? Color.FromArgb(0xB8, 0x32, 0x10) : (isXmas ? Color.FromArgb(0x99, 0x1B, 0x1B) : (isAfterburner ? Color.FromArgb(0x00, 0x8C, 0x44) : (isRadeon ? Color.FromArgb(0xBE, 0x12, 0x3C) : Color.FromArgb(0x02, 0x84, 0xC7))));
 
             using (GraphicsPath bodyShell = CreateRoundedRect(bodyX, bodyY, bodyW, bodyH, cornerR))
             {
@@ -231,8 +237,8 @@ namespace MiniFanControl
             // 3. Front I/O Panel on Extruded Front Face
             float ioY = 430f * s;
             float pwrX = 114f * s;
-            Color pwrGlowCol = isXmas ? Color.FromArgb(115, 0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(100, 0x00, 0xE6, 0x76) : Color.FromArgb(115, 0x99, 0x1B, 0x1B));
-            Color pwrCoreCol = isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xF9, 0x73, 0x16)));
+            Color pwrGlowCol = isStandby ? Color.FromArgb(125, 0xFF, 0x55, 0x22) : (isXmas ? Color.FromArgb(115, 0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(100, 0x00, 0xE6, 0x76) : Color.FromArgb(115, 0x99, 0x1B, 0x1B)));
+            Color pwrCoreCol = isStandby ? Color.FromArgb(0xFF, 0x55, 0x22) : (isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xF9, 0x73, 0x16))));
             using (Brush pwrGlow = new SolidBrush(pwrGlowCol))
             using (Brush pwrWhite = new SolidBrush(Color.White))
             using (Brush pwrCore = new SolidBrush(pwrCoreCol))
@@ -302,9 +308,9 @@ namespace MiniFanControl
 
             if (drawImpeller)
             {
-                Color bladeC1 = isXmas ? Color.White : (isAfterburner ? Color.FromArgb(0xD1, 0xFA, 0xE5) : (isRadeon ? Color.FromArgb(0xFF, 0xE4, 0xE6) : Color.FromArgb(0xBA, 0xE6, 0xFD)));
-                Color bladeC2 = isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x34, 0xD3, 0x99) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8)));
-                Color hubRingCol = isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xE2, 0xE8, 0xF0)));
+                Color bladeC1 = isStandby ? Color.FromArgb(0xF4, 0xF4, 0xF5) : (isXmas ? Color.White : (isAfterburner ? Color.FromArgb(0xD1, 0xFA, 0xE5) : (isRadeon ? Color.FromArgb(0xFF, 0xE4, 0xE6) : Color.FromArgb(0xBA, 0xE6, 0xFD))));
+                Color bladeC2 = isStandby ? Color.FromArgb(0x9C, 0xA3, 0xAF) : (isXmas ? Color.FromArgb(0xE2, 0xE8, 0xF0) : (isAfterburner ? Color.FromArgb(0x34, 0xD3, 0x99) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0x38, 0xBD, 0xF8))));
+                Color hubRingCol = isStandby ? Color.FromArgb(0xFF, 0x55, 0x22) : (isXmas ? Color.FromArgb(0xDC, 0x26, 0x26) : (isAfterburner ? Color.FromArgb(0x00, 0xE6, 0x76) : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : Color.FromArgb(0xE2, 0xE8, 0xF0))));
                 DrawImpellerBladesAndHub(g, cx, cy, fanR, 6, bladeC1, bladeC2, hubRingCol, fanAngleDeg);
             }
 

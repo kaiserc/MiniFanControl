@@ -554,19 +554,25 @@ namespace MiniFanControl
             });
             AddCheckedActionItem(themeMenu, "AMD Radeon Ruby Red", () => !MatchAppTheme && IsRadeonTheme, () =>
             {
-                MatchAppTheme = false; IsRadeonTheme = true; IsAfterburnerTheme = false; IsXmasTheme = false;
+                MatchAppTheme = false; IsRadeonTheme = true; IsAfterburnerTheme = false; IsXmasTheme = false; IsStandbyOledTheme = false;
                 Invalidate();
                 if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
             });
             AddCheckedActionItem(themeMenu, "MSI Afterburner Toxic Green", () => !MatchAppTheme && IsAfterburnerTheme, () =>
             {
-                MatchAppTheme = false; IsRadeonTheme = false; IsAfterburnerTheme = true; IsXmasTheme = false;
+                MatchAppTheme = false; IsRadeonTheme = false; IsAfterburnerTheme = true; IsXmasTheme = false; IsStandbyOledTheme = false;
                 Invalidate();
                 if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
             });
             AddCheckedActionItem(themeMenu, "❄ Xmas Edition (White / Black / Red)", () => !MatchAppTheme && IsXmasTheme, () =>
             {
-                MatchAppTheme = false; IsRadeonTheme = false; IsAfterburnerTheme = false; IsXmasTheme = true;
+                MatchAppTheme = false; IsRadeonTheme = false; IsAfterburnerTheme = false; IsXmasTheme = true; IsStandbyOledTheme = false;
+                Invalidate();
+                if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
+            });
+            AddCheckedActionItem(themeMenu, "● Standby OLED (Obsidian & Orange)", () => !MatchAppTheme && IsStandbyOledTheme, () =>
+            {
+                MatchAppTheme = false; IsRadeonTheme = false; IsAfterburnerTheme = false; IsXmasTheme = false; IsStandbyOledTheme = true;
                 Invalidate();
                 if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty);
             });
@@ -659,9 +665,10 @@ namespace MiniFanControl
             else if (presetIndex == 3) tmp.ApplyPresetFullAudit(HasDualFans);
             else tmp.ApplyPresetOledSafe(HasDualFans);
 
-            ThemePreference curPref = IsXmasTheme ? ThemePreference.Xmas
+            ThemePreference curPref = IsStandbyOledTheme ? ThemePreference.StandbyOled
+                : (IsXmasTheme ? ThemePreference.Xmas
                 : (IsRadeonTheme ? ThemePreference.Radeon
-                : (IsAfterburnerTheme ? ThemePreference.Afterburner : ThemePreference.Dark));
+                : (IsAfterburnerTheme ? ThemePreference.Afterburner : ThemePreference.Dark)));
             tmp.ApplyToOverlay(this, curPref, HasDualFans, UseFahrenheit);
             UpdateDimensions();
             Invalidate();

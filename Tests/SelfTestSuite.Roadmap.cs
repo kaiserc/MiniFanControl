@@ -5418,6 +5418,35 @@ namespace MiniFanControl
                 bool msrBoostOk = msrTel.IsAvailable && msrTel.HasLiveClocks
                     && msrTel.CoreClocksMhz != null && msrTel.CoreClocksMhz.Length > 0 && msrTel.CoreClocksMhz[0] > 0;
 
+                // B2. Sensors-table probing flag works independently of OSD flag, clears stale clocks when turned off,
+                //     and ResolveEffectivePackageCpuClockMhz promotes live peak core boost over lower ADL package average.
+                CpuCoreSensor.ResetState();
+                CpuCoreSensor.EnablePerCoreClockProbing = false;
+                CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = true;
+                msrSamplePhase = 0;
+                CpuCoreSensor.Sample(2120, true, false); // baseline
+                msrSamplePhase = 1;
+                CpuCoreTelemetry sensMsrTel = CpuCoreSensor.Sample(2120, true, false);
+                int promotedPeak = HardwareBackend.ResolveEffectivePackageCpuClockMhz(2120, new CpuCoreTelemetry
+                {
+                    IsAvailable = true,
+                    HasLiveClocks = true,
+                    CoreClocksMhz = new int[] { 5150, 1507, 4520, 1640 }
+                });
+                int fallbackPkg = HardwareBackend.ResolveEffectivePackageCpuClockMhz(2120, new CpuCoreTelemetry
+                {
+                    IsAvailable = true,
+                    HasLiveClocks = false,
+                    CoreClocksMhz = new int[] { 2120, 2120, 2120, 2120 }
+                });
+                CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
+                CpuCoreTelemetry afterDisableTel = CpuCoreSensor.Sample(2120, true, false);
+                bool sensorsProbeOk = sensMsrTel.HasLiveClocks
+                    && promotedPeak == 5150 && fallbackPkg == 2120
+                    && !afterDisableTel.HasLiveClocks
+                    && afterDisableTel.CoreClocksMhz != null && afterDisableTel.CoreClocksMhz.Length > 0
+                    && afterDisableTel.CoreClocksMhz[0] == 2120;
+
                 // C. Zero-driver PDH fallback lifecycle (graceful when PDH unavailable in restricted containers, live when available)
                 NativeInpOut.Shutdown();
                 PawnIoDriver.Shutdown();
@@ -5432,10 +5461,11 @@ namespace MiniFanControl
                     && pdhTel.ThreadClocksMhz[0] > 0;
                 CpuCoreSensor.Shutdown();
 
-                boostClkOk = perfMathOk && msrBoostOk && pdhOk;
-                boostClkDetail = string.Format("PerfMath={0}(5225={1}/2820={2}), MsrBoost={3}({4}MHz), PdhFallback={5}(Live={6},T0={7}MHz)",
+                boostClkOk = perfMathOk && msrBoostOk && sensorsProbeOk && pdhOk;
+                boostClkDetail = string.Format("PerfMath={0}(5225={1}/2820={2}), MsrBoost={3}({4}MHz), SensorsProbe={5}(Peak={6}), PdhFallback={7}(Live={8},T0={9}MHz)",
                     perfMathOk, boost9800, idle9800, msrBoostOk,
                     (msrTel.CoreClocksMhz != null && msrTel.CoreClocksMhz.Length > 0 ? msrTel.CoreClocksMhz[0] : 0),
+                    sensorsProbeOk, promotedPeak,
                     pdhOk, pdhTel.HasLiveClocks,
                     (pdhTel.ThreadClocksMhz != null && pdhTel.ThreadClocksMhz.Length > 0 ? pdhTel.ThreadClocksMhz[0] : 0));
             }
@@ -5443,6 +5473,7 @@ namespace MiniFanControl
             finally
             {
                 CpuCoreSensor.EnablePerCoreClockProbing = origProbeFlag;
+                CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
                 CpuCoreSensor.ProbePerThreadClocks = origThreadFlag;
                 CpuCoreSensor.ResetState();
                 NativeInpOut.Shutdown();
@@ -6523,7 +6554,8 @@ namespace MiniFanControl
                         // Open Sensors tab in Advanced Mode (defaults to Full view)
                         mf.TestSetSensorsViewMode(true);
                         LiveSensorsTableControl tbl = mf.TestSensorsTable;
-                        bool fullViewOk = tbl != null && tbl.Visible && !tbl.SimpleView && tbl.VisibleRowCount >= 25;
+                        bool fullViewOk = tbl != null && tbl.Visible && !tbl.SimpleView && tbl.VisibleRowCount >= 25
+                            && CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable;
 
                         // Verify Min/Max/Avg recorded for extended sensors
                         bool statsOk = mf.TestSessionStats.MinCpuClockMhz == 5250 && mf.TestSessionStats.MaxCpuClockMhz == 5350
@@ -6551,11 +6583,34 @@ namespace MiniFanControl
                         bool filterOk = tbl.VisibleRowCount == 2; // Board header + ATX +12V Rail
                         tbl.FilterText = "";
 
+                        // NPU section visibility: hidden when HasNpu=false, visible (even at 0% idle) when HasNpu=true
+                        tbl.FilterText = "NPU";
+                        bool npuHiddenOnDesktopOk = tbl.VisibleRowCount == 0;
+                        tbl.FilterText = "";
+                        FanStatus sNpuIdle = s2;
+                        sNpuIdle.HasNpu = true;
+                        sNpuIdle.NpuName = "AMD XDNA 2 NPU";
+                        sNpuIdle.NpuActivityPct = 0;
+                        sNpuIdle.NpuClockMhz = 0;
+                        mf.TestUpdateTelemetryWithStatus(sNpuIdle);
+                        tbl.ForceRefreshNow();
+                        tbl.FilterText = "NPU";
+                        bool npuIdleVisibleOk = tbl.VisibleRowCount == 3; // NPU header + Utilization + Clock
+                        tbl.FilterText = "";
+                        string npuClip = tbl.BuildClipboardText();
+                        bool npuIdleTextOk = npuClip.Contains("NPU: AMD XDNA 2 NPU")
+                            && npuClip.Contains("NPU Utilization")
+                            && npuClip.Contains("Idle (0 MHz)");
+                        // Restore desktop snapshot for remaining assertions
+                        mf.TestUpdateTelemetryWithStatus(s2);
+                        tbl.ForceRefreshNow();
+
                         // Clipboard TSV export
                         string clip = tbl.BuildClipboardText();
                         bool clipOk = clip.Contains("Sensor\tCurrent\tMinimum\tMaximum\tAverage")
                             && clip.Contains("ATX +12V Rail")
-                            && clip.Contains("12.040 V");
+                            && clip.Contains("12.040 V")
+                            && npuHiddenOnDesktopOk && npuIdleVisibleOk && npuIdleTextOk;
 
                         // Render 1-column and 2-column bitmaps without GDI exceptions
                         tbl.ColumnMode = 2;
@@ -6567,9 +6622,11 @@ namespace MiniFanControl
 
                         // Pop-Out window attach and re-dock back into MainForm
                         mf.TestToggleSensorsPopOut();
-                        bool poppedOutOk = tbl.IsPoppedOut && mf.TestSensorsPopOutForm != null && tbl.Parent != mf.TestModeCardPanel;
+                        bool poppedOutOk = tbl.IsPoppedOut && mf.TestSensorsPopOutForm != null && tbl.Parent != mf.TestModeCardPanel
+                            && CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable;
                         mf.TestToggleSensorsPopOut();
-                        bool redockedOk = !tbl.IsPoppedOut && tbl.Parent == mf.TestModeCardPanel && tbl.Visible;
+                        bool redockedOk = !tbl.IsPoppedOut && tbl.Parent == mf.TestModeCardPanel && tbl.Visible
+                            && CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable;
 
                         // Wide mode docking + Basic Mode auto-Simple view
                         mf.TestApplyWideLayoutSize(1600, 1000);
@@ -6581,13 +6638,16 @@ namespace MiniFanControl
                         bool basicSimpleOk = tbl.SimpleView && mf.TestTabSensorsBtn != null && mf.TestTabSensorsBtn.Visible;
                         mf.TestSetBasicDashboardMode(false);
                         bool advFullBackOk = !tbl.SimpleView;
+                        mf.TestSetSensorsViewMode(false);
+                        bool probeOffWhenHiddenOk = !CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable;
 
-                        sensorsTableOk = fullViewOk && statsOk && toggleSimpleOk && collapseOk && filterOk && clipOk && poppedOutOk && redockedOk && wideDockOk && basicSimpleOk && advFullBackOk;
-                        sensorsTableDetail = string.Format("Full={0}({1}r), Stats={2}, Simple={3}({4}r), Collapse={5}, Filter={6}, Clip={7}, PopOut={8}/{9}, Wide={10}, BasicSync={11}/{12}",
-                            fullViewOk, fullCount, statsOk, toggleSimpleOk, simpleCount, collapseOk, filterOk, clipOk, poppedOutOk, redockedOk, wideDockOk, basicSimpleOk, advFullBackOk);
+                        sensorsTableOk = fullViewOk && statsOk && toggleSimpleOk && collapseOk && filterOk && clipOk && poppedOutOk && redockedOk && wideDockOk && basicSimpleOk && advFullBackOk && probeOffWhenHiddenOk;
+                        sensorsTableDetail = string.Format("Full={0}({1}r), Stats={2}, Simple={3}({4}r), Collapse={5}, Filter={6}, Clip={7}, PopOut={8}/{9}, Wide={10}, BasicSync={11}/{12}, ProbeOff={13}",
+                            fullViewOk, fullCount, statsOk, toggleSimpleOk, simpleCount, collapseOk, filterOk, clipOk, poppedOutOk, redockedOk, wideDockOk, basicSimpleOk, advFullBackOk, probeOffWhenHiddenOk);
                     }
                     finally
                     {
+                        CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
                         mf.Hide();
                     }
                 }
@@ -6596,6 +6656,145 @@ namespace MiniFanControl
             Check(sensorsTableOk,
                 "HWiNFO64-Style Live Sensors Table (Simple/Full Toggle, Collapsible Groups, Search Filter, Wide Dock & Pop-Out Window)",
                 sensorsTableDetail);
+
+            // 214. Live Trend & Live Perf Pop-Out Windows (Detach, Wide Fallback, Simultaneous Pop-Out, Render & Re-Dock)
+            bool graphPopOutOk = false;
+            string graphPopOutDetail = "";
+            try
+            {
+                using (MainForm mf = new MainForm(true, true))
+                {
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestApplyWideLayoutSize(1600, 1000);
+                        mf.TestSetBasicDashboardMode(false);
+
+                        LiveTelemetryCanvas live = mf.TestLiveCanvas;
+                        LivePerformanceCanvas perf = mf.TestPerfCanvas;
+                        LiveSensorsTableControl sens = mf.TestSensorsTable;
+
+                        // Pop out Live Trend: detaches into PanelPopOutForm, Wide Mode falls back to Live Perf
+                        mf.TestToggleLiveTrendPopOut();
+                        bool trendPopOk = live != null && live.IsPoppedOut
+                            && mf.TestTrendPopOutForm != null
+                            && live.Parent != mf.TestModeCardPanel
+                            && live.Parent != mf.TestWideRightPanel
+                            && perf != null && perf.Parent == mf.TestWideRightPanel && perf.Visible;
+
+                        // Render popped-out Live Trend (with "↙ Dock" pill) without GDI exceptions
+                        using (Bitmap bt = new Bitmap(Math.Max(1, live.Width), Math.Max(1, live.Height)))
+                        {
+                            live.DrawToBitmap(bt, new Rectangle(0, 0, bt.Width, bt.Height));
+                        }
+
+                        // Pop out Live Perf as well: Wide Mode falls back to Sensors
+                        mf.TestToggleLivePerfPopOut();
+                        bool perfPopOk = perf != null && perf.IsPoppedOut
+                            && mf.TestPerfPopOutForm != null
+                            && perf.Parent != mf.TestModeCardPanel
+                            && perf.Parent != mf.TestWideRightPanel
+                            && sens != null && sens.Parent == mf.TestWideRightPanel && sens.Visible;
+
+                        // Render popped-out Live Perf (with "↙ Dock" pill) without GDI exceptions
+                        using (Bitmap bp = new Bitmap(Math.Max(1, perf.Width), Math.Max(1, perf.Height)))
+                        {
+                            perf.DrawToBitmap(bp, new Rectangle(0, 0, bp.Width, bp.Height));
+                        }
+
+                        // Pop out Sensors too (all 3 popped out simultaneously) & resize Wide -> Narrow -> Wide without stealing parents
+                        mf.TestToggleSensorsPopOut();
+                        mf.TestApplyWideLayoutSize(1100, 1080);
+                        mf.TestApplyWideLayoutSize(1600, 1000);
+                        bool allThreePopOk = live.IsPoppedOut && perf.IsPoppedOut && sens.IsPoppedOut
+                            && live.Parent != mf.TestModeCardPanel && live.Parent != mf.TestWideRightPanel
+                            && perf.Parent != mf.TestModeCardPanel && perf.Parent != mf.TestWideRightPanel
+                            && sens.Parent != mf.TestModeCardPanel && sens.Parent != mf.TestWideRightPanel;
+
+                        // Re-dock all three cleanly
+                        mf.TestToggleLiveTrendPopOut();
+                        bool trendRedockOk = !live.IsPoppedOut && live.Parent == mf.TestWideRightPanel && live.Visible;
+                        mf.TestToggleLivePerfPopOut();
+                        bool perfRedockOk = !perf.IsPoppedOut && perf.Parent == mf.TestWideRightPanel && perf.Visible;
+                        mf.TestToggleSensorsPopOut();
+                        bool sensRedockOk = !sens.IsPoppedOut && sens.Parent == mf.TestWideRightPanel && sens.Visible;
+
+                        graphPopOutOk = trendPopOk && perfPopOk && allThreePopOk && trendRedockOk && perfRedockOk && sensRedockOk;
+                        graphPopOutDetail = string.Format("TrendPop={0}, PerfPop={1}, AllThree={2}, Redock={3}/{4}/{5}",
+                            trendPopOk, perfPopOk, allThreePopOk, trendRedockOk, perfRedockOk, sensRedockOk);
+                    }
+                    finally
+                    {
+                        CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
+                        mf.Hide();
+                    }
+                }
+            }
+            catch (Exception ex) { graphPopOutDetail = ex.Message; }
+            Check(graphPopOutOk,
+                "Live Trend & Live Perf Pop-Out Windows (Detach, Wide Fallback, Simultaneous Pop-Out, Render & Re-Dock)",
+                graphPopOutDetail);
+
+            // 215. Standby OLED Theme (Obsidian Black / Alabaster White / Signal Vermilion Orange, Hatched Sparklines & Concept #7 Logo)
+            bool standbyThemeOk = false;
+            string standbyThemeDetail = "";
+            string tempStandbyCfg = null;
+            try
+            {
+                tempStandbyCfg = Path.Combine(Path.GetTempPath(), "mfc_standby_test_" + Guid.NewGuid().ToString("N") + ".cfg");
+                AppSettings.WriteAllLinesAtomic(tempStandbyCfg, new string[] { "Theme=6" });
+                AppSettings loadedStandby = new AppSettings();
+                loadedStandby.LoadFromPath(tempStandbyCfg, null, null, new List<FanCurveProfile>());
+                bool cfgRoundTrip = (loadedStandby.ThemePref == ThemePreference.StandbyOled);
+
+                ThemePalette stPal = ThemePalette.Resolve(ThemePreference.StandbyOled, false);
+                bool palOk = stPal.IsDark && stPal.IsStandbyOled && !stPal.IsXmas && !stPal.IsRadeon && !stPal.IsAfterburner
+                    && stPal.Bg.ToArgb() == Color.FromArgb(0x09, 0x09, 0x0B).ToArgb()
+                    && stPal.Accent.ToArgb() == Color.FromArgb(0xFF, 0x55, 0x22).ToArgb()
+                    && stPal.Text.ToArgb() == Color.FromArgb(0xF4, 0xF4, 0xF5).ToArgb();
+
+                bool sparkOk = false;
+                using (Bitmap spBmp = new Bitmap(220, 48))
+                using (Graphics g = Graphics.FromImage(spBmp))
+                {
+                    TelemetryTileControl.DrawMiniSparklineChart(g, new Rectangle(0, 0, 220, 48),
+                        new List<int> { 10, 12, 18, 14, 11, 22, 13, 12 },
+                        TelemetryTileControl.ResolveSeriesColor(1, stPal), "°C", true, stPal);
+                    sparkOk = (spBmp.Width == 220 && spBmp.Height == 48);
+                }
+
+                bool logoOk = false;
+                using (Bitmap logo7 = AppLogoRenderer.RenderConcept(7, 96))
+                {
+                    logoOk = (logo7 != null && logo7.Width == 96 && logo7.Height == 96);
+                }
+
+                bool osdSynced = false;
+                using (CapFrameXOverlayForm ov = new CapFrameXOverlayForm())
+                {
+                    OsdOverlayConfig oc = new OsdOverlayConfig { MatchTheme = true };
+                    oc.ApplyToOverlay(ov, ThemePreference.StandbyOled, true, false);
+                    osdSynced = ov.IsStandbyOledTheme && !ov.IsXmasTheme && !ov.IsRadeonTheme && !ov.IsAfterburnerTheme;
+                }
+
+                standbyThemeOk = cfgRoundTrip && palOk && sparkOk && logoOk && osdSynced;
+                standbyThemeDetail = string.Format("Cfg={0}, Pal={1}, Spark={2}, Logo7={3}, Osd={4}",
+                    cfgRoundTrip, palOk, sparkOk, logoOk, osdSynced);
+            }
+            catch (Exception ex) { standbyThemeDetail = ex.Message; }
+            finally
+            {
+                if (!string.IsNullOrEmpty(tempStandbyCfg))
+                {
+                    try { if (File.Exists(tempStandbyCfg)) File.Delete(tempStandbyCfg); } catch { }
+                    try { if (File.Exists(tempStandbyCfg + ".bak")) File.Delete(tempStandbyCfg + ".bak"); } catch { }
+                }
+            }
+            Check(standbyThemeOk,
+                "Standby OLED Theme (Obsidian/White/Vermilion Palette, Hatched Sparklines, Concept #7 Logo & OSD Sync)",
+                standbyThemeDetail);
         }
     }
 }

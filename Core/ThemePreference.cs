@@ -9,7 +9,8 @@ namespace MiniFanControl
         Light = 2,
         Radeon = 3,
         Afterburner = 4,
-        Xmas = 5
+        Xmas = 5,
+        StandbyOled = 6
     }
 
 }

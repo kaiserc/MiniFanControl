@@ -350,8 +350,8 @@ namespace MiniFanControl
             if (show)
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
-                if (_liveCanvas != null) _liveCanvas.Visible = false;
-                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_curveHintLabel != null)
                     _curveHintLabel.Text = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
@@ -362,29 +362,29 @@ namespace MiniFanControl
                 if (_showingSensorsTable && _sensorsTable != null && !_sensorsTable.IsPoppedOut)
                 {
                     if (_curveCanvas != null) _curveCanvas.Visible = false;
-                    if (_liveCanvas != null) _liveCanvas.Visible = false;
-                    if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                    if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                     _sensorsTable.Visible = true;
                     PushSensorsTableSnapshot();
                 }
-                else if (_showingPerfGraph)
+                else if (_showingPerfGraph && _perfCanvas != null && !_perfCanvas.IsPoppedOut)
                 {
                     if (_curveCanvas != null) _curveCanvas.Visible = false;
-                    if (_liveCanvas != null) _liveCanvas.Visible = false;
+                    if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
                     if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
-                    if (_perfCanvas != null) { _perfCanvas.Visible = true; _perfCanvas.Invalidate(); }
+                    _perfCanvas.Visible = true; _perfCanvas.Invalidate();
                 }
-                else if (_showingLiveTelemetry)
+                else if (_showingLiveTelemetry && _liveCanvas != null && !_liveCanvas.IsPoppedOut)
                 {
                     if (_curveCanvas != null) _curveCanvas.Visible = false;
-                    if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                     if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
-                    if (_liveCanvas != null) { _liveCanvas.Visible = true; _liveCanvas.Invalidate(); }
+                    _liveCanvas.Visible = true; _liveCanvas.Invalidate();
                 }
                 else
                 {
-                    if (_liveCanvas != null) _liveCanvas.Visible = false;
-                    if (_perfCanvas != null) _perfCanvas.Visible = false;
+                    if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                    if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                     if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                     if (_curveCanvas != null) { _curveCanvas.Visible = true; _curveCanvas.Invalidate(); }
                 }
@@ -393,6 +393,7 @@ namespace MiniFanControl
 
             UpdateCurveTabStyles();
             UpdateOsdStudioStyles();
+            UpdatePerCoreClockProbingDemand();
             InvalidateAllMetricBoxes();
             UpdateWideLayout();
         }

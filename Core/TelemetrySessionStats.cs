@@ -111,6 +111,9 @@ namespace MiniFanControl
         public int MaxRamLoad { get; private set; }
         public int MinNpuActivityPct { get; private set; }
         public int MaxNpuActivityPct { get; private set; }
+        public int NpuSampleCount { get { return _npuSampleCount; } }
+        public int MinNpuClockMhz { get; private set; }
+        public int MaxNpuClockMhz { get; private set; }
         public int MinFan1Rpm { get; private set; }
         public int MaxFan1Rpm { get; private set; }
         public int MinFan2Rpm { get; private set; }
@@ -165,6 +168,8 @@ namespace MiniFanControl
         private int _vrmTempSampleCount;
         private long _sumNpuActivityPct;
         private int _npuSampleCount;
+        private long _sumNpuClockMhz;
+        private int _npuClockCount;
         private long _sumCpuSocketTemp;
         private int _cpuSocketCount;
         private long _sumCpuClockMhz;
@@ -281,6 +286,7 @@ namespace MiniFanControl
         public List<int> GpuFanRpmHistory { get { return _gpuFanRpmHist; } }
         public double AvgVrmTemp { get { return _vrmTempSampleCount > 0 ? (double)_sumVrmTemp / _vrmTempSampleCount : 0.0; } }
         public double AvgNpuActivityPct { get { return _npuSampleCount > 0 ? (double)_sumNpuActivityPct / _npuSampleCount : 0.0; } }
+        public double AvgNpuClockMhz { get { return _npuClockCount > 0 ? (double)_sumNpuClockMhz / _npuClockCount : 0.0; } }
         public double AvgCpuSocketTemp { get { return _cpuSocketCount > 0 ? (double)_sumCpuSocketTemp / _cpuSocketCount : 0.0; } }
         public double AvgCpuClockMhz { get { return _cpuClockCount > 0 ? (double)_sumCpuClockMhz / _cpuClockCount : 0.0; } }
         public double AvgCpuPkgPowerWatts { get { return _cpuPkgPowerCount > 0 ? (double)_sumCpuPkgPower / _cpuPkgPowerCount : 0.0; } }
@@ -501,6 +507,8 @@ namespace MiniFanControl
             MaxRamLoad = 0;
             MinNpuActivityPct = int.MaxValue;
             MaxNpuActivityPct = 0;
+            MinNpuClockMhz = int.MaxValue;
+            MaxNpuClockMhz = 0;
             _sumCpuTemp = 0;
             _sumGpuTemp = 0;
             _gpuSampleCount = 0;
@@ -562,6 +570,8 @@ namespace MiniFanControl
             _vrmTempSampleCount = 0;
             _sumNpuActivityPct = 0;
             _npuSampleCount = 0;
+            _sumNpuClockMhz = 0;
+            _npuClockCount = 0;
             _cpuHist.Clear();
             _gpuHist.Clear();
             _nvmeHist.Clear();
@@ -1048,6 +1058,13 @@ namespace MiniFanControl
                 if (st.NpuActivityPct < MinNpuActivityPct) MinNpuActivityPct = st.NpuActivityPct;
                 if (st.NpuActivityPct > MaxNpuActivityPct) MaxNpuActivityPct = st.NpuActivityPct;
                 PushSample(_npuHist, st.NpuActivityPct);
+            }
+            if (st.NpuClockMhz > 0)
+            {
+                _npuClockCount++;
+                _sumNpuClockMhz += st.NpuClockMhz;
+                if (st.NpuClockMhz < MinNpuClockMhz) MinNpuClockMhz = st.NpuClockMhz;
+                if (st.NpuClockMhz > MaxNpuClockMhz) MaxNpuClockMhz = st.NpuClockMhz;
             }
 
             int ambVal = st.AmbientTemp > 0 ? st.AmbientTemp : (_ambientHist.Count > 0 ? _ambientHist[_ambientHist.Count - 1] : 0);

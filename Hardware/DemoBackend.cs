@@ -201,6 +201,8 @@ namespace MiniFanControl
                 GfxVoltageMv = 780 + (_gpuTemp - 32) * 8,
                 MemClockMhz = 2800,
                 GpuHotspotTemp = _gpuTemp + 6,
+                HasNpu = true,
+                NpuName = "AMD XDNA 2 NPU",
                 NpuClockMhz = 1600,
                 NpuActivityPct = 14,
                 RtssFps = _modeCode == 1 ? (144 + _rng.Next(-3, 4)) : (_modeCode == 2 ? 60 : (120 + _rng.Next(-2, 3))),

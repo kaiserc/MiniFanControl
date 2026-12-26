@@ -469,7 +469,7 @@ namespace MiniFanControl
             Win11VisualStyle.StyleModernButton(_copyBtn, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
             Win11VisualStyle.StyleModernButton(_popOutBtn,
                 _isPoppedOut ? pal.Accent : pal.Surface2,
-                _isPoppedOut ? (pal.IsAfterburner ? Color.Black : Color.White) : pal.Text,
+                _isPoppedOut ? pal.ActiveFg : pal.Text,
                 _isPoppedOut ? pal.Accent : pal.Border,
                 pal.IsDark || _isPoppedOut);
 
@@ -756,6 +756,20 @@ namespace MiniFanControl
                 s != null && s.SampleCount > 0 ? string.Format(CultureInfo.InvariantCulture, "{0:0.0}%", s.AvgGpuLoad) : "--",
                 SensorValueKind.Percent);
 
+            if (st.HasNpu || st.NpuActivityPct > 0 || st.NpuClockMhz > 0)
+            {
+                int npuPct = Math.Max(0, st.NpuActivityPct);
+                string npuCur = st.NpuClockMhz > 0
+                    ? string.Format(CultureInfo.InvariantCulture, "{0}% ({1} MHz)", npuPct, st.NpuClockMhz)
+                    : string.Format(CultureInfo.InvariantCulture, "{0}% (Idle)", npuPct);
+                AddRow(g, "NPU AI Engine",
+                    npuCur,
+                    (s != null && s.NpuSampleCount > 0) ? FmtInt(s.MinNpuActivityPct, "%") : "--",
+                    (s != null && s.NpuSampleCount > 0) ? FmtInt(s.MaxNpuActivityPct, "%") : "--",
+                    (s != null && s.NpuSampleCount > 0) ? string.Format(CultureInfo.InvariantCulture, "{0:0.0}%", s.AvgNpuActivityPct) : "--",
+                    SensorValueKind.Percent);
+            }
+
             // Power
             int pwrW = st.IsDiscreteGpu ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
             if (pwrW > 0)
@@ -945,15 +959,6 @@ namespace MiniFanControl
                         s != null ? FmtAvg(s.AvgVddEdcAmps, "0.0", " A") : "--",
                         SensorValueKind.Power);
                 }
-                if (st.NpuActivityPct > 0 || st.NpuClockMhz > 0)
-                {
-                    AddRow("CPU", "NPU AI Engine",
-                        string.Format(CultureInfo.InvariantCulture, "{0}% ({1} MHz)", st.NpuActivityPct, st.NpuClockMhz),
-                        s != null ? FmtInt(s.MinNpuActivityPct, "%") : "--",
-                        s != null ? FmtInt(s.MaxNpuActivityPct, "%") : "--",
-                        s != null ? FmtAvg(s.AvgNpuActivityPct, "0.0", "%") : "--",
-                        SensorValueKind.Percent);
-                }
                 AddRow("CPU", "Thermal Throttling (HTC / PROCHOT)",
                     (st.IsThermalThrottling || st.IsProchotAsserted) ? "YES" : "No",
                     "No",
@@ -1083,6 +1088,30 @@ namespace MiniFanControl
                 }
             }
             PruneEmptyGroupIfNeeded(hdr);
+
+            // 3b. NPU / AI Engine (collapsible, shown whenever NPU hardware is detected even at 0% idle)
+            if (st.HasNpu || st.NpuActivityPct > 0 || st.NpuClockMhz > 0)
+            {
+                hdr = _rows.Count;
+                string npuTitle = !string.IsNullOrEmpty(st.NpuName) ? ("NPU: " + st.NpuName) : "NPU: Ryzen AI Engine";
+                if (BeginGroup("NPU", npuTitle))
+                {
+                    int npuPct = Math.Max(0, st.NpuActivityPct);
+                    AddRow("NPU", "NPU Utilization",
+                        string.Format(CultureInfo.InvariantCulture, "{0}%", npuPct),
+                        (s != null && s.NpuSampleCount > 0) ? FmtInt(s.MinNpuActivityPct, "%") : "--",
+                        (s != null && s.NpuSampleCount > 0) ? FmtInt(s.MaxNpuActivityPct, "%") : "--",
+                        (s != null && s.NpuSampleCount > 0) ? string.Format(CultureInfo.InvariantCulture, "{0:0.0}%", s.AvgNpuActivityPct) : "--",
+                        SensorValueKind.Percent);
+                    AddRow("NPU", "NPU Clock",
+                        st.NpuClockMhz > 0 ? FmtPosInt(st.NpuClockMhz, " MHz") : "Idle (0 MHz)",
+                        s != null ? FmtPosInt(s.MinNpuClockMhz, " MHz") : "--",
+                        s != null ? FmtPosInt(s.MaxNpuClockMhz, " MHz") : "--",
+                        s != null ? FmtAvg(s.AvgNpuClockMhz, "0", " MHz") : "--",
+                        SensorValueKind.Clock);
+                }
+                PruneEmptyGroupIfNeeded(hdr);
+            }
 
             // 4. Memory (DDR4 / DDR5)
             hdr = _rows.Count;
@@ -1600,18 +1629,22 @@ namespace MiniFanControl
             Color bg = pal.IsDark ? pal.Bg : Color.White;
             Color altRowBg = pal.IsDark
                 ? Win11VisualStyle.Blend(pal.Bg, pal.Surface, 0.45f)
-                : Color.FromArgb(0xF8, 0xFA, 0xFC);
+                : (pal.IsXmas ? Color.FromArgb(0xFA, 0xFA, 0xFA) : Color.FromArgb(0xF8, 0xFA, 0xFC));
             Color groupBg = pal.IsDark
                 ? Win11VisualStyle.Blend(pal.Surface, pal.Accent, 0.14f)
-                : Color.FromArgb(0xEE, 0xF2, 0xF7);
+                : (pal.IsXmas ? Win11VisualStyle.Blend(Color.FromArgb(0xF4, 0xF4, 0xF5), pal.Accent, 0.08f) : Color.FromArgb(0xEE, 0xF2, 0xF7));
             Color colHdrBg = pal.Surface2;
             Color gridLine = pal.IsDark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(26, 0, 0, 0);
             Color hoverBg = Win11VisualStyle.Blend(bg, pal.Accent, pal.IsDark ? 0.18f : 0.10f);
-            Color deltaBg = pal.IsRadeon
-                ? Color.FromArgb(75, 0xF9, 0x73, 0x16)
-                : (pal.IsAfterburner
-                    ? Color.FromArgb(55, 0x00, 0xE6, 0x76)
-                    : (pal.IsDark ? Color.FromArgb(62, 0xF5, 0x9E, 0x0B) : Color.FromArgb(42, 0xEA, 0x58, 0x0C)));
+            Color deltaBg = pal.IsStandbyOled
+                ? Color.FromArgb(72, 0xFF, 0x55, 0x22)
+                : (pal.IsXmas
+                    ? Color.FromArgb(42, 0xDC, 0x26, 0x26)
+                    : (pal.IsRadeon
+                        ? Color.FromArgb(75, 0xF9, 0x73, 0x16)
+                        : (pal.IsAfterburner
+                            ? Color.FromArgb(55, 0x00, 0xE6, 0x76)
+                            : (pal.IsDark ? Color.FromArgb(62, 0xF5, 0x9E, 0x0B) : Color.FromArgb(42, 0xEA, 0x58, 0x0C)))));
 
             // Toolbar background
             using (SolidBrush topBr = new SolidBrush(pal.Surface))
@@ -1811,6 +1844,74 @@ namespace MiniFanControl
 
         private static Color ResolveKindColor(SensorValueKind kind, ThemePalette pal)
         {
+            if (pal.IsStandbyOled)
+            {
+                switch (kind)
+                {
+                    case SensorValueKind.Temperature:
+                    case SensorValueKind.Power:
+                    case SensorValueKind.Fps:
+                        return pal.Accent; // Signal Vermilion Orange
+                    case SensorValueKind.Clock:
+                    case SensorValueKind.Fan:
+                        return Color.FromArgb(0xE4, 0xE4, 0xE7); // Titanium Silver
+                    case SensorValueKind.Percent:
+                    case SensorValueKind.Voltage:
+                        return Color.FromArgb(0xA1, 0xA1, 0xAA); // Brushed Steel
+                    default:
+                        return pal.TextDim;
+                }
+            }
+            if (pal.IsXmas)
+            {
+                switch (kind)
+                {
+                    case SensorValueKind.Temperature:
+                    case SensorValueKind.Power:
+                    case SensorValueKind.Fps:
+                        return pal.Accent; // Crimson
+                    case SensorValueKind.Flag:
+                        return pal.TextDim;
+                    default:
+                        return pal.SecondaryAccent; // Charcoal
+                }
+            }
+            if (pal.IsAfterburner)
+            {
+                switch (kind)
+                {
+                    case SensorValueKind.Temperature:
+                    case SensorValueKind.Power:
+                        return pal.Warning; // Amber
+                    case SensorValueKind.Clock:
+                    case SensorValueKind.Percent:
+                        return pal.Accent; // Toxic Green
+                    case SensorValueKind.Fan:
+                    case SensorValueKind.Fps:
+                    case SensorValueKind.Voltage:
+                        return pal.SecondaryAccent; // Electric Cyan
+                    default:
+                        return pal.TextDim;
+                }
+            }
+            if (pal.IsRadeon)
+            {
+                switch (kind)
+                {
+                    case SensorValueKind.Temperature:
+                    case SensorValueKind.Clock:
+                        return pal.Accent; // Crimson
+                    case SensorValueKind.Power:
+                    case SensorValueKind.Voltage:
+                        return pal.SecondaryAccent; // Adrenalin Orange
+                    case SensorValueKind.Percent:
+                    case SensorValueKind.Fan:
+                    case SensorValueKind.Fps:
+                        return Color.FromArgb(0xFD, 0xA4, 0xAF); // Rose Highlight
+                    default:
+                        return pal.TextDim;
+                }
+            }
             switch (kind)
             {
                 case SensorValueKind.Temperature: return pal.IsDark ? Color.FromArgb(0xFB, 0x92, 0x3C) : Color.FromArgb(0xEA, 0x58, 0x0C);

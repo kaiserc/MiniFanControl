@@ -1558,6 +1558,18 @@ namespace MiniFanControl
                     : "⧉ Pop Out Live Sensors Table (HWiNFO64 Style)...",
                 "Detaches the live Current / Min / Max / Avg hardware sensors table into its own resizable window (ideal for a 2nd monitor).",
                 (s, e) => ToggleSensorsPopOut());
+            AddToolMenuItem(menu,
+                (_liveCanvas != null && _liveCanvas.IsPoppedOut)
+                    ? "↙ Dock Live Trend Graph Back Into Main Window"
+                    : "⧉ Pop Out Live Trend Graph...",
+                "Detaches the multi-sensor historical Live Trend chart into its own resizable floating window.",
+                (s, e) => ToggleLiveTrendPopOut());
+            AddToolMenuItem(menu,
+                (_perfCanvas != null && _perfCanvas.IsPoppedOut)
+                    ? "↙ Dock Live Performance Graph Back Into Main Window"
+                    : "⧉ Pop Out Live Performance Graph...",
+                "Detaches the real-time FPS & frametime Live Performance chart into its own resizable floating window.",
+                (s, e) => ToggleLivePerfPopOut());
             menu.Items.Add(new ToolStripSeparator());
 
             string calMenuLabel = string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate)

@@ -383,6 +383,7 @@ namespace MiniFanControl
                 overlay.IsRadeonTheme = (themePref == ThemePreference.Radeon);
                 overlay.IsAfterburnerTheme = (themePref == ThemePreference.Afterburner);
                 overlay.IsXmasTheme = (themePref == ThemePreference.Xmas);
+                overlay.IsStandbyOledTheme = (themePref == ThemePreference.StandbyOled);
             }
             overlay.ShowDriverVersion = ShowDriverVer;
             overlay.ShowClocks = ShowClocks;

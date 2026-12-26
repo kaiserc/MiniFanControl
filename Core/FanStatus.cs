@@ -42,6 +42,8 @@ namespace MiniFanControl
         public int GpuFanRpm;                 // Discrete GPU onboard fan tachometer (RPM)
         public int GpuFanPct;                 // Discrete GPU onboard fan duty (%, -1 if unsupported)
         public bool GpuFanSupported;          // True when GPU fan telemetry is reported by driver (including 0 RPM fan stop)
+        public bool HasNpu;                   // True when an AI NPU (e.g. AMD XDNA / XDNA 2) is detected on this system
+        public string NpuName;                // Detected NPU architecture label (e.g. "AMD XDNA 2 NPU")
         public int NpuClockMhz;
         public int NpuActivityPct;
         public int RtssFps;

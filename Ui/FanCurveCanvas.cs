@@ -54,6 +54,7 @@ namespace MiniFanControl
         public bool IsRadeonTheme = false;
         public bool IsAfterburnerTheme = false;
         public bool IsXmasTheme = false;
+        public bool IsStandbyOledTheme = false;
         public bool UseFahrenheit = false;
         public int ActiveSoftMaxPct = 100;
         public AcousticAvoidBand[] ActiveAvoidBands = null;
@@ -415,44 +416,52 @@ namespace MiniFanControl
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme);
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             Color bg = pal.CanvasBg;
             Color gridColor = pal.CanvasGrid;
-            Color labelColor = pal.IsHighContrast ? SystemColors.WindowText : (IsXmasTheme
-                ? Color.FromArgb(0x18, 0x18, 0x1B)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x8A, 0x96, 0xA8)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0xD6, 0xA8, 0xB4)
-                        : (IsDarkMode ? Color.FromArgb(0x94, 0x99, 0xB0) : Color.FromArgb(0x47, 0x55, 0x69)))));
+            Color labelColor = pal.IsHighContrast ? SystemColors.WindowText : (IsStandbyOledTheme
+                ? Color.FromArgb(0x8E, 0x8E, 0x93)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0x18, 0x18, 0x1B)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x8A, 0x96, 0xA8)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0xD6, 0xA8, 0xB4)
+                            : (IsDarkMode ? Color.FromArgb(0x94, 0x99, 0xB0) : Color.FromArgb(0x47, 0x55, 0x69))))));
 
-            Color apuColor = IsXmasTheme
-                ? Color.FromArgb(0xDC, 0x26, 0x26)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x00, 0xE6, 0x76)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0xF4, 0x3F, 0x5E)
-                        : (IsDarkMode ? Color.FromArgb(0x89, 0xB4, 0xFA) : Color.FromArgb(0x25, 0x63, 0xEB))));
-            Color sysColor = IsXmasTheme
-                ? Color.FromArgb(0x18, 0x18, 0x1B)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x00, 0xE5, 0xFF)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0xFB, 0x92, 0x3C)
-                        : (IsDarkMode ? Color.FromArgb(0x2D, 0xD4, 0xBF) : Color.FromArgb(0x0D, 0x94, 0x88))));
+            Color apuColor = IsStandbyOledTheme
+                ? Color.FromArgb(0xFF, 0x55, 0x22)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0xDC, 0x26, 0x26)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x00, 0xE6, 0x76)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0xF4, 0x3F, 0x5E)
+                            : (IsDarkMode ? Color.FromArgb(0x89, 0xB4, 0xFA) : Color.FromArgb(0x25, 0x63, 0xEB)))));
+            Color sysColor = IsStandbyOledTheme
+                ? Color.FromArgb(0xE4, 0xE4, 0xE7)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0x18, 0x18, 0x1B)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x00, 0xE5, 0xFF)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0xFB, 0x92, 0x3C)
+                            : (IsDarkMode ? Color.FromArgb(0x2D, 0xD4, 0xBF) : Color.FromArgb(0x0D, 0x94, 0x88)))));
 
             Color primaryColor = _editFanId >= 3 ? ActiveExtraColor : (_editFanId == 2 ? sysColor : apuColor);
             Color secondaryColor = _editFanId >= 3 ? sysColor : (_editFanId == 2 ? apuColor : sysColor);
 
-            Color fillTop = Color.FromArgb(IsXmasTheme ? 38 : (IsDarkMode ? 65 : 45), primaryColor.R, primaryColor.G, primaryColor.B);
+            Color fillTop = Color.FromArgb(IsStandbyOledTheme ? 48 : (IsXmasTheme ? 38 : (IsDarkMode ? 65 : 45)), primaryColor.R, primaryColor.G, primaryColor.B);
             Color fillBot = Color.FromArgb(5, primaryColor.R, primaryColor.G, primaryColor.B);
-            Color liveColor = IsXmasTheme
-                ? Color.FromArgb(0xDC, 0x26, 0x26)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0xFF, 0x91, 0x00)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0xFA, 0xCC, 0x15)
-                        : (IsDarkMode ? Color.FromArgb(0xA6, 0xE3, 0xA1) : Color.FromArgb(0x16, 0xA3, 0x4A))));
+            Color liveColor = IsStandbyOledTheme
+                ? Color.FromArgb(0xFF, 0x55, 0x22)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0xDC, 0x26, 0x26)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0xFF, 0x91, 0x00)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0xFA, 0xCC, 0x15)
+                            : (IsDarkMode ? Color.FromArgb(0xA6, 0xE3, 0xA1) : Color.FromArgb(0x16, 0xA3, 0x4A)))));
 
             g.Clear(bg);
             Rectangle plot = GetPlotRect();

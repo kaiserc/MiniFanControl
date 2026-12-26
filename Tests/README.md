@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (213/213 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (215/215 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 213 automated self-tests (standalone Windows build)
+# Run all 215 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 213-Test Catalog
+## Full 215-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -248,4 +248,6 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 210. **Desktop Extended Telemetry (NCT6687D-R PCH/Socket/ATX Rails, AMD RAPL Package Power, Total System Power & Mini PC Preservation)**: Verifies `NCT6687D-R` PCH (`0x106`), CPU Socket (`0x108`), and 12-bit ATX/CPU voltage rail decoding (`+12V`, `+5V`, `+3.3V`, `Vcore`, `VSOC`), PawnIO read-only RAPL MSR `0xC001029B` allowlisting and 32-bit wrap-around wattage calculation, discrete-GPU `TotalSystemPowerWatts` (`CPU + GPU + RAM + NVMe`) + GPU VRAM/Fan/Hotspot tracking, and full preservation of Mini PC APU power telemetry.
 211. **Dedicated `FPS` Tile & Pure `CHASSIS` Split (Live Perf Toggle, Tooltips, Standby & 1–6 Fan Full-Width Grid)**: Verifies `CHASSIS` never displays FPS figures even during active 3D gaming (strictly showing Ambient/PCH/VRM thermals), confirms the dedicated `FPS` tile renders live FPS, frametime, Frame Gen badge, `1%`/`0.1%` lows, Display Latency, process name, flip mode, hover tooltip, and idle `Standby` state, verifies clicking `FPS` toggles cleanly between **Live Perf** and **Live Trend** without jumping to a fan curve tab, and confirms non-overlapping full-width tile bounds across all 1–6 fan configurations.
 212. **Per-Fan Temperature `Target:` Selector, Desktop Non-NVMe Defaults & Settings Persistence**: Verifies Nuvoton desktop metadata defaults (`CPU FAN` → `CpuOnly`; `SYS FAN 2` & extra headers → `CpuGpu`, never `RamAndNvme`), validates resolution across all thermal source targets (`CpuOnly`, `GpuOnly`, `CpuGpu`, `ChassisAmbient`, `VrmOrPch`, `RamOnly`, `RamAndNvme`, `NvmeMax`, `HddMax`, `StorageMax`) while preserving Mini PC `RamAndNvme` defaults, verifies `Fan1ThermalSource`–`Fan6ThermalSource` `AppSettings` round-trip, and confirms desktop `SYS FAN 2` tile/tooltip omit `NVMe` and switch live when changing target in the non-overlapping Row 3 toolbar.
-213. **HWiNFO64-Style Live Sensors Table (`Simple`/`Full` Toggle, Collapsible Groups, Search Filter, Wide Dock & Pop-Out Window)**: Verifies `LiveSensorsTableControl` Full vs. Simple views, extended `TelemetrySessionStats` Min/Max/Avg recording (CPU boost clock, ATX `+12V`, RAPL CPU power, GPU Hotspot), group collapsing (`Cores`), live substring filtering (`+12V`), TSV clipboard export, 2-column bitmap rendering, detachable `SensorsPopOutForm` pop-out and re-docking, Wide 2-Column right-docking, and Basic/Advanced `SimpleView` auto-sync.
+213. **HWiNFO64-Style Live Sensors Table (`Simple`/`Full` Toggle, Collapsible Groups, NPU Idle Visibility, Search Filter, Wide Dock & Pop-Out Window)**: Verifies `LiveSensorsTableControl` Full vs. Simple views, extended `TelemetrySessionStats` Min/Max/Avg recording (CPU boost clock, ATX `+12V`, RAPL CPU power, GPU Hotspot), group collapsing (`Cores`), live substring filtering (`+12V`), NPU group hidden on non-NPU desktops and visible even at `0%` / `Idle (0 MHz)` when `HasNpu=true`, `EnablePerCoreClockProbingForSensorsTable` activation/deactivation, TSV clipboard export, 2-column bitmap rendering, detachable `SensorsPopOutForm` pop-out and re-docking, Wide 2-Column right-docking, and Basic/Advanced `SimpleView` auto-sync.
+214. **Live Trend & Live Perf Pop-Out Windows (Detach, Wide Fallback, Simultaneous Pop-Out, Render & Re-Dock)**: Verifies `PanelPopOutForm` detachment for `LiveTelemetryCanvas` and `LivePerformanceCanvas`, automatic Wide Mode right-pane fallback when one or both charts are popped out, simultaneous 3-window pop-out (`Live Trend` + `Live Perf` + `Sensors`) across Wide ↔ Narrow resizes without parent stealing, bitmap rendering with `↙ Dock` pills, and clean re-docking.
+215. **Standby OLED Theme (Obsidian/White/Vermilion Palette, Hatched Sparklines, Concept `#7` Logo & OSD Sync)**: Verifies `Theme=6` (`ThemePreference.StandbyOled`) `AppSettings` round-trip, `ThemePalette.Resolve` obsidian/alabaster/vermilion tokens, `TelemetryTileControl.DrawMiniSparklineChart` vertical-hatched sparkline + glowing orange endpoint rendering, `AppLogoRenderer` Concept `#7` bitmap generation, and `OsdOverlayConfig` Standby OLED synchronization.

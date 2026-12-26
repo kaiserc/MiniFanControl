@@ -38,13 +38,9 @@ namespace MiniFanControl
             card.Paint += (s, e) =>
             {
                 if (SystemInformation.HighContrast) return;
-                bool isRadeon = (_themePref == ThemePreference.Radeon);
-                bool isXmas = IsXmas;
-                Color bdr = isXmas
-                    ? XmasBlack
-                    : (isRadeon
-                        ? Color.FromArgb(0x4C, 0x18, 0x22)
-                        : (IsAb ? Color.FromArgb(0x22, 0x35, 0x2A) : (_isDarkMode ? Color.FromArgb(0x32, 0x36, 0x4C) : Color.FromArgb(0xD5, 0xDC, 0xE6))));
+                ThemePalette pal = CurrentPalette;
+                bool isXmas = pal.IsXmas;
+                Color bdr = pal.Border;
                 Win11VisualStyle.DrawRoundedCardBorder(e.Graphics, card.ClientRectangle, bdr, 8, 1f);
                 if (isXmas && card.ClientSize.Width > 120)
                 {
@@ -297,7 +293,29 @@ namespace MiniFanControl
             _showingOsdConfig = false;
             if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
 
-            // If Sensors is currently popped out in its own floating window, bring that window to front
+            // If the target monitor panel is currently popped out in its own floating window, bring that window to front
+            if (showLive && _liveCanvas != null && _liveCanvas.IsPoppedOut && _trendPopOutForm != null && !_trendPopOutForm.IsDisposed && _trendPopOutForm.Visible)
+            {
+                if (highlightMetric > 0)
+                {
+                    _highlightedMetric = highlightMetric;
+                    _liveCanvas.HighlightMetric = _highlightedMetric;
+                    _liveCanvas.Invalidate();
+                }
+                if (_trendPopOutForm.WindowState == FormWindowState.Minimized)
+                    _trendPopOutForm.WindowState = FormWindowState.Normal;
+                _trendPopOutForm.BringToFront();
+                _trendPopOutForm.Activate();
+                return;
+            }
+            if (showPerf && _perfCanvas != null && _perfCanvas.IsPoppedOut && _perfPopOutForm != null && !_perfPopOutForm.IsDisposed && _perfPopOutForm.Visible)
+            {
+                if (_perfPopOutForm.WindowState == FormWindowState.Minimized)
+                    _perfPopOutForm.WindowState = FormWindowState.Normal;
+                _perfPopOutForm.BringToFront();
+                _perfPopOutForm.Activate();
+                return;
+            }
             if (showSensors && _sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.Visible)
             {
                 if (_sensorsPopOutForm.WindowState == FormWindowState.Minimized)
@@ -340,8 +358,8 @@ namespace MiniFanControl
             if (showSensors)
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
-                if (_liveCanvas != null) _liveCanvas.Visible = false;
-                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut)
                 {
                     _sensorsTable.Visible = true;
@@ -351,9 +369,9 @@ namespace MiniFanControl
             else if (showPerf)
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
-                if (_liveCanvas != null) _liveCanvas.Visible = false;
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
-                if (_perfCanvas != null)
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut)
                 {
                     _perfCanvas.Visible = true;
                     _perfCanvas.Invalidate();
@@ -362,9 +380,9 @@ namespace MiniFanControl
             else if (showLive)
             {
                 if (_curveCanvas != null) _curveCanvas.Visible = false;
-                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
-                if (_liveCanvas != null)
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut)
                 {
                     _liveCanvas.HighlightMetric = _highlightedMetric;
                     _liveCanvas.Visible = true;
@@ -373,8 +391,8 @@ namespace MiniFanControl
             }
             else
             {
-                if (_liveCanvas != null) _liveCanvas.Visible = false;
-                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_curveCanvas != null)
                 {
@@ -388,6 +406,23 @@ namespace MiniFanControl
             UpdateCurveHint();
             InvalidateAllMetricBoxes();
             UpdateWideLayout();
+            UpdatePerCoreClockProbingDemand();
+        }
+
+        private void UpdatePerCoreClockProbingDemand()
+        {
+            bool dockedVisible = _sensorsTable != null
+                && !_sensorsTable.IsPoppedOut
+                && _sensorsTable.Visible
+                && Visible
+                && WindowState != FormWindowState.Minimized;
+            bool popOutVisible = _sensorsTable != null
+                && _sensorsTable.IsPoppedOut
+                && _sensorsPopOutForm != null
+                && !_sensorsPopOutForm.IsDisposed
+                && (_sensorsPopOutForm.Visible || _isUnitTest)
+                && _sensorsPopOutForm.WindowState != FormWindowState.Minimized;
+            CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = dockedVisible || popOutVisible;
         }
 
         private void PushSensorsTableSnapshot()
@@ -426,7 +461,7 @@ namespace MiniFanControl
             // Keep the main form showing a live chart/curve instead of an empty card
             if (_wideRightMode == 2)
             {
-                _wideRightMode = 0;
+                _wideRightMode = PickFallbackWideRightMode();
             }
             if (_showingSensorsTable)
             {
@@ -446,6 +481,133 @@ namespace MiniFanControl
                     _sensorsPopOutForm.WindowState = FormWindowState.Normal;
                 _sensorsPopOutForm.BringToFront();
             }
+            UpdatePerCoreClockProbingDemand();
+        }
+
+        private int PickFallbackWideRightMode()
+        {
+            if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) return 0;
+            if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) return 1;
+            if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) return 2;
+            return -1;
+        }
+
+        private void ToggleLiveTrendPopOut()
+        {
+            if (_liveCanvas == null) return;
+            if (_liveCanvas.IsPoppedOut)
+            {
+                RedockLiveTrend();
+                return;
+            }
+
+            if (_trendPopOutForm == null || _trendPopOutForm.IsDisposed)
+            {
+                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
+                _trendPopOutForm = new PanelPopOutForm("Live Trend", hwSummary, new Size(920, 560), () => CurrentPalette, Icon);
+                _trendPopOutForm.RedockRequested += (s, e) => RedockLiveTrend();
+            }
+
+            _liveCanvas.IsPoppedOut = true;
+            _trendPopOutForm.AttachControl(_liveCanvas);
+
+            if (_wideRightMode == 0)
+            {
+                _wideRightMode = PickFallbackWideRightMode();
+            }
+            if (_showingLiveTelemetry)
+            {
+                _showingLiveTelemetry = false;
+                SetGraphViewMode(false, false, false, 0);
+            }
+            else
+            {
+                UpdateWideLayout();
+                UpdateCurveTabStyles();
+            }
+
+            if (!_isUnitTest)
+            {
+                _trendPopOutForm.Show();
+                if (_trendPopOutForm.WindowState == FormWindowState.Minimized)
+                    _trendPopOutForm.WindowState = FormWindowState.Normal;
+                _trendPopOutForm.BringToFront();
+            }
+        }
+
+        private void RedockLiveTrend()
+        {
+            if (_liveCanvas == null) return;
+            if (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed)
+            {
+                _trendPopOutForm.DetachControl();
+                if (_trendPopOutForm.Visible) _trendPopOutForm.Hide();
+            }
+            _liveCanvas.IsPoppedOut = false;
+            _liveCanvas.Dock = DockStyle.None;
+            if (_modeCardPanel != null && _liveCanvas.Parent != _modeCardPanel)
+                _liveCanvas.Parent = _modeCardPanel;
+
+            SetGraphViewMode(true, false, false, _highlightedMetric);
+        }
+
+        private void ToggleLivePerfPopOut()
+        {
+            if (_perfCanvas == null) return;
+            if (_perfCanvas.IsPoppedOut)
+            {
+                RedockLivePerf();
+                return;
+            }
+
+            if (_perfPopOutForm == null || _perfPopOutForm.IsDisposed)
+            {
+                string hwSummary = _sysInfo != null ? _sysInfo.GetCompactSummary() : "";
+                _perfPopOutForm = new PanelPopOutForm("Live Performance", hwSummary, new Size(920, 560), () => CurrentPalette, Icon);
+                _perfPopOutForm.RedockRequested += (s, e) => RedockLivePerf();
+            }
+
+            _perfCanvas.IsPoppedOut = true;
+            _perfPopOutForm.AttachControl(_perfCanvas);
+
+            if (_wideRightMode == 1)
+            {
+                _wideRightMode = PickFallbackWideRightMode();
+            }
+            if (_showingPerfGraph)
+            {
+                _showingPerfGraph = false;
+                SetGraphViewMode(false, false, false, 0);
+            }
+            else
+            {
+                UpdateWideLayout();
+                UpdateCurveTabStyles();
+            }
+
+            if (!_isUnitTest)
+            {
+                _perfPopOutForm.Show();
+                if (_perfPopOutForm.WindowState == FormWindowState.Minimized)
+                    _perfPopOutForm.WindowState = FormWindowState.Normal;
+                _perfPopOutForm.BringToFront();
+            }
+        }
+
+        private void RedockLivePerf()
+        {
+            if (_perfCanvas == null) return;
+            if (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed)
+            {
+                _perfPopOutForm.DetachControl();
+                if (_perfPopOutForm.Visible) _perfPopOutForm.Hide();
+            }
+            _perfCanvas.IsPoppedOut = false;
+            _perfCanvas.Dock = DockStyle.None;
+            if (_modeCardPanel != null && _perfCanvas.Parent != _modeCardPanel)
+                _perfCanvas.Parent = _modeCardPanel;
+
+            SetGraphViewMode(false, true, false, 0);
         }
 
         private void RedockSensorsTable()
@@ -2012,6 +2174,7 @@ namespace MiniFanControl
                 Visible = false
             };
             _liveCanvas.ResetPeaksRequested += (s, e) => ResetSessionPeaks();
+            _liveCanvas.PopOutToggleRequested += (s, e) => ToggleLiveTrendPopOut();
             _liveCanvas.HighlightMetricChanged += (s, e) =>
             {
                 _highlightedMetric = _liveCanvas.HighlightMetric;
@@ -2041,6 +2204,7 @@ namespace MiniFanControl
                 Visible = false
             };
             _perfCanvas.ResetPeaksRequested += (s, e) => ResetSessionPeaks();
+            _perfCanvas.PopOutToggleRequested += (s, e) => ToggleLivePerfPopOut();
             modeCard.Controls.Add(_perfCanvas);
 
             _sensorsTable = new LiveSensorsTableControl
@@ -2544,6 +2708,14 @@ namespace MiniFanControl
             _wideTrendBtn.FlatAppearance.BorderSize = 0;
             _wideTrendBtn.Click += (s, e) =>
             {
+                if (_liveCanvas != null && _liveCanvas.IsPoppedOut && _trendPopOutForm != null && !_trendPopOutForm.IsDisposed)
+                {
+                    if (_trendPopOutForm.WindowState == FormWindowState.Minimized)
+                        _trendPopOutForm.WindowState = FormWindowState.Normal;
+                    _trendPopOutForm.BringToFront();
+                    _trendPopOutForm.Activate();
+                    return;
+                }
                 _wideRightMode = 0;
                 UpdateWideLayout();
                 InvalidateAllMetricBoxes();
@@ -2561,6 +2733,14 @@ namespace MiniFanControl
             _widePerfBtn.FlatAppearance.BorderSize = 0;
             _widePerfBtn.Click += (s, e) =>
             {
+                if (_perfCanvas != null && _perfCanvas.IsPoppedOut && _perfPopOutForm != null && !_perfPopOutForm.IsDisposed)
+                {
+                    if (_perfPopOutForm.WindowState == FormWindowState.Minimized)
+                        _perfPopOutForm.WindowState = FormWindowState.Normal;
+                    _perfPopOutForm.BringToFront();
+                    _perfPopOutForm.Activate();
+                    return;
+                }
                 _wideRightMode = 1;
                 UpdateWideLayout();
                 InvalidateAllMetricBoxes();
@@ -2581,6 +2761,8 @@ namespace MiniFanControl
             {
                 if (_sensorsTable != null && _sensorsTable.IsPoppedOut && _sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
                 {
+                    if (_sensorsPopOutForm.WindowState == FormWindowState.Minimized)
+                        _sensorsPopOutForm.WindowState = FormWindowState.Normal;
                     _sensorsPopOutForm.BringToFront();
                     _sensorsPopOutForm.Activate();
                     return;
@@ -2591,6 +2773,16 @@ namespace MiniFanControl
                 InvalidateAllMetricBoxes();
             };
             _wideRightPanel.Controls.Add(_wideSensorsBtn);
+
+            _wideAllPoppedOutLabel = new Label
+            {
+                Text = "All monitor views are popped out.\r\nClick any tab above to focus its window, or click ↙ Dock / close a window to re-dock.",
+                Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Visible = false,
+                UseMnemonic = false
+            };
+            _wideRightPanel.Controls.Add(_wideAllPoppedOutLabel);
             Controls.Add(_wideRightPanel);
 
             SizeChanged += (s, e) => UpdateWideLayout();
@@ -2701,12 +2893,12 @@ namespace MiniFanControl
                 _osdConfigPanel.UpdateScrollPanelHeight(canvasHeight + 1);
             }
 
-            if (_liveCanvas != null && _liveCanvas.Parent == _modeCardPanel)
+            if (_liveCanvas != null && !_liveCanvas.IsPoppedOut && _liveCanvas.Parent == _modeCardPanel)
             {
                 _liveCanvas.Location = new Point(S(8), S(42));
                 _liveCanvas.Size = new Size(S(1056), canvasHeight);
             }
-            if (_perfCanvas != null && _perfCanvas.Parent == _modeCardPanel)
+            if (_perfCanvas != null && !_perfCanvas.IsPoppedOut && _perfCanvas.Parent == _modeCardPanel)
             {
                 _perfCanvas.Location = new Point(S(8), S(42));
                 _perfCanvas.Size = new Size(S(1056), canvasHeight);
@@ -2760,18 +2952,27 @@ namespace MiniFanControl
                     UpdateCurveHint();
                 }
 
-                if (_wideRightMode == 2 && (_sensorsTable == null || _sensorsTable.IsPoppedOut))
-                    _wideRightMode = 0;
+                if ((_wideRightMode == 0 && (_liveCanvas == null || _liveCanvas.IsPoppedOut))
+                    || (_wideRightMode == 1 && (_perfCanvas == null || _perfCanvas.IsPoppedOut))
+                    || (_wideRightMode == 2 && (_sensorsTable == null || _sensorsTable.IsPoppedOut))
+                    || _wideRightMode < 0)
+                {
+                    _wideRightMode = PickFallbackWideRightMode();
+                }
 
                 Control activeRight = _wideRightMode == 2
                     ? (Control)_sensorsTable
-                    : (_wideRightMode == 1 ? (Control)_perfCanvas : (Control)_liveCanvas);
+                    : (_wideRightMode == 1
+                        ? (Control)_perfCanvas
+                        : (_wideRightMode == 0 ? (Control)_liveCanvas : null));
 
                 Control[] dockedCandidates = new Control[] { _liveCanvas, _perfCanvas, _sensorsTable };
                 for (int i = 0; i < dockedCandidates.Length; i++)
                 {
                     Control c = dockedCandidates[i];
                     if (c == null || c == activeRight) continue;
+                    if (c == _liveCanvas && _liveCanvas.IsPoppedOut) continue;
+                    if (c == _perfCanvas && _perfCanvas.IsPoppedOut) continue;
                     if (c == _sensorsTable && _sensorsTable.IsPoppedOut) continue;
                     if (c.Parent != _modeCardPanel) c.Parent = _modeCardPanel;
                     c.Visible = false;
@@ -2779,6 +2980,7 @@ namespace MiniFanControl
 
                 if (activeRight != null)
                 {
+                    if (_wideAllPoppedOutLabel != null) _wideAllPoppedOutLabel.Visible = false;
                     if (activeRight.Parent != _wideRightPanel)
                         activeRight.Parent = _wideRightPanel;
                     activeRight.Location = new Point(S(8), S(38));
@@ -2787,6 +2989,15 @@ namespace MiniFanControl
                     if (activeRight == _sensorsTable) PushSensorsTableSnapshot();
                     else activeRight.Invalidate();
                 }
+                else if (_wideAllPoppedOutLabel != null)
+                {
+                    ThemePalette pal = CurrentPalette;
+                    _wideAllPoppedOutLabel.Location = new Point(S(16), S(48));
+                    _wideAllPoppedOutLabel.Size = new Size(Math.Max(S(120), rw - S(32)), Math.Max(S(80), rh - S(64)));
+                    _wideAllPoppedOutLabel.BackColor = pal.Surface;
+                    _wideAllPoppedOutLabel.ForeColor = pal.TextDim;
+                    _wideAllPoppedOutLabel.Visible = true;
+                }
 
                 if (!_wideRightPanel.Visible) _wideRightPanel.Visible = true;
                 UpdateWideRightButtonStyles();
@@ -2794,15 +3005,22 @@ namespace MiniFanControl
             else
             {
                 if (_wideRightPanel.Visible) _wideRightPanel.Visible = false;
+                if (_wideAllPoppedOutLabel != null) _wideAllPoppedOutLabel.Visible = false;
                 // Collapse hidden wide panel bounds and reset scroll state so un-maximizing from full-screen
                 // never leaves lingering horizontal or vertical scrollbars.
                 _wideRightPanel.Bounds = new Rectangle(0, 0, 0, 0);
 
-                if (_liveCanvas.Parent != _modeCardPanel) _liveCanvas.Parent = _modeCardPanel;
-                _liveCanvas.Visible = _showingLiveTelemetry;
+                if (!_liveCanvas.IsPoppedOut)
+                {
+                    if (_liveCanvas.Parent != _modeCardPanel) _liveCanvas.Parent = _modeCardPanel;
+                    _liveCanvas.Visible = _showingLiveTelemetry;
+                }
 
-                if (_perfCanvas.Parent != _modeCardPanel) _perfCanvas.Parent = _modeCardPanel;
-                _perfCanvas.Visible = _showingPerfGraph;
+                if (!_perfCanvas.IsPoppedOut)
+                {
+                    if (_perfCanvas.Parent != _modeCardPanel) _perfCanvas.Parent = _modeCardPanel;
+                    _perfCanvas.Visible = _showingPerfGraph;
+                }
 
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut)
                 {
@@ -2818,6 +3036,7 @@ namespace MiniFanControl
                     PerformLayout();
                 }
             }
+            UpdatePerCoreClockProbingDemand();
         }
 
         private void SetBasicDashboardMode(bool basic, bool save)
@@ -2834,8 +3053,8 @@ namespace MiniFanControl
                 _showingOsdConfig = false;
                 _highlightedMetric = 0;
                 if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
-                if (_liveCanvas != null) _liveCanvas.Visible = false;
-                if (_perfCanvas != null) _perfCanvas.Visible = false;
+                if (_liveCanvas != null && !_liveCanvas.IsPoppedOut) _liveCanvas.Visible = false;
+                if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (!_showingSensorsTable && _curveCanvas != null) _curveCanvas.Visible = true;
                 SetPresetsAndCustomVisible(!_showingSensorsTable);
             }
@@ -2874,10 +3093,21 @@ namespace MiniFanControl
         {
             if (_wideTrendBtn == null || _widePerfBtn == null) return;
             ThemePalette pal = CurrentPalette;
-            Win11VisualStyle.StylePillButton(_wideTrendBtn, pal, _wideRightMode == 0);
-            Win11VisualStyle.StylePillButton(_widePerfBtn, pal, _wideRightMode == 1);
+            bool trendPop = (_liveCanvas != null && _liveCanvas.IsPoppedOut);
+            bool perfPop = (_perfCanvas != null && _perfCanvas.IsPoppedOut);
+            bool sensPop = (_sensorsTable != null && _sensorsTable.IsPoppedOut);
+            string trendTxt = trendPop ? "⧉ Live Trend" : "• Live Trend";
+            string perfTxt = perfPop ? "⧉ Live Perf" : "• Live Perf";
+            if (_wideTrendBtn.Text != trendTxt) _wideTrendBtn.Text = trendTxt;
+            if (_widePerfBtn.Text != perfTxt) _widePerfBtn.Text = perfTxt;
+            Win11VisualStyle.StylePillButton(_wideTrendBtn, pal, _wideRightMode == 0 && !trendPop);
+            Win11VisualStyle.StylePillButton(_widePerfBtn, pal, _wideRightMode == 1 && !perfPop);
             if (_wideSensorsBtn != null)
-                Win11VisualStyle.StylePillButton(_wideSensorsBtn, pal, _wideRightMode == 2);
+            {
+                string sensTxt = sensPop ? "⧉ Sensors" : "• Sensors";
+                if (_wideSensorsBtn.Text != sensTxt) _wideSensorsBtn.Text = sensTxt;
+                Win11VisualStyle.StylePillButton(_wideSensorsBtn, pal, _wideRightMode == 2 && !sensPop);
+            }
         }
 
     }

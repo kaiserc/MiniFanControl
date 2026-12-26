@@ -19,7 +19,7 @@ namespace MiniFanControl
     {
         private void DetectSystemTheme(out bool appDark, out bool taskbarDark)
         {
-            if (_themePref == ThemePreference.Dark || _themePref == ThemePreference.Radeon || _themePref == ThemePreference.Afterburner)
+            if (_themePref == ThemePreference.Dark || _themePref == ThemePreference.Radeon || _themePref == ThemePreference.Afterburner || _themePref == ThemePreference.StandbyOled)
             {
                 appDark = true;
                 taskbarDark = true;
@@ -89,6 +89,7 @@ namespace MiniFanControl
                 case ThemePreference.Afterburner: return "Theme: Afterburner ▾";
                 case ThemePreference.Light: return "Theme: Light ▾";
                 case ThemePreference.Xmas: return "❄ Theme: Xmas ▾";
+                case ThemePreference.StandbyOled: return "● Theme: Standby OLED ▾";
                 default: return string.Format("Theme: System ({0}) ▾", _isDarkMode ? "Dark" : "Light");
             }
         }
@@ -129,6 +130,8 @@ namespace MiniFanControl
                 LightBg, LightAccent, Color.FromArgb(0x94, 0xA3, 0xB8));
             AddThemeMenuItem(menu, "❄ Xmas Edition (Snow & Crimson)", ThemePreference.Xmas,
                 XmasBg, XmasRed, XmasBlack);
+            AddThemeMenuItem(menu, "● Standby OLED (Obsidian & Orange)", ThemePreference.StandbyOled,
+                Color.FromArgb(0x09, 0x09, 0x0B), Color.FromArgb(0xFF, 0x55, 0x22), Color.FromArgb(0x2E, 0x2E, 0x35));
 
             Win11VisualStyle.ApplyThemeToMenu(menu, CurrentPalette);
             _themeMenu = menu;
@@ -152,6 +155,7 @@ namespace MiniFanControl
             else if (_themePref == ThemePreference.Radeon) next = ThemePreference.Afterburner;
             else if (_themePref == ThemePreference.Afterburner) next = ThemePreference.Light;
             else if (_themePref == ThemePreference.Light) next = ThemePreference.Xmas;
+            else if (_themePref == ThemePreference.Xmas) next = ThemePreference.StandbyOled;
             else next = ThemePreference.System;
 
             SelectThemePreference(next);
@@ -185,18 +189,22 @@ namespace MiniFanControl
                 if (_perfCanvas != null) _perfCanvas.Invalidate();
                 if (_sensorsTable != null) _sensorsTable.ApplyTheme(CurrentPalette);
                 if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed) _sensorsPopOutForm.ApplyTheme();
+                if (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed) _trendPopOutForm.ApplyTheme();
+                if (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed) _perfPopOutForm.ApplyTheme();
+                if (_wideAllPoppedOutLabel != null) { ThemePalette curHcPal = CurrentPalette; _wideAllPoppedOutLabel.BackColor = curHcPal.Surface; _wideAllPoppedOutLabel.ForeColor = curHcPal.TextDim; }
                 return;
             }
 
             bool isRadeon = (_themePref == ThemePreference.Radeon);
             bool isXmas = IsXmas;
+            bool isStandby = IsStandbyOled;
             ThemePalette pal = CurrentPalette;
-            Color bg = isXmas ? XmasBg : (isRadeon ? RadeonBg : (IsAb ? AbBg : (_isDarkMode ? DarkBg : LightBg)));
-            Color surface = isXmas ? XmasSurface : (isRadeon ? RadeonSurface : (IsAb ? AbSurface : (_isDarkMode ? DarkSurface : LightSurface)));
-            Color surface2 = isXmas ? XmasSurface2 : (isRadeon ? RadeonSurface2 : (IsAb ? AbSurface2 : (_isDarkMode ? DarkSurface2 : LightSurface2)));
-            Color text = isXmas ? XmasText : (isRadeon ? RadeonText : (IsAb ? AbText : (_isDarkMode ? DarkText : LightText)));
-            Color textDim = isXmas ? XmasTextDim : (isRadeon ? RadeonTextDim : (IsAb ? AbTextDim : (_isDarkMode ? DarkTextDim : LightTextDim)));
-            Color accent = isXmas ? XmasRed : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : (IsAb ? AbGreen : (_isDarkMode ? DarkAccent : LightAccent)));
+            Color bg = pal.Bg;
+            Color surface = pal.Surface;
+            Color surface2 = pal.Surface2;
+            Color text = pal.Text;
+            Color textDim = pal.TextDim;
+            Color accent = isStandby ? pal.Accent : (isXmas ? XmasRed : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : (IsAb ? AbGreen : (_isDarkMode ? DarkAccent : LightAccent))));
 
             BackColor = bg;
             ForeColor = text;
@@ -204,7 +212,7 @@ namespace MiniFanControl
             if (_headerLogoBox != null)
             {
                 _headerLogoBox.BackColor = bg;
-                _headerLogoConceptId = isXmas ? 6 : (isRadeon ? 4 : (IsAb ? 5 : 1));
+                _headerLogoConceptId = isStandby ? 7 : (isXmas ? 6 : (isRadeon ? 4 : (IsAb ? 5 : 1)));
                 Image oldImg = _headerLogoBox.Image;
                 _headerLogoBox.Image = AppLogoRenderer.RenderConceptWithoutImpeller(_headerLogoConceptId, Math.Max(84, _headerLogoBox.Width));
                 if (oldImg != null) oldImg.Dispose();
@@ -230,11 +238,7 @@ namespace MiniFanControl
             }
             UpdateBiosPowerModeStyles(_lastActiveBiosModeCode);
 
-            Color cardBorder = isXmas
-                ? XmasBlack
-                : (isRadeon
-                    ? Color.FromArgb(0x52, 0x1A, 0x24)
-                    : (IsAb ? Color.FromArgb(0x22, 0x35, 0x2A) : (_isDarkMode ? Color.FromArgb(0x36, 0x3A, 0x52) : Color.FromArgb(0xCB, 0xD5, 0xE1))));
+            Color cardBorder = pal.Border;
 
             UpdateViewModeButtonStyle();
 
@@ -246,9 +250,9 @@ namespace MiniFanControl
             if (_themeToggleBtn != null)
             {
                 _themeToggleBtn.Text = GetThemeButtonLabel();
-                Color themeBtnBg = isXmas ? XmasRed : (isRadeon ? RadeonAccent : (IsAb ? AbGreen : surface2));
-                Color themeBtnFg = (isXmas || isRadeon) ? Color.White : (IsAb ? Color.Black : text);
-                Color themeBtnBorder = isXmas ? XmasBlack : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : (IsAb ? AbGreen : cardBorder));
+                Color themeBtnBg = isStandby ? surface2 : (isXmas ? XmasRed : (isRadeon ? RadeonAccent : (IsAb ? AbGreen : surface2)));
+                Color themeBtnFg = isStandby ? pal.Text : ((isXmas || isRadeon) ? Color.White : (IsAb ? Color.Black : text));
+                Color themeBtnBorder = isStandby ? pal.Accent : (isXmas ? XmasBlack : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : (IsAb ? AbGreen : cardBorder)));
                 Win11VisualStyle.StyleModernButton(_themeToggleBtn, themeBtnBg, themeBtnFg, themeBtnBorder, _isDarkMode || isRadeon || isXmas);
             }
 
@@ -314,19 +318,19 @@ namespace MiniFanControl
             if (_curveCanvas != null)
             {
                 _curveCanvas.IsDarkMode = _isDarkMode;
-                _curveCanvas.IsRadeonTheme = isRadeon; _curveCanvas.IsAfterburnerTheme = IsAb; _curveCanvas.IsXmasTheme = isXmas;
+                _curveCanvas.IsRadeonTheme = isRadeon; _curveCanvas.IsAfterburnerTheme = IsAb; _curveCanvas.IsXmasTheme = isXmas; _curveCanvas.IsStandbyOledTheme = isStandby;
                 _curveCanvas.Invalidate();
             }
             if (_liveCanvas != null)
             {
                 _liveCanvas.IsDarkMode = _isDarkMode;
-                _liveCanvas.IsRadeonTheme = isRadeon; _liveCanvas.IsAfterburnerTheme = IsAb; _liveCanvas.IsXmasTheme = isXmas;
+                _liveCanvas.IsRadeonTheme = isRadeon; _liveCanvas.IsAfterburnerTheme = IsAb; _liveCanvas.IsXmasTheme = isXmas; _liveCanvas.IsStandbyOledTheme = isStandby;
                 _liveCanvas.Invalidate();
             }
             if (_perfCanvas != null)
             {
                 _perfCanvas.IsDarkMode = _isDarkMode;
-                _perfCanvas.IsRadeonTheme = isRadeon; _perfCanvas.IsAfterburnerTheme = IsAb; _perfCanvas.IsXmasTheme = isXmas;
+                _perfCanvas.IsRadeonTheme = isRadeon; _perfCanvas.IsAfterburnerTheme = IsAb; _perfCanvas.IsXmasTheme = isXmas; _perfCanvas.IsStandbyOledTheme = isStandby;
                 _perfCanvas.Invalidate();
             }
             if (_sensorsTable != null)
@@ -336,6 +340,19 @@ namespace MiniFanControl
             if (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed)
             {
                 _sensorsPopOutForm.ApplyTheme();
+            }
+            if (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed)
+            {
+                _trendPopOutForm.ApplyTheme();
+            }
+            if (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed)
+            {
+                _perfPopOutForm.ApplyTheme();
+            }
+            if (_wideAllPoppedOutLabel != null)
+            {
+                _wideAllPoppedOutLabel.BackColor = surface;
+                _wideAllPoppedOutLabel.ForeColor = textDim;
             }
 
             UpdateCurveTabStyles();
@@ -423,7 +440,7 @@ namespace MiniFanControl
             }
             if (_overlayForm != null)
             {
-                _overlayForm.IsRadeonTheme = isRadeon; _overlayForm.IsAfterburnerTheme = IsAb; _overlayForm.IsXmasTheme = isXmas;
+                _overlayForm.IsRadeonTheme = isRadeon; _overlayForm.IsAfterburnerTheme = IsAb; _overlayForm.IsXmasTheme = isXmas; _overlayForm.IsStandbyOledTheme = isStandby;
                 _overlayForm.Invalidate();
             }
             UpdateOsdStudioStyles();
@@ -441,16 +458,8 @@ namespace MiniFanControl
         private void ApplyWin11WindowFrame()
         {
             if (!IsHandleCreated || IsDisposed) return;
-            bool isRadeon = (_themePref == ThemePreference.Radeon);
-            bool isXmas = IsXmas;
-            Color bg = isXmas ? XmasBg : (isRadeon ? RadeonBg : (IsAb ? AbBg : (_isDarkMode ? DarkBg : LightBg)));
-            Color text = isXmas ? XmasText : (isRadeon ? RadeonText : (IsAb ? AbText : (_isDarkMode ? DarkText : LightText)));
-            Color border = isXmas
-                ? XmasRed
-                : (isRadeon
-                    ? Color.FromArgb(0x9F, 0x12, 0x39)
-                    : (IsAb ? Color.FromArgb(0x16, 0x65, 0x34) : (_isDarkMode ? Color.FromArgb(0x3B, 0x42, 0x61) : Color.FromArgb(0xCB, 0xD5, 0xE1))));
-            Win11VisualStyle.ApplyWindowFrame(this, _isDarkMode || isRadeon || IsAb, bg, text, border);
+            ThemePalette pal = CurrentPalette;
+            Win11VisualStyle.ApplyWindowFrame(this, pal.IsDark, pal.Bg, pal.Text, pal.WindowBorder);
         }
 
     }

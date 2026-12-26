@@ -29,20 +29,39 @@ namespace MiniFanControl
         public bool IsXmasTheme { get; set; }
 
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsStandbyOledTheme { get; set; }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public bool SplitView { get; set; }
         public bool DfZoomedFrametime { get; set; }
         public bool DfCornerInset { get; set; }
         public int SampleIntervalMs { get; set; }
         private Rectangle _lastCornerInsetRect = Rectangle.Empty;
 
+        private bool _isPoppedOut = false;
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsPoppedOut
+        {
+            get { return _isPoppedOut; }
+            set
+            {
+                if (_isPoppedOut != value)
+                {
+                    _isPoppedOut = value;
+                    Invalidate();
+                }
+            }
+        }
+
         public event EventHandler ResetPeaksRequested;
+        public event EventHandler PopOutToggleRequested;
 
         private int _hoverMouseX = -1;
         private int _hoverMouseY = -1;
         private int _hoverSampleIdx = -1;
         private int _hoverPillIdx = -1;
 
-        private readonly Rectangle[] _pillRects = new Rectangle[3]; // 0: View Toggle, 1: Reset Peaks, 2: Save PNG
+        private readonly Rectangle[] _pillRects = new Rectangle[4]; // 0: View Toggle, 1: Reset Peaks, 2: Save PNG, 3: Pop Out / Dock
 
         private int _currentFtCeiling = 50;
         private int _ftCeilingHoldCounter = 0;
@@ -250,7 +269,13 @@ namespace MiniFanControl
                 {
                     if (ResetPeaksRequested != null) ResetPeaksRequested(this, EventArgs.Empty);
                 });
-                Win11VisualStyle.ApplyThemeToMenu(cm, ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme));
+                cm.Items.Add(new ToolStripSeparator());
+                cm.Items.Add(_isPoppedOut ? "↙ Dock Live Performance Back Into Main Window" : "⧉ Pop Out Live Performance Window", null, (s, args) =>
+                {
+                    EventHandler h = PopOutToggleRequested;
+                    if (h != null) h(this, EventArgs.Empty);
+                });
+                Win11VisualStyle.ApplyThemeToMenu(cm, ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme));
                 cm.Closed += (s, args) =>
                 {
                     if (IsHandleCreated && !IsDisposed)
@@ -289,6 +314,11 @@ namespace MiniFanControl
                             }
                         }
                     }
+                    else if (i == 3) // Pop Out / Dock
+                    {
+                        EventHandler h = PopOutToggleRequested;
+                        if (h != null) h(this, EventArgs.Empty);
+                    }
                     return;
                 }
             }
@@ -300,15 +330,17 @@ namespace MiniFanControl
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-            Color bg = IsXmasTheme ? Color.White
+            Color bg = IsStandbyOledTheme ? Color.FromArgb(0x0B, 0x0B, 0x0D)
+                : (IsXmasTheme ? Color.White
                 : (IsRadeonTheme ? Color.FromArgb(0x10, 0x08, 0x0A)
                 : (IsAfterburnerTheme ? Color.FromArgb(0x11, 0x14, 0x18)
-                : (IsDarkMode ? Color.FromArgb(0x11, 0x11, 0x1B) : Color.FromArgb(0xF8, 0xFA, 0xFC))));
+                : (IsDarkMode ? Color.FromArgb(0x11, 0x11, 0x1B) : Color.FromArgb(0xF8, 0xFA, 0xFC)))));
 
-            Color borderCol = IsXmasTheme ? Color.FromArgb(0x27, 0x27, 0x2A)
+            Color borderCol = IsStandbyOledTheme ? Color.FromArgb(0x26, 0x26, 0x2B)
+                : (IsXmasTheme ? Color.FromArgb(0x27, 0x27, 0x2A)
                 : (IsRadeonTheme ? Color.FromArgb(0x60, 0xED, 0x1C, 0x24)
                 : (IsAfterburnerTheme ? Color.FromArgb(0x60, 0x00, 0xE5, 0xFF)
-                : (IsDarkMode ? Color.FromArgb(0x31, 0x32, 0x44) : Color.FromArgb(0xCB, 0xD5, 0xE1))));
+                : (IsDarkMode ? Color.FromArgb(0x31, 0x32, 0x44) : Color.FromArgb(0xCB, 0xD5, 0xE1)))));
 
             using (SolidBrush bgBr = new SolidBrush(bg))
             {
@@ -416,25 +448,45 @@ namespace MiniFanControl
                     ? "⏱ RTSS Active (Desktop / Idle)"
                     : (Status.EtwLatencyActive ? "⏱ ETW Active (Hook-Free)" : "⏱ RTSS / ETW Standby"));
 
-            Color textCol = IsXmasTheme ? Color.FromArgb(0x09, 0x09, 0x0B)
+            Color textCol = IsStandbyOledTheme ? Color.FromArgb(0xF4, 0xF4, 0xF5)
+                : (IsXmasTheme ? Color.FromArgb(0x09, 0x09, 0x0B)
                 : (IsRadeonTheme ? Color.FromArgb(0xFD, 0xBA, 0x74)
                 : (IsAfterburnerTheme ? Color.FromArgb(0x00, 0xE5, 0xFF)
-                : (IsDarkMode ? Color.FromArgb(0xCD, 0xD6, 0xF4) : Color.FromArgb(0x0F, 0x17, 0x2A))));
+                : (IsDarkMode ? Color.FromArgb(0xCD, 0xD6, 0xF4) : Color.FromArgb(0x0F, 0x17, 0x2A)))));
 
-            Color dimCol = IsDarkMode ? Color.FromArgb(0x94, 0xA3, 0xB8) : Color.FromArgb(0x64, 0x74, 0x8B);
-            Color dotCol = isGameActive ? Color.FromArgb(0x22, 0xC5, 0x5E) : (Status.RtssRunning ? Color.FromArgb(0xF5, 0x9E, 0x0B) : Color.FromArgb(0x94, 0xA3, 0xB8));
+            Color dimCol = IsStandbyOledTheme ? Color.FromArgb(0x8E, 0x8E, 0x93)
+                : (IsDarkMode ? Color.FromArgb(0x94, 0xA3, 0xB8) : Color.FromArgb(0x64, 0x74, 0x8B));
+            Color dotCol = isGameActive ? (IsStandbyOledTheme ? Color.FromArgb(0xFF, 0x55, 0x22) : Color.FromArgb(0x22, 0xC5, 0x5E)) : (Status.RtssRunning ? Color.FromArgb(0xF5, 0x9E, 0x0B) : Color.FromArgb(0x94, 0xA3, 0xB8));
 
             // 1. Lay out & draw Right-aligned Action Pills FIRST so we know the exact safe boundary (rightLimit)
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             int pillY = 7;
             int pillH = 22;
             int rightX = Width - 8;
 
+            Color popAccent = _isPoppedOut
+                ? (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner ? pal.Accent : Color.FromArgb(0x22, 0xC5, 0x5E))
+                : (pal.IsStandbyOled ? pal.SecondaryAccent : (pal.IsXmas || pal.IsRadeon || pal.IsAfterburner ? pal.Accent : Color.FromArgb(0x38, 0xBD, 0xF8)));
+            Color pngAccent = (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner) ? pal.SecondaryAccent : Color.FromArgb(0x22, 0xD3, 0xEE);
+            Color resetAccent = (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner) ? pal.Warning : Color.FromArgb(0xF5, 0x9E, 0x0B);
+            Color viewAccent = (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner)
+                ? pal.Accent
+                : ((SplitView && (DfZoomedFrametime || DfCornerInset)) ? Color.FromArgb(0x22, 0xD3, 0xEE) : Color.FromArgb(0x38, 0xBD, 0xF8));
+
+            string popTxt = _isPoppedOut ? "↙ Dock" : "⧉ Pop Out";
+            Size popSz = TextRenderer.MeasureText(g, popTxt, FontPill, new Size(120, 20), TextFormatFlags.NoPadding);
+            int popW = popSz.Width + 14;
+            rightX -= popW;
+            _pillRects[3] = new Rectangle(rightX, pillY, popW, pillH);
+            DrawActionPill(g, _pillRects[3], popTxt, _isPoppedOut, popAccent, _hoverPillIdx == 3);
+
+            rightX -= 6;
             string pngTxt = "💾 Snapshot";
             Size pngSz = TextRenderer.MeasureText(g, pngTxt, FontPill, new Size(120, 20), TextFormatFlags.NoPadding);
             int pngW = pngSz.Width + 14;
             rightX -= pngW;
             _pillRects[2] = new Rectangle(rightX, pillY, pngW, pillH);
-            DrawActionPill(g, _pillRects[2], pngTxt, false, Color.FromArgb(0x22, 0xD3, 0xEE), _hoverPillIdx == 2);
+            DrawActionPill(g, _pillRects[2], pngTxt, false, pngAccent, _hoverPillIdx == 2);
 
             rightX -= 6;
             string resetTxt = "↺ Reset";
@@ -442,7 +494,7 @@ namespace MiniFanControl
             int resetW = resetSz.Width + 14;
             rightX -= resetW;
             _pillRects[1] = new Rectangle(rightX, pillY, resetW, pillH);
-            DrawActionPill(g, _pillRects[1], resetTxt, false, Color.FromArgb(0xF5, 0x9E, 0x0B), _hoverPillIdx == 1);
+            DrawActionPill(g, _pillRects[1], resetTxt, false, resetAccent, _hoverPillIdx == 1);
 
             rightX -= 6;
             string viewTxt = !SplitView ? "◰ Combined" : (DfCornerInset ? "◰ DF Corner" : (DfZoomedFrametime ? "🔍 DF Zoom" : "◫ Split (DF)"));
@@ -450,7 +502,6 @@ namespace MiniFanControl
             int viewW = viewSz.Width + 14;
             rightX -= viewW;
             _pillRects[0] = new Rectangle(rightX, pillY, viewW, pillH);
-            Color viewAccent = (SplitView && (DfZoomedFrametime || DfCornerInset)) ? Color.FromArgb(0x22, 0xD3, 0xEE) : Color.FromArgb(0x38, 0xBD, 0xF8);
             DrawActionPill(g, _pillRects[0], viewTxt, true, viewAccent, _hoverPillIdx == 0);
 
             int leftLimit = rightX - 10;
@@ -548,14 +599,15 @@ namespace MiniFanControl
 
         private void DrawActionPill(Graphics g, Rectangle rect, string text, bool isHighlighted, Color accent, bool isHovered = false)
         {
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             Color pillBg = isHighlighted
                 ? Color.FromArgb(isHovered ? 68 : 42, accent.R, accent.G, accent.B)
                 : (isHovered
-                    ? Color.FromArgb(IsDarkMode ? 45 : 32, accent.R, accent.G, accent.B)
-                    : (IsDarkMode ? Color.FromArgb(0x18, 0x18, 0x25) : Color.FromArgb(0xE2, 0xE8, 0xF0)));
+                    ? Color.FromArgb(pal.IsDark ? 45 : 32, accent.R, accent.G, accent.B)
+                    : pal.Surface2);
 
-            Color pillBorder = (isHighlighted || isHovered) ? accent : (IsDarkMode ? Color.FromArgb(0x45, 0x47, 0x5A) : Color.FromArgb(0xCB, 0xD5, 0xE1));
-            Color pillText = (isHighlighted || isHovered) ? (IsDarkMode ? Color.White : Color.Black) : (IsDarkMode ? Color.FromArgb(0xCD, 0xD6, 0xF4) : Color.FromArgb(0x33, 0x41, 0x55));
+            Color pillBorder = (isHighlighted || isHovered) ? accent : pal.Border;
+            Color pillText = (isHighlighted || isHovered) ? (pal.IsDark ? Color.White : Color.Black) : pal.Text;
 
             using (SolidBrush bgBr = new SolidBrush(pillBg))
             {
@@ -567,12 +619,13 @@ namespace MiniFanControl
 
         private void DrawDfFrametimeSection(Graphics g, Rectangle rect, bool compactCorner = false)
         {
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             Color cardFill = compactCorner
-                ? (IsDarkMode ? Color.FromArgb(232, 0x10, 0x12, 0x1C) : Color.FromArgb(240, 0xFA, 0xFA, 0xFC))
-                : (IsDarkMode ? Color.FromArgb(0x14, 0x14, 0x20) : Color.FromArgb(0xFA, 0xFA, 0xFC));
+                ? Color.FromArgb(pal.IsDark ? 236 : 242, pal.TileBg)
+                : (pal.IsDark ? pal.TileBg : pal.CanvasBg);
             Color cardBorder = compactCorner
-                ? (IsDarkMode ? Color.FromArgb(170, 0x22, 0xD3, 0xEE) : Color.FromArgb(180, 0x02, 0x84, 0xC7))
-                : (IsDarkMode ? Color.FromArgb(0x28, 0x2A, 0x36) : Color.FromArgb(0xE2, 0xE8, 0xF0));
+                ? Color.FromArgb(175, pal.Accent)
+                : pal.Border;
             using (SolidBrush cardBr = new SolidBrush(cardFill))
             using (Pen bPen = new Pen(cardBorder, compactCorner ? 1.2f : 1f))
             {
@@ -754,8 +807,9 @@ namespace MiniFanControl
 
         private void DrawDfFramerateSection(Graphics g, Rectangle rect)
         {
-            using (SolidBrush cardBr = new SolidBrush(IsDarkMode ? Color.FromArgb(0x14, 0x14, 0x20) : Color.FromArgb(0xFA, 0xFA, 0xFC)))
-            using (Pen bPen = new Pen(IsDarkMode ? Color.FromArgb(0x28, 0x2A, 0x36) : Color.FromArgb(0xE2, 0xE8, 0xF0), 1f))
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
+            using (SolidBrush cardBr = new SolidBrush(pal.IsDark ? pal.TileBg : pal.CanvasBg))
+            using (Pen bPen = new Pen(pal.Border, 1f))
             {
                 g.FillRectangle(cardBr, rect);
                 g.DrawRectangle(bPen, rect);
@@ -1014,8 +1068,9 @@ namespace MiniFanControl
 
         private void DrawCombinedPerformanceSection(Graphics g, Rectangle rect)
         {
-            using (SolidBrush cardBr = new SolidBrush(IsDarkMode ? Color.FromArgb(0x14, 0x14, 0x20) : Color.FromArgb(0xFA, 0xFA, 0xFC)))
-            using (Pen bPen = new Pen(IsDarkMode ? Color.FromArgb(0x28, 0x2A, 0x36) : Color.FromArgb(0xE2, 0xE8, 0xF0), 1f))
+            ThemePalette pal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
+            using (SolidBrush cardBr = new SolidBrush(pal.IsDark ? pal.TileBg : pal.CanvasBg))
+            using (Pen bPen = new Pen(pal.Border, 1f))
             {
                 g.FillRectangle(cardBr, rect);
                 g.DrawRectangle(bPen, rect);
@@ -1025,7 +1080,8 @@ namespace MiniFanControl
             double curFt = Status.RtssFrametimeMs > 0 ? Status.RtssFrametimeMs : (curFps > 0 ? (1000.0 / curFps) : 0.0);
 
             string hdr = string.Format("COMBINED PERFORMANCE TIMELINE  •  LIVE: {0} FPS  •  FRAMETIME: {1:0.0} ms", curFps, curFt);
-            TextRenderer.DrawText(g, hdr, FontHeader, new Point(rect.X + 8, rect.Y + 4), Color.FromArgb(0x38, 0xBD, 0xF8), TextFormatFlags.NoPadding);
+            Color hdrCol = (pal.IsStandbyOled || pal.IsXmas || pal.IsRadeon || pal.IsAfterburner) ? pal.Accent : Color.FromArgb(0x38, 0xBD, 0xF8);
+            TextRenderer.DrawText(g, hdr, FontHeader, new Point(rect.X + 8, rect.Y + 4), hdrCol, TextFormatFlags.NoPadding);
 
             Rectangle plot = new Rectangle(rect.X + 44, rect.Y + 22, Math.Max(20, rect.Width - 92), Math.Max(10, rect.Height - 30));
 

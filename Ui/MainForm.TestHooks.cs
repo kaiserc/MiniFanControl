@@ -40,8 +40,12 @@ namespace MiniFanControl
         internal Button TestWideSensorsBtn { get { return _wideSensorsBtn; } }
         internal LiveSensorsTableControl TestSensorsTable { get { return _sensorsTable; } }
         internal SensorsPopOutForm TestSensorsPopOutForm { get { return _sensorsPopOutForm; } }
+        internal PanelPopOutForm TestTrendPopOutForm { get { return _trendPopOutForm; } }
+        internal PanelPopOutForm TestPerfPopOutForm { get { return _perfPopOutForm; } }
         internal void TestSetSensorsViewMode(bool show) { SetGraphViewMode(false, false, show, 0); }
         internal void TestToggleSensorsPopOut() { ToggleSensorsPopOut(); }
+        internal void TestToggleLiveTrendPopOut() { ToggleLiveTrendPopOut(); }
+        internal void TestToggleLivePerfPopOut() { ToggleLivePerfPopOut(); }
         internal Panel TestModeCardPanel { get { return _modeCardPanel; } }
         internal Panel TestWideRightPanel { get { return _wideRightPanel; } }
         internal Panel TestFanCardPanel { get { return _fanCardPanel; } }
@@ -107,6 +111,8 @@ namespace MiniFanControl
                 pal.Text,
                 pal.TextDim,
                 pal.Danger);
+            if (_sensorsTable != null && (_sensorsTable.Visible || _sensorsTable.IsPoppedOut))
+                PushSensorsTableSnapshot();
         }
         internal void TestSetVisibleExtraFanCount(int count)
         {

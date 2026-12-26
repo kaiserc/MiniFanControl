@@ -33,6 +33,8 @@ namespace MiniFanControl
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public bool IsXmasTheme { get; set; }
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsStandbyOledTheme { get; set; }
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public bool HasDualFans { get; set; }
 
         // 0 = All / Default (CPU), 1 = Highlight CPU Temp, 2 = Highlight iGPU Temp, 3 = Highlight Power W, 7 = RAM, 8 = FCLK, 9 = Ambient
@@ -61,14 +63,30 @@ namespace MiniFanControl
         public bool IsPaused = false;
         public bool ShowRamPower { get { return ShowRam; } set { ShowRam = value; } }
 
+        private bool _isPoppedOut = false;
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsPoppedOut
+        {
+            get { return _isPoppedOut; }
+            set
+            {
+                if (_isPoppedOut != value)
+                {
+                    _isPoppedOut = value;
+                    Invalidate();
+                }
+            }
+        }
+
         public event EventHandler ResetPeaksRequested;
         public event EventHandler HighlightMetricChanged;
         public event EventHandler TrendVisibilityChanged;
+        public event EventHandler PopOutToggleRequested;
 
         private int _hoverSampleIdx = -1;
         private int _hoverMouseX = -1;
         private int _hoverPillIdx = -1;
-        private readonly Rectangle[] _pillRects = new Rectangle[20]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6, 19: Discrete GPU Fan RPM
+        private readonly Rectangle[] _pillRects = new Rectangle[21]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6, 19: Discrete GPU Fan RPM, 20: Pop Out / Dock
         private TelemetrySessionStats _pausedSnapshot;
 
         private static TelemetrySessionStats CaptureSnapshot(TelemetrySessionStats src)
@@ -277,7 +295,13 @@ namespace MiniFanControl
                     _pausedSnapshot = null;
                     if (ResetPeaksRequested != null) ResetPeaksRequested(this, EventArgs.Empty);
                 });
-                Win11VisualStyle.ApplyThemeToMenu(cm, ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme));
+                cm.Items.Add(new ToolStripSeparator());
+                cm.Items.Add(_isPoppedOut ? "↙ Dock Live Trend Back Into Main Window" : "⧉ Pop Out Live Trend Window", null, (s, args) =>
+                {
+                    EventHandler h = PopOutToggleRequested;
+                    if (h != null) h(this, EventArgs.Empty);
+                });
+                Win11VisualStyle.ApplyThemeToMenu(cm, ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme));
                 cm.Closed += (s, args) =>
                 {
                     if (IsHandleCreated && !IsDisposed)
@@ -291,7 +315,13 @@ namespace MiniFanControl
 
             if (e.Button != MouseButtons.Left) return;
 
-            // 1. Priority check for Action & Quick-Filter Pills (Pause, Auto-Zoom, Reset, All, Temps, Cool)
+            // 1. Priority check for Action & Quick-Filter Pills (Pop Out/Dock, Pause, Auto-Zoom, Reset, All, Temps, Cool)
+            if (_pillRects[20].Width > 0 && _pillRects[20].Contains(e.Location))
+            {
+                EventHandler h = PopOutToggleRequested;
+                if (h != null) h(this, EventArgs.Empty);
+                return;
+            }
             if (_pillRects[11].Width > 0 && _pillRects[11].Contains(e.Location))
             {
                 TogglePause();
@@ -647,17 +677,18 @@ namespace MiniFanControl
             bool hovered = (_hoverPillIdx == idx);
             int radius = Math.Max(3, DpiScaler.Scale(4, sc));
 
+            ThemePalette pillPal = ThemePalette.ResolveFromFlags(IsDarkMode, IsRadeonTheme, IsAfterburnerTheme, IsXmasTheme, IsStandbyOledTheme);
             Color pillBg = !active
-                ? (IsDarkMode ? Color.FromArgb(0x1E, 0x1E, 0x2A) : Color.FromArgb(0xE2, 0xE8, 0xF0))
+                ? pillPal.Surface2
                 : (highlighted
-                    ? Color.FromArgb(IsDarkMode ? 88 : 56, seriesColor)
-                    : Color.FromArgb(hovered ? (IsDarkMode ? 54 : 36) : (IsDarkMode ? 32 : 22), seriesColor));
+                    ? Color.FromArgb(pillPal.IsDark ? 88 : 56, seriesColor)
+                    : Color.FromArgb(hovered ? (pillPal.IsDark ? 54 : 36) : (pillPal.IsDark ? 32 : 22), seriesColor));
             Color borderCol = !active
-                ? (hovered ? seriesColor : (IsDarkMode ? Color.FromArgb(0x38, 0x3A, 0x4C) : Color.FromArgb(0xCB, 0xD5, 0xE1)))
+                ? (hovered ? seriesColor : pillPal.Border)
                 : ((highlighted || hovered) ? seriesColor : Color.FromArgb(140, seriesColor));
             Color textCol = !active
-                ? (IsDarkMode ? Color.FromArgb(0x6C, 0x70, 0x86) : Color.FromArgb(0x94, 0xA3, 0xB8))
-                : (IsDarkMode ? Color.White : Color.Black);
+                ? pillPal.TextDim
+                : (pillPal.IsDark ? Color.White : Color.Black);
 
             using (SolidBrush bgBr = new SolidBrush(pillBg))
             {
@@ -694,27 +725,33 @@ namespace MiniFanControl
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            Color bg = IsXmasTheme
-                ? Color.White
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x13, 0x15, 0x19)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0x16, 0x0A, 0x0E)
-                        : (IsDarkMode ? Color.FromArgb(0x16, 0x16, 0x22) : Color.FromArgb(0xF8, 0xFA, 0xFC))));
-            Color gridColor = IsXmasTheme
-                ? Color.FromArgb(0xE4, 0xE4, 0xE7)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x28, 0x30, 0x3A)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0x42, 0x1C, 0x26)
-                        : (IsDarkMode ? Color.FromArgb(0x2D, 0x2F, 0x42) : Color.FromArgb(0xE2, 0xE8, 0xF0))));
-            Color labelColor = IsXmasTheme
-                ? Color.FromArgb(0x18, 0x18, 0x1B)
-                : (IsAfterburnerTheme
-                    ? Color.FromArgb(0x8A, 0x96, 0xA8)
-                    : (IsRadeonTheme
-                        ? Color.FromArgb(0xD6, 0xA8, 0xB4)
-                        : (IsDarkMode ? Color.FromArgb(0x94, 0x99, 0xB0) : Color.FromArgb(0x47, 0x55, 0x69))));
+            Color bg = IsStandbyOledTheme
+                ? Color.FromArgb(0x0B, 0x0B, 0x0D)
+                : (IsXmasTheme
+                    ? Color.White
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x13, 0x15, 0x19)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0x16, 0x0A, 0x0E)
+                            : (IsDarkMode ? Color.FromArgb(0x16, 0x16, 0x22) : Color.FromArgb(0xF8, 0xFA, 0xFC)))));
+            Color gridColor = IsStandbyOledTheme
+                ? Color.FromArgb(0x1E, 0x1E, 0x24)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0xE4, 0xE4, 0xE7)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x28, 0x30, 0x3A)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0x42, 0x1C, 0x26)
+                            : (IsDarkMode ? Color.FromArgb(0x2D, 0x2F, 0x42) : Color.FromArgb(0xE2, 0xE8, 0xF0)))));
+            Color labelColor = IsStandbyOledTheme
+                ? Color.FromArgb(0x8E, 0x8E, 0x93)
+                : (IsXmasTheme
+                    ? Color.FromArgb(0x18, 0x18, 0x1B)
+                    : (IsAfterburnerTheme
+                        ? Color.FromArgb(0x8A, 0x96, 0xA8)
+                        : (IsRadeonTheme
+                            ? Color.FromArgb(0xD6, 0xA8, 0xB4)
+                            : (IsDarkMode ? Color.FromArgb(0x94, 0x99, 0xB0) : Color.FromArgb(0x47, 0x55, 0x69)))));
 
             Color cpuColor = IsXmasTheme
                 ? Color.FromArgb(0xDC, 0x26, 0x26)
@@ -796,6 +833,7 @@ namespace MiniFanControl
             bool isTempsPreset = ShowCpu && ShowGpu && ShowRam && ShowNvme && !ShowPower && !ShowApuRpm && !ShowSysRpm;
             bool isCoolPreset = !ShowCpu && !ShowGpu && !ShowRam && !ShowNvme && ShowPower && ShowApuRpm;
 
+            string popOutTxt = _isPoppedOut ? "↙ Dock" : "⧉ Pop Out";
             string resetTxt = "Reset";
             string autoZoomTxt = AutoScale ? "Auto-Zoom" : "0–100";
             string pauseTxt = IsPaused ? "▶ Live" : "⏸ Pause";
@@ -803,6 +841,7 @@ namespace MiniFanControl
             string tempsTxt = "Temps";
             string allTxt = "All";
 
+            int popOutW = MeasurePillWidth(g, popOutTxt, _isPoppedOut, sc);
             int resetW = MeasurePillWidth(g, resetTxt, false, sc);
             int autoZoomW = MeasurePillWidth(g, autoZoomTxt, AutoScale, sc);
             int pauseW = MeasurePillWidth(g, pauseTxt, IsPaused, sc);
@@ -810,7 +849,8 @@ namespace MiniFanControl
             int tempsW = MeasurePillWidth(g, tempsTxt, isTempsPreset, sc);
             int allW = MeasurePillWidth(g, allTxt, isAllPreset, sc);
 
-            int resetX = Width - resetW - DpiScaler.Scale(6, sc);
+            int popOutX = Width - popOutW - DpiScaler.Scale(6, sc);
+            int resetX = popOutX - resetW - pillGap;
             int autoZoomX = resetX - autoZoomW - pillGap;
             int pauseX = autoZoomX - pauseW - pillGap;
             int coolX = pauseX - coolW - groupGap;
@@ -818,6 +858,8 @@ namespace MiniFanControl
             int allX = tempsX - allW - pillGap;
             int actionLimit = allX - groupGap;
 
+            Color popOutColor = _isPoppedOut ? (IsStandbyOledTheme ? Color.FromArgb(0xFF, 0x55, 0x22) : Color.FromArgb(0x22, 0xC5, 0x5E)) : labelColor;
+            DrawLegendPillAt(g, 20, popOutX, row1Y, popOutW, pillH, sc, popOutTxt, popOutColor, true, _isPoppedOut);
             DrawLegendPillAt(g, 10, resetX, row1Y, resetW, pillH, sc, resetTxt, labelColor, true, false);
             DrawLegendPillAt(g, 9, autoZoomX, row1Y, autoZoomW, pillH, sc, autoZoomTxt, labelColor, true, AutoScale);
             DrawLegendPillAt(g, 11, pauseX, row1Y, pauseW, pillH, sc, pauseTxt, IsPaused ? pwrColor : labelColor, true, IsPaused);

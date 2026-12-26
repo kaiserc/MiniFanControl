@@ -727,25 +727,28 @@ namespace MiniFanControl
             ThemePalette pal = CurrentPalette;
             bool isRadeon = pal.IsRadeon;
             bool isXmas = pal.IsXmas;
+            bool isStandby = pal.IsStandbyOled;
             Color apuAccent = pal.Accent;
             Color sysAccent = pal.SecondaryAccent;
-            Color liveAccent = isXmas
-                ? ((_highlightedMetric == 1 || _highlightedMetric == 3 || _highlightedMetric == 4 || _highlightedMetric == 6) ? XmasRed : XmasBlack)
-                : (_highlightedMetric == 2
-                    ? (isRadeon ? Color.FromArgb(0x38, 0xBD, 0xF8) : Color.FromArgb(0x22, 0xC5, 0x5E))
-                    : (_highlightedMetric == 6
-                        ? (_isDarkMode ? Color.FromArgb(0x22, 0xD3, 0xEE) : Color.FromArgb(0x08, 0x91, 0xB2))
-                        : (_highlightedMetric == 3
-                            ? (isRadeon ? RadeonOrange : Color.FromArgb(0xF5, 0x9E, 0x0B))
-                            : (_highlightedMetric == 7
-                                ? Color.FromArgb(0x81, 0x8C, 0xF8)
-                                : (_highlightedMetric == 4
-                                    ? Color.FromArgb(0xC0, 0x84, 0xFC)
-                                    : (_highlightedMetric == 5
-                                        ? Color.FromArgb(0x2D, 0xD4, 0xBF)
-                                        : apuAccent))))));
+            Color liveAccent = isStandby
+                ? pal.Accent
+                : (isXmas
+                    ? ((_highlightedMetric == 1 || _highlightedMetric == 3 || _highlightedMetric == 4 || _highlightedMetric == 6) ? XmasRed : XmasBlack)
+                    : (_highlightedMetric == 2
+                        ? (isRadeon ? Color.FromArgb(0x38, 0xBD, 0xF8) : Color.FromArgb(0x22, 0xC5, 0x5E))
+                        : (_highlightedMetric == 6
+                            ? (_isDarkMode ? Color.FromArgb(0x22, 0xD3, 0xEE) : Color.FromArgb(0x08, 0x91, 0xB2))
+                            : (_highlightedMetric == 3
+                                ? (isRadeon ? RadeonOrange : Color.FromArgb(0xF5, 0x9E, 0x0B))
+                                : (_highlightedMetric == 7
+                                    ? Color.FromArgb(0x81, 0x8C, 0xF8)
+                                    : (_highlightedMetric == 4
+                                        ? Color.FromArgb(0xC0, 0x84, 0xFC)
+                                        : (_highlightedMetric == 5
+                                            ? Color.FromArgb(0x2D, 0xD4, 0xBF)
+                                            : apuAccent)))))));
             Color activeFg = pal.ActiveFg;
-            Color liveFg = isXmas ? Color.White : ((_highlightedMetric == 2 || _highlightedMetric == 3 || _highlightedMetric == 6 || _highlightedMetric == 7) ? Color.Black : activeFg);
+            Color liveFg = isStandby ? activeFg : (isXmas ? Color.White : ((_highlightedMetric == 2 || _highlightedMetric == 3 || _highlightedMetric == 6 || _highlightedMetric == 7) ? Color.Black : activeFg));
 
             bool osdActive = _showingOsdConfig;
             bool sensorsActive = !osdActive && _showingSensorsTable;
@@ -756,14 +759,21 @@ namespace MiniFanControl
 
             if (_tabLiveGraphBtn != null)
             {
+                string liveTxt = (_liveCanvas != null && _liveCanvas.IsPoppedOut) ? "⧉ Live Trend" : "● Live Trend";
+                if (_tabLiveGraphBtn.Text != liveTxt) _tabLiveGraphBtn.Text = liveTxt;
                 Win11VisualStyle.StylePillButton(_tabLiveGraphBtn, pal, liveActive, liveAccent, liveFg);
                 Font f = liveActive ? TabFontBold : TabFontRegular;
                 if (_tabLiveGraphBtn.Font != f) _tabLiveGraphBtn.Font = f;
             }
             if (_tabPerfGraphBtn != null)
             {
-                Color perfAcc = isXmas ? XmasRed : Color.FromArgb(0x22, 0xD3, 0xEE);
-                Color perfFg = isXmas ? Color.White : Color.Black;
+                string perfTxt = (_perfCanvas != null && _perfCanvas.IsPoppedOut) ? "⧉ Live Perf" : "● Live Perf";
+                if (_tabPerfGraphBtn.Text != perfTxt) _tabPerfGraphBtn.Text = perfTxt;
+                Color perfAcc = isStandby ? pal.Accent
+                    : (isXmas ? XmasRed
+                    : (isRadeon ? pal.SecondaryAccent
+                    : (pal.IsAfterburner ? pal.SecondaryAccent : Color.FromArgb(0x22, 0xD3, 0xEE))));
+                Color perfFg = isStandby ? activeFg : ((isXmas || isRadeon) ? Color.White : Color.Black);
                 Win11VisualStyle.StylePillButton(_tabPerfGraphBtn, pal, perfActive, perfAcc, perfFg);
                 Font f = perfActive ? TabFontBold : TabFontRegular;
                 if (_tabPerfGraphBtn.Font != f) _tabPerfGraphBtn.Font = f;
@@ -772,8 +782,11 @@ namespace MiniFanControl
             {
                 string sensTxt = (_sensorsTable != null && _sensorsTable.IsPoppedOut) ? "⧉ Sensors" : "● Sensors";
                 if (_tabSensorsBtn.Text != sensTxt) _tabSensorsBtn.Text = sensTxt;
-                Color sensAcc = isXmas ? XmasRed : Color.FromArgb(0xF5, 0x9E, 0x0B);
-                Color sensFg = isXmas ? Color.White : Color.Black;
+                Color sensAcc = isStandby ? pal.Accent
+                    : (isXmas ? XmasRed
+                    : (isRadeon ? pal.Accent
+                    : (pal.IsAfterburner ? pal.Accent : Color.FromArgb(0xF5, 0x9E, 0x0B))));
+                Color sensFg = isStandby ? activeFg : ((isXmas || isRadeon) ? Color.White : Color.Black);
                 Win11VisualStyle.StylePillButton(_tabSensorsBtn, pal, sensorsActive, sensAcc, sensFg);
                 Font f = sensorsActive ? TabFontBold : TabFontRegular;
                 if (_tabSensorsBtn.Font != f) _tabSensorsBtn.Font = f;
@@ -793,8 +806,8 @@ namespace MiniFanControl
                 Button exBtn = _tabExtraCurveBtns[e];
                 if (exBtn == null || !exBtn.Visible) continue;
                 bool exActive = !osdActive && !sensorsActive && !perfActive && !liveActive && _curveCanvas.EditFanId == (3 + e);
-                Color exAcc = TelemetryTileControl.ResolveSeriesColor(10 + e, pal);
-                Color exFg = pal.IsAfterburner ? Color.Black : Color.White;
+                Color exAcc = isStandby ? pal.SecondaryAccent : TelemetryTileControl.ResolveSeriesColor(10 + e, pal);
+                Color exFg = (pal.IsAfterburner || isStandby) ? Color.Black : Color.White;
                 Win11VisualStyle.StylePillButton(exBtn, pal, exActive, exAcc, exFg);
                 Font f = exActive ? TabFontBold : TabFontRegular;
                 if (exBtn.Font != f) exBtn.Font = f;
@@ -878,28 +891,27 @@ namespace MiniFanControl
                     _extraFanSliders[e].FloorThreshold = FanCurveProfile.GetMinSpinPct(3 + e);
             }
             if (_calibBadgeLabel == null) return;
-            bool isRadeon = (_themePref == ThemePreference.Radeon);
-            bool isXmas = IsXmas;
-            _calibBadgeLabel.BackColor = isXmas ? XmasBg : (isRadeon ? RadeonBg : (IsAb ? AbBg : (_isDarkMode ? DarkBg : LightBg)));
+            ThemePalette pal = CurrentPalette;
+            _calibBadgeLabel.BackColor = pal.Bg;
             if (IsReadOnlyMonitoringMode)
             {
                 _calibBadgeLabel.Text = "👁️ Safe Read-Only Monitoring (Fan writes disabled)";
-                _calibBadgeLabel.ForeColor = isXmas ? XmasTextDim : (isRadeon ? RadeonTextDim : (_isDarkMode ? DarkTextDim : LightTextDim));
+                _calibBadgeLabel.ForeColor = pal.TextDim;
                 return;
             }
             bool isCalibrated, isStale;
             _calibBadgeLabel.Text = FanCurveProfile.FormatCalibrationStatusBadge(_hasDualFans, out isCalibrated, out isStale);
             if (!isCalibrated)
             {
-                _calibBadgeLabel.ForeColor = isXmas ? XmasTextDim : (isRadeon ? RadeonTextDim : (_isDarkMode ? DarkTextDim : LightTextDim));
+                _calibBadgeLabel.ForeColor = pal.TextDim;
             }
             else if (isStale)
             {
-                _calibBadgeLabel.ForeColor = isXmas ? XmasRed : (_isDarkMode ? Color.FromArgb(0xFB, 0xBF, 0x24) : Color.FromArgb(0xB4, 0x53, 0x09));
+                _calibBadgeLabel.ForeColor = pal.Warning;
             }
             else
             {
-                _calibBadgeLabel.ForeColor = isXmas ? XmasRedDeep : (_isDarkMode ? Color.FromArgb(0x4A, 0xDE, 0x80) : Color.FromArgb(0x15, 0x80, 0x3D));
+                _calibBadgeLabel.ForeColor = pal.Success;
             }
         }
 

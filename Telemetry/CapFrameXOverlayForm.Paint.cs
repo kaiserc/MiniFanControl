@@ -24,17 +24,18 @@ namespace MiniFanControl
                 int rowH = _effectiveRowHeight > 0 ? _effectiveRowHeight : (int)Math.Round((showSpark ? 25 : 21) * sc);
 
                 bool oled = OledSafeMode;
-                bool xmas = !oled && IsXmasTheme;
-                bool radeon = !oled && !xmas && ((MatchAppTheme && IsRadeonTheme) || (!MatchAppTheme && IsRadeonTheme));
-                bool afterburner = !oled && !xmas && ((MatchAppTheme && IsAfterburnerTheme) || (!MatchAppTheme && IsAfterburnerTheme));
-                Color bg = oled ? Color.FromArgb(6, 6, 8) : (xmas ? OsdBgXmas : (afterburner ? OsdBgAfterburner : (radeon ? OsdBgRadeon : OsdBgDark)));
-                Color border = oled ? Color.FromArgb(24, 24, 28) : (xmas ? OsdBorderXmas : (afterburner ? OsdBorderAfterburner : (radeon ? OsdBorderRadeon : OsdBorderDark)));
-                Color accentCol = oled ? Color.FromArgb(0x9E, 0x89, 0x62) : (xmas ? XmasRed : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxAmber)));
-                Color cpuCol = oled ? Color.FromArgb(0xA4, 0xAE, 0xB8) : (xmas ? XmasBlack : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxCyan)));
-                Color gpuCol = oled ? Color.FromArgb(0x9A, 0xAD, 0x9E) : (xmas ? XmasRedDeep : (afterburner ? AbCyan : (radeon ? CfxCyan : CfxGreen)));
-                Color pwrCol = oled ? Color.FromArgb(0xB2, 0xA2, 0x7A) : (xmas ? XmasRed : (afterburner ? AbAmber : CfxYellow));
-                Color apuCol = oled ? Color.FromArgb(0xA0, 0x9A, 0xB2) : (xmas ? XmasRed : (afterburner ? AbGreen : CfxViolet));
-                Color sysCol = oled ? Color.FromArgb(0x8E, 0xA8, 0xA8) : (xmas ? XmasBlack : (afterburner ? AbCyan : CfxTeal));
+                bool standby = !oled && IsStandbyOledTheme;
+                bool xmas = !oled && !standby && IsXmasTheme;
+                bool radeon = !oled && !standby && !xmas && ((MatchAppTheme && IsRadeonTheme) || (!MatchAppTheme && IsRadeonTheme));
+                bool afterburner = !oled && !standby && !xmas && ((MatchAppTheme && IsAfterburnerTheme) || (!MatchAppTheme && IsAfterburnerTheme));
+                Color bg = oled ? Color.FromArgb(6, 6, 8) : (standby ? Color.FromArgb(0x09, 0x09, 0x0B) : (xmas ? OsdBgXmas : (afterburner ? OsdBgAfterburner : (radeon ? OsdBgRadeon : OsdBgDark))));
+                Color border = oled ? Color.FromArgb(24, 24, 28) : (standby ? Color.FromArgb(0x26, 0x26, 0x2B) : (xmas ? OsdBorderXmas : (afterburner ? OsdBorderAfterburner : (radeon ? OsdBorderRadeon : OsdBorderDark))));
+                Color accentCol = oled ? Color.FromArgb(0x9E, 0x89, 0x62) : (standby ? Color.FromArgb(0xFF, 0x55, 0x22) : (xmas ? XmasRed : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxAmber))));
+                Color cpuCol = oled ? Color.FromArgb(0xA4, 0xAE, 0xB8) : (standby ? Color.FromArgb(0xF4, 0xF4, 0xF5) : (xmas ? XmasBlack : (afterburner ? AbGreen : (radeon ? CfxRuby : CfxCyan))));
+                Color gpuCol = oled ? Color.FromArgb(0x9A, 0xAD, 0x9E) : (standby ? Color.FromArgb(0xD4, 0xD4, 0xD8) : (xmas ? XmasRedDeep : (afterburner ? AbCyan : (radeon ? CfxCyan : CfxGreen))));
+                Color pwrCol = oled ? Color.FromArgb(0xB2, 0xA2, 0x7A) : (standby ? Color.FromArgb(0xFF, 0x55, 0x22) : (xmas ? XmasRed : (afterburner ? AbAmber : CfxYellow)));
+                Color apuCol = oled ? Color.FromArgb(0xA0, 0x9A, 0xB2) : (standby ? Color.FromArgb(0xE4, 0xE4, 0xE7) : (xmas ? XmasRed : (afterburner ? AbGreen : CfxViolet)));
+                Color sysCol = oled ? Color.FromArgb(0x8E, 0xA8, 0xA8) : (standby ? Color.FromArgb(0xA1, 0xA1, 0xAA) : (xmas ? XmasBlack : (afterburner ? AbCyan : CfxTeal)));
 
             g.Clear(bg);
 

@@ -6,7 +6,7 @@ namespace MiniFanControl
 {
     /// <summary>
     /// Centralized color palette for all MiniFanControl themes (Dark, Light, AMD Radeon,
-    /// MSI Afterburner, Xmas Edition, and Windows High Contrast).
+    /// MSI Afterburner, Xmas Edition, Standby OLED, and Windows High Contrast).
     /// Eliminates duplicated theme ternaries across forms, tooltips, dialogs, menus, and canvases.
     /// </summary>
     public sealed class ThemePalette
@@ -37,6 +37,7 @@ namespace MiniFanControl
         public bool IsRadeon;
         public bool IsAfterburner;
         public bool IsXmas;
+        public bool IsStandbyOled;
         public bool IsHighContrast;
 
         public static ThemePalette Resolve(ThemePreference pref, bool systemDark)
@@ -71,6 +72,40 @@ namespace MiniFanControl
                     IsAfterburner = false,
                     IsXmas = false,
                     IsHighContrast = true
+                };
+            }
+
+            if (pref == ThemePreference.StandbyOled)
+            {
+                return new ThemePalette
+                {
+                    Bg = Color.FromArgb(0x09, 0x09, 0x0B),
+                    Surface = Color.FromArgb(0x11, 0x11, 0x13),
+                    Surface2 = Color.FromArgb(0x1A, 0x1A, 0x1E),
+                    TileBg = Color.FromArgb(0x0C, 0x0C, 0x0E),
+                    Border = Color.FromArgb(0x26, 0x26, 0x2B),
+                    TileBorder = Color.FromArgb(0x20, 0x20, 0x25),
+                    WindowBorder = Color.FromArgb(0x2E, 0x2E, 0x35),
+                    Text = Color.FromArgb(0xF4, 0xF4, 0xF5),
+                    TextDim = Color.FromArgb(0x8E, 0x8E, 0x93),
+                    Accent = Color.FromArgb(0xFF, 0x55, 0x22),
+                    SecondaryAccent = Color.FromArgb(0xE4, 0xE4, 0xE7),
+                    ActiveFg = Color.FromArgb(0x09, 0x09, 0x0B),
+                    TileTitleFg = Color.FromArgb(0x8E, 0x8E, 0x93),
+                    TileValueFg = Color.FromArgb(0xF4, 0xF4, 0xF5),
+                    TooltipBg = Color.FromArgb(0x0E, 0x0E, 0x10),
+                    TooltipBorder = Color.FromArgb(0xFF, 0x55, 0x22),
+                    CanvasBg = Color.FromArgb(0x0B, 0x0B, 0x0D),
+                    CanvasGrid = Color.FromArgb(0x1E, 0x1E, 0x24),
+                    Danger = Color.FromArgb(0xEF, 0x44, 0x44),
+                    Warning = Color.FromArgb(0xFF, 0x55, 0x22),
+                    Success = Color.FromArgb(0x4A, 0xDE, 0x80),
+                    IsDark = true,
+                    IsRadeon = false,
+                    IsAfterburner = false,
+                    IsXmas = false,
+                    IsStandbyOled = true,
+                    IsHighContrast = false
                 };
             }
 
@@ -238,8 +273,9 @@ namespace MiniFanControl
             };
         }
 
-        public static ThemePalette ResolveFromFlags(bool isDark, bool isRadeon, bool isAfterburner, bool isXmas)
+        public static ThemePalette ResolveFromFlags(bool isDark, bool isRadeon, bool isAfterburner, bool isXmas, bool isStandbyOled = false)
         {
+            if (isStandbyOled) return Resolve(ThemePreference.StandbyOled, true);
             if (isXmas) return Resolve(ThemePreference.Xmas, false);
             if (isRadeon) return Resolve(ThemePreference.Radeon, true);
             if (isAfterburner) return Resolve(ThemePreference.Afterburner, true);

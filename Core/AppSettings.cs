@@ -705,7 +705,7 @@ namespace MiniFanControl
                     if (arr.Length > 0) { LoadedExtraMaxRpm = arr; validEntries++; }
                 }
                 else if (k == "LastCalibratedDate") { LoadedLastCalibratedDate = v; validEntries++; }
-                else if (k == "Theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= 0 && intVal <= 5)
+                else if (k == "Theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal) && intVal >= 0 && intVal <= 6)
                 {
                     ThemePref = (ThemePreference)intVal;
                     validEntries++;

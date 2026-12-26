@@ -230,13 +230,14 @@ MiniFanControl features a custom high-contrast interface designed for maximum re
 - **Subtitle**: Displays active EC register mapping profile, system-wide mutex state, and architecture.
 - **Basic / Advanced Mode Toggle (`◉ Basic` / `✦ Advanced`)**: 1-click progressive disclosure switch — **Basic Mode** simplifies the dashboard to hero tiles for **CPU + all active fans** plus prominent **Calibrate Fans** and **Auto-Tune** controls, while **Advanced Mode** reveals the full silicon, storage, power, chassis, and dedicated **FPS** telemetry grid, Live Trend, Live Perf, OSD Studio, and manual PWM sliders.
 - **Tools & Drivers ▾ Dropdown**: Quick access to fan calibration, 1-click versioned curve JSON import/export (`profiles/curves/`), hardware probe exporter, demo simulation mode, global hotkeys toggle, and official GMKtec/AMD driver download pages.
-- **Theme Switcher**: Cycles through six carefully tuned themes (matching the `Theme` setting `0..5`):
+- **Theme Switcher**: Cycles through seven carefully tuned themes (matching the `Theme` setting `0..6`):
   - **System Auto**: Automatically follows Windows light/dark system preference.
   - **Dark**: High-contrast slate and midnight blue for low-light environments.
   - **Light**: Crisp alabaster with bold slate accents.
   - **AMD Radeon Crimson**: Ruby red / crimson theme inspired by AMD Adrenalin software.
   - **Afterburner**: Carbon-dark neon green telemetry theme inspired by classic GPU tuning utilities.
   - **Xmas Edition**: Festive snow-white, charcoal, and crimson holiday theme.
+  - **Standby OLED (Obsidian & Orange)**: Minimalist matte obsidian black, alabaster white, and signal vermilion-orange theme with vertical-hatched monochrome sparklines, glowing orange live endpoint dots, and a matched Standby OLED In-Game OSD.
 
 ### The High-Density Telemetry Gauge Boxes & Sparklines
 The top status card features high-density live hardware telemetry gauge boxes:
@@ -300,12 +301,13 @@ Click the **`Live Trend`** tab at the top of the curve card to switch to the ful
 - Features dual vertical axes: Left axis (0–100 for °C and Watts), Right axis (0–3000 RPM for fan speeds).
 - Click any **Legend Pill** or top status box to spotlight that metric with an emphasized stroke while dimming other lines.
 - Hover over any point on the timeline to inspect the exact historical data cursor.
+- **Detachable Pop-Out Window (`⧉ Pop Out`)**: Click **`⧉ Pop Out`** on the top-right ribbon (or right-click / use **Tools & Drivers**) to detach **Live Trend** into its own resizable Always-On-Top window. Clicking any dashboard telemetry tile while popped out brings the window forward and spotlights that metric.
 
 ### Live Hardware Sensors Table (HWiNFO64 Style & Pop-Out Window)
 Click the **`● Sensors`** tab (available in both Basic and Advanced Mode, and as **`• Sensors`** in Wide 2-Column Mode) to view every collected hardware metric in a live **`Sensor | Current | Min | Max | Avg`** table:
-- **Simple / Full Toggle**: Switch directly in the table header between a compact **Simple** summary (default in Basic Mode) and a collapsible **Full** HWiNFO64-style sensor tree covering CPU & Per-Core Clocks/Usage, GPU/iGPU, DDR4/DDR5 Memory, NVMe/SATA Storage, Motherboard & ATX/DC Voltage Rails, Cooling Fans & Targets, and PresentMon/FPS Latencies (default in Advanced Mode).
-- **2-Column Split & Search Filter**: Automatically splits into 2 side-by-side columns when the viewport is wide enough (full-width tab or popped-out window, controlled via `Cols: Auto / 1 / 2`), with an instant live search filter (`+12V`, `VRM`, `Core`, `NVMe`, etc.), **Pause**, **Reset**, and **Copy** (TSV clipboard export).
-- **Detachable Pop-Out Window (`⧉ Pop Out`)**: Detach the live sensors table into its own resizable window with an **Always on top** toggle — ideal for a second monitor. Closing the window or clicking **`↙ Dock`** returns it cleanly to the main dashboard.
+- **Simple / Full Toggle**: Switch directly in the table header between a compact **Simple** summary (default in Basic Mode) and a collapsible **Full** HWiNFO64-style sensor tree covering CPU & live Per-Core Boost Clocks/Usage (Zen5/Zen5c & Intel P/E), GPU/iGPU, **AMD XDNA / XDNA 2 NPU** (Utilization & Clock, visible even at `0%` idle on Ryzen AI hardware), DDR4/DDR5 Memory, NVMe/SATA Storage, Motherboard & ATX/DC Voltage Rails, Cooling Fans & Targets, and PresentMon/FPS Latencies (default in Advanced Mode).
+- **2-Column Split & Search Filter**: Automatically splits into 2 side-by-side columns when the viewport is wide enough (full-width tab or popped-out window, controlled via `Cols: Auto / 1 / 2`), with an instant live search filter (`+12V`, `VRM`, `Core`, `NPU`, `NVMe`, etc.), **Pause**, **Reset**, and **Copy** (TSV clipboard export).
+- **Detachable Pop-Out Window (`⧉ Pop Out`)**: Detach the live sensors table into its own resizable window with an **Always on top** toggle — ideal for a second monitor (can be popped out simultaneously alongside **Live Trend** and **Live Perf**). Closing the window or clicking **`↙ Dock`** returns it cleanly to the main dashboard.
 
 ### Live Performance & Digital Foundry Frametime Analysis
 Click the **`Perf`** tab to switch to the dedicated Digital Foundry twin-graph stutter analysis view:
@@ -316,7 +318,7 @@ Click the **`Perf`** tab to switch to the dedicated Digital Foundry twin-graph s
 
 - **Twin Visualizers**: Simultaneous real-time graphs for `FRAME-TIME (MS)` (jitter and frame pacing) and `FRAME-RATE (FPS)` (dynamic ceiling ladder).
 - **Anti-Poisoning Startup Protection**: Rejects initial loading hitches and hitch spikes so 0.1% low calculations reflect true gameplay pacing.
-- **One-Click Timeline Snapshot & Export**: Export high-resolution PNG reports or scrub back 180 seconds across the live gameplay history directly from the `Perf` tab.
+- **One-Click Timeline Snapshot, Export & Pop-Out (`⧉ Pop Out`)**: Export high-resolution PNG reports, scrub back 180 seconds across live gameplay history, or click **`⧉ Pop Out`** on the ribbon to detach **Live Perf** into its own resizable Always-On-Top monitor window.
 
 ### Manual Fan Override & Fan Sliders
 The **Manual Fan Control** card provides independent Win11-style `ModernSlider` controls for both fans (with an amber rail segment marking your calibrated Anti-Stall Floor dead-zone):
@@ -686,7 +688,7 @@ MiniFanControl atomically persists user preferences, calibrated fan thresholds, 
 | `RefreshIntervalMs`| Integer | `1000` | Telemetry polling rate in milliseconds (`100`–`10000`) |
 | `RestoreAutoOnExit`| Integer | `1` | `1` = Restore native BIOS EC control (`0x00`) on exit/crash, `0` = Retain last manual setting |
 | `EnableHotkeys` | Integer | `1` | `1` = Enable global hotkeys (`Ctrl+Alt+F9` overlay, `Ctrl+Alt+F10..F12` modes) |
-| `Theme` | Integer | `0` | `0` = System Auto, `1` = Dark, `2` = Light, `3` = AMD Radeon Crimson, `4` = Afterburner, `5` = Xmas Edition (White/Black/Red) |
+| `Theme` | Integer | `0` | `0` = System Auto, `1` = Dark, `2` = Light, `3` = AMD Radeon Crimson, `4` = Afterburner, `5` = Xmas Edition (White/Black/Red), `6` = Standby OLED (Obsidian & Orange) |
 | `ShowCpuTray` / `ShowGpuTray` | Integer | `1` | Show live CPU / iGPU temperature badge icons in Windows system tray |
 | `AutoPauseForAntiCheat` | Integer | `0` | Opt-in EAC / BattlEye / Vanguard auto-pause & ordered BIOS-Auto handoff |
 | `EnableSlewRateLimiting` | Integer | `0` | Opt-in smooth acoustic slew-rate limiting (emergency ≥90°C tripwire always exempt) |

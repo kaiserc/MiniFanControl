@@ -102,6 +102,29 @@ namespace MiniFanControl
         private bool _isSimulatedMode = false;
         private int _lastValidCpuClockMhz = 0;
         private DateTime _lastValidCpuClockUtc = DateTime.MinValue;
+
+        /// <summary>
+        /// Resolves the reported package Peak Core Boost Clock (MHz).
+        /// When live per-core hardware clocks (PawnIO APERF/MPERF or Windows PDH) are available,
+        /// promotes the peak active core clock over AMD ADL's SMU package-average PMLOG_CLK_CPUCLK
+        /// so Peak Core Boost Clock matches the highest boosting core (e.g. 5150 MHz on Zen5)
+        /// and remains consistent with the per-core rows.
+        /// </summary>
+        public static int ResolveEffectivePackageCpuClockMhz(int packageClockMhz, CpuCoreTelemetry cpuCores)
+        {
+            if (cpuCores.IsAvailable && cpuCores.CoreClocksMhz != null
+                && (packageClockMhz <= 0 || cpuCores.HasLiveClocks))
+            {
+                int peakCoreClk = 0;
+                for (int ci = 0; ci < cpuCores.CoreClocksMhz.Length; ci++)
+                {
+                    if (cpuCores.CoreClocksMhz[ci] > peakCoreClk)
+                        peakCoreClk = cpuCores.CoreClocksMhz[ci];
+                }
+                if (peakCoreClk > 0) return peakCoreClk;
+            }
+            return packageClockMhz;
+        }
         public bool IsSimulatedMode { get { return _isSimulatedMode; } }
         private readonly byte[] _simulatedEcRegs = new byte[EC_SIZE];
         private readonly byte[] _simulatedSioRegs = new byte[256];
@@ -1270,7 +1293,7 @@ namespace MiniFanControl
                 }
             }
 
-            int adlTemp = 0, adlCpuTemp = 0, adlPowerWatts = 0, cpuPwr = 0, gfxPwr = 0, socPwr = 0, pwrLim = 0, cpuClk = 0, gfxClk = 0, gfxAct = 0, gfxVolt = 0, memClk = 0, hotspot = 0, npuClk = 0, npuAct = 0;
+            int adlTemp = 0, adlCpuTemp = 0, adlPowerWatts = 0, cpuPwr = 0, gfxPwr = 0, socPwr = 0, pwrLim = 0, cpuClk = 0, gfxClk = 0, gfxAct = 0, gfxVolt = 0, memClk = 0, hotspot = 0, npuClk = 0, npuAct = -1;
             int adlFclk = 0, adlGfxCurr = 0, adlSocCurr = 0;
             int gpuMemTemp = 0, gpuFanRpm = 0, gpuFanPct = -1;
             bool gpuFanSupported = false;
@@ -1455,16 +1478,7 @@ namespace MiniFanControl
                         && NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
                         && PawnIoDriver.HasAmdSmnModule;
                     cpuCores = CpuCoreSensor.Sample(cpuClk, allowReadOnlyMsrClocks, true);
-                    if (cpuClk <= 0 && cpuCores.IsAvailable && cpuCores.CoreClocksMhz != null)
-                    {
-                        int peakCoreClk = 0;
-                        for (int ci = 0; ci < cpuCores.CoreClocksMhz.Length; ci++)
-                        {
-                            if (cpuCores.CoreClocksMhz[ci] > peakCoreClk)
-                                peakCoreClk = cpuCores.CoreClocksMhz[ci];
-                        }
-                        if (peakCoreClk > 0) cpuClk = peakCoreClk;
-                    }
+                    cpuClk = ResolveEffectivePackageCpuClockMhz(cpuClk, cpuCores);
                     if (cpuClk > 0)
                     {
                         _lastValidCpuClockMhz = cpuClk;
@@ -1614,8 +1628,10 @@ namespace MiniFanControl
                 GpuFanRpm = gpuFanRpm,
                 GpuFanPct = gpuFanPct,
                 GpuFanSupported = gpuFanSupported,
+                HasNpu = AmdAdlGpuSensor.HasNpuHardware || npuClk > 0 || npuAct > 0,
+                NpuName = AmdAdlGpuSensor.NpuHardwareName,
                 NpuClockMhz = npuClk,
-                NpuActivityPct = npuAct,
+                NpuActivityPct = (AmdAdlGpuSensor.HasNpuHardware || npuClk > 0) ? Math.Max(0, npuAct) : npuAct,
                 RtssFps = rtss.IsAvailable ? rtss.Fps : (etw.HasLiveFrames && etw.Fps > 0 ? etw.Fps : -1),
                 RtssRunning = rtss.IsRtssRunning,
                 RtssFrametimeMs = rtss.IsAvailable ? rtss.FrametimeMs : (etw.HasLiveFrames ? etw.FrametimeMs : 0.0),

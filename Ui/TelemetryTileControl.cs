@@ -397,6 +397,49 @@ namespace MiniFanControl
         public static Color ResolveSeriesColor(int chartKind, ThemePalette pal)
         {
             if (pal == null) pal = ThemePalette.Resolve(ThemePreference.Dark, true);
+            if (pal.IsStandbyOled)
+            {
+                switch (chartKind)
+                {
+                    case 3:
+                        return pal.Accent; // Signal Vermilion Orange for Power
+                    case 15:
+                        return pal.Accent; // Signal Vermilion Orange for FPS
+                    case 1:
+                    case 2:
+                    case 4:
+                        return Color.FromArgb(0xE4, 0xE4, 0xE7); // Crisp Titanium Silver
+                    case 5:
+                    case 6:
+                    case 7:
+                    case 9:
+                        return Color.FromArgb(0xB4, 0xB4, 0xBC); // Brushed Neutral Steel
+                    default:
+                        return Color.FromArgb(0xD4, 0xD4, 0xD8);
+                }
+            }
+            if (pal.IsAfterburner)
+            {
+                switch (chartKind)
+                {
+                    case 1:
+                    case 4:
+                        return pal.Accent; // Toxic Green (#00E676)
+                    case 2:
+                    case 5:
+                    case 6:
+                    case 15:
+                        return pal.SecondaryAccent; // Electric Cyan (#00E5FF)
+                    case 3:
+                        return pal.Warning; // Amber (#FF9100)
+                    case 7:
+                        return Color.FromArgb(0x34, 0xD3, 0x99);
+                    case 9:
+                        return Color.FromArgb(0x8A, 0x96, 0xA8);
+                    default:
+                        return pal.Accent;
+                }
+            }
             if (pal.IsXmas)
             {
                 switch (chartKind)
@@ -462,12 +505,24 @@ namespace MiniFanControl
             if (pal == null) pal = ThemePalette.Resolve(ThemePreference.Dark, true);
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            Color chartBg = pal.IsRadeon
-                ? Color.FromArgb(0x0D, 0x06, 0x08)
-                : (pal.IsDark ? Color.FromArgb(0x11, 0x11, 0x1B) : Color.FromArgb(0xF1, 0xF5, 0xF9));
-            Color gridCol = pal.IsRadeon
-                ? Color.FromArgb(55, 0xED, 0x1C, 0x24)
-                : (pal.IsDark ? Color.FromArgb(45, 255, 255, 255) : Color.FromArgb(45, 0, 0, 0));
+            Color chartBg = pal.IsStandbyOled
+                ? Color.FromArgb(0x0B, 0x0B, 0x0D)
+                : (pal.IsAfterburner
+                    ? Color.FromArgb(0x0D, 0x10, 0x14)
+                    : (pal.IsRadeon
+                        ? Color.FromArgb(0x0D, 0x06, 0x08)
+                        : (pal.IsXmas
+                            ? Color.FromArgb(0xFA, 0xFA, 0xFA)
+                            : (pal.IsDark ? Color.FromArgb(0x11, 0x11, 0x1B) : Color.FromArgb(0xF1, 0xF5, 0xF9)))));
+            Color gridCol = pal.IsStandbyOled
+                ? Color.FromArgb(36, 255, 255, 255)
+                : (pal.IsAfterburner
+                    ? Color.FromArgb(42, 0x00, 0xE6, 0x76)
+                    : (pal.IsRadeon
+                        ? Color.FromArgb(55, 0xED, 0x1C, 0x24)
+                        : (pal.IsXmas
+                            ? Color.FromArgb(35, 0x18, 0x18, 0x1B)
+                            : (pal.IsDark ? Color.FromArgb(45, 255, 255, 255) : Color.FromArgb(45, 0, 0, 0)))));
 
             if (showLabels)
             {
@@ -536,26 +591,76 @@ namespace MiniFanControl
             poly[pts.Length] = new PointF(pts[pts.Length - 1].X, rect.Bottom - 1);
             poly[pts.Length + 1] = new PointF(pts[0].X, rect.Bottom - 1);
 
-            using (LinearGradientBrush fillBr = new LinearGradientBrush(
-                new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height)),
-                Color.FromArgb(showLabels ? 115 : 85, lineColor),
-                Color.FromArgb(8, lineColor),
-                LinearGradientMode.Vertical))
+            if (pal.IsStandbyOled)
             {
-                g.FillPolygon(fillBr, poly);
-            }
+                // Industrial OLED aesthetic: crisp monochrome silver trace + vertical hatch bars + glowing vermilion endpoint dot
+                Color strokeCol = Color.FromArgb(0xE4, 0xE4, 0xE7);
+                using (LinearGradientBrush fillBr = new LinearGradientBrush(
+                    new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height)),
+                    Color.FromArgb(showLabels ? 52 : 38, 0xA1, 0xA1, 0xAA),
+                    Color.FromArgb(4, 0xA1, 0xA1, 0xAA),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPolygon(fillBr, poly);
+                }
 
-            using (Pen linePen = new Pen(lineColor, showLabels ? 1.8f : 1.4f))
-            {
-                linePen.LineJoin = LineJoin.Round;
-                g.DrawLines(linePen, pts);
-            }
+                // Precision vertical hatch ticks clipped strictly beneath the sparkline curve
+                using (GraphicsPath areaPath = new GraphicsPath())
+                {
+                    areaPath.AddPolygon(poly);
+                    GraphicsState stClip = g.Save();
+                    g.SetClip(areaPath, CombineMode.Intersect);
+                    using (Pen tickPen = new Pen(Color.FromArgb(showLabels ? 95 : 80, 0xA1, 0xA1, 0xAA), 1f))
+                    {
+                        for (int hx = rect.X + 2; hx < rect.Right - 1; hx += 3)
+                        {
+                            g.DrawLine(tickPen, hx, rect.Y, hx, rect.Bottom - 1);
+                        }
+                    }
+                    g.Restore(stClip);
+                }
 
-            PointF lastPt = pts[pts.Length - 1];
-            using (SolidBrush dotBr = new SolidBrush(lineColor))
+                using (Pen linePen = new Pen(strokeCol, showLabels ? 1.65f : 1.35f))
+                {
+                    linePen.LineJoin = LineJoin.Round;
+                    g.DrawLines(linePen, pts);
+                }
+
+                PointF lastPt = pts[pts.Length - 1];
+                float haloR = showLabels ? 5.0f : 3.8f;
+                using (SolidBrush haloBr = new SolidBrush(Color.FromArgb(65, pal.Accent)))
+                {
+                    g.FillEllipse(haloBr, lastPt.X - haloR, lastPt.Y - haloR, haloR * 2f, haloR * 2f);
+                }
+                using (SolidBrush dotBr = new SolidBrush(pal.Accent))
+                {
+                    float r = showLabels ? 3.2f : 2.3f;
+                    g.FillEllipse(dotBr, lastPt.X - r, lastPt.Y - r, r * 2f, r * 2f);
+                }
+            }
+            else
             {
-                float r = showLabels ? 3f : 2f;
-                g.FillEllipse(dotBr, lastPt.X - r, lastPt.Y - r, r * 2f, r * 2f);
+                using (LinearGradientBrush fillBr = new LinearGradientBrush(
+                    new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height)),
+                    Color.FromArgb(showLabels ? 115 : 85, lineColor),
+                    Color.FromArgb(8, lineColor),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPolygon(fillBr, poly);
+                }
+
+                using (Pen linePen = new Pen(lineColor, showLabels ? 1.8f : 1.4f))
+                {
+                    linePen.LineJoin = LineJoin.Round;
+                    g.DrawLines(linePen, pts);
+                }
+
+                PointF lastPt = pts[pts.Length - 1];
+                using (SolidBrush dotBr = new SolidBrush(lineColor))
+                {
+                    float r = showLabels ? 3f : 2f;
+                    g.FillEllipse(dotBr, lastPt.X - r, lastPt.Y - r, r * 2f, r * 2f);
+                }
             }
 
             if (showLabels)

@@ -125,6 +125,7 @@ namespace MiniFanControl
         public bool IsRadeonTheme = false;
         public bool IsAfterburnerTheme = false;
         public bool IsXmasTheme = false;
+        public bool IsStandbyOledTheme = false;
 
         public bool ShowCpu = true;
         public bool ShowCpuCores = false;
@@ -214,6 +215,7 @@ namespace MiniFanControl
 
         private Color ResolveExtraFanOsdColor(int idx)
         {
+            if (IsStandbyOledTheme) return (idx % 2 == 0) ? Color.FromArgb(0xFF, 0x55, 0x22) : Color.FromArgb(0xD4, 0xD4, 0xD8);
             if (IsXmasTheme) return (idx % 2 == 0) ? XmasRed : XmasBlack;
             switch (idx)
             {

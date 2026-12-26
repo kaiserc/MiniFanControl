@@ -183,6 +183,7 @@ namespace MiniFanControl
 
         private bool IsAb { get { return _themePref == ThemePreference.Afterburner; } }
         private bool IsXmas { get { return _themePref == ThemePreference.Xmas; } }
+        private bool IsStandbyOled { get { return _themePref == ThemePreference.StandbyOled; } }
         private ThemePalette CurrentPalette { get { return ThemePalette.Resolve(_themePref, _isDarkMode); } }
         private ContextMenuStrip _themeMenu;
         private ThemePreference _themePref
@@ -466,6 +467,9 @@ namespace MiniFanControl
         private LivePerformanceCanvas _perfCanvas;
         private LiveSensorsTableControl _sensorsTable;
         private SensorsPopOutForm _sensorsPopOutForm;
+        private PanelPopOutForm _trendPopOutForm;
+        private PanelPopOutForm _perfPopOutForm;
+        private Label _wideAllPoppedOutLabel;
         private bool _showingLiveTelemetry = false;
         private bool _showingPerfGraph = false;
         private bool _showingSensorsTable = false;
@@ -2373,19 +2377,20 @@ namespace MiniFanControl
                 _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
                 _liveCanvas.UseFahrenheit = _useFahrenheit;
                 _liveCanvas.Status = st;
-                if (_liveCanvas.Visible)
+                if (_liveCanvas.Visible || (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed && _trendPopOutForm.Visible))
                     _liveCanvas.Invalidate();
             }
             if (_perfCanvas != null)
             {
                 _perfCanvas.SampleIntervalMs = _refreshIntervalMs;
                 _perfCanvas.UpdateStatus(st);
-                if (_perfCanvas.Visible)
+                if (_perfCanvas.Visible || (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed && _perfPopOutForm.Visible))
                 {
                     _perfCanvas.Invalidate();
                     if (_showingPerfGraph) UpdateCurveHint();
                 }
             }
+            UpdatePerCoreClockProbingDemand();
             if (_sensorsTable != null && (_sensorsTable.Visible || (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.Visible)))
             {
                 string[] fanTargets = new string[6];
@@ -2398,16 +2403,14 @@ namespace MiniFanControl
                 _sensorsTable.UpdateData(st, _sessionStats, _useFahrenheit, fanTargets);
             }
 
-            bool isRadeon = (_themePref == ThemePreference.Radeon);
-            bool isXmas = (_themePref == ThemePreference.Xmas);
             ThemePalette pal = CurrentPalette;
-            Color tempFg = isXmas ? XmasText : (_isDarkMode ? DarkText : LightText);
-            Color dimText = isXmas ? XmasTextDim : (_isDarkMode ? Color.FromArgb(0x93, 0x99, 0xB2) : Color.FromArgb(0x6C, 0x70, 0x86));
-            Color rampColor = isXmas ? XmasRed : (_isDarkMode ? Color.FromArgb(0xFA, 0xB3, 0x87) : Color.FromArgb(0xEA, 0x58, 0x0C));
+            Color tempFg = pal.Text;
+            Color dimText = pal.TextDim;
+            Color rampColor = pal.Warning;
 
-            Color autoColor = isXmas ? XmasRed : (_isDarkMode ? Color.FromArgb(0xA6, 0xE3, 0xA1) : Color.FromArgb(0x15, 0x80, 0x3D));
-            Color manColor = isXmas ? XmasBlack : (isRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : (_isDarkMode ? DarkAccent : LightAccent));
-            Color warnRose = isXmas ? XmasRedDeep : Color.FromArgb(0xFB, 0x71, 0x85);
+            Color autoColor = pal.IsStandbyOled ? pal.SecondaryAccent : (pal.IsXmas ? XmasRed : pal.Success);
+            Color manColor = pal.IsXmas ? XmasBlack : (pal.IsRadeon ? Color.FromArgb(0xFB, 0x71, 0x85) : pal.Accent);
+            Color warnRose = pal.Danger;
 
             bool readOnlyMonitor = IsReadOnlyMonitoringMode;
 
@@ -2929,6 +2932,7 @@ namespace MiniFanControl
                 catch { }
                 _activeSetupAssistantDialog = null;
             }
+            CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
             if (_sensorsPopOutForm != null)
             {
                 try
@@ -2938,6 +2942,26 @@ namespace MiniFanControl
                 }
                 catch { }
                 _sensorsPopOutForm = null;
+            }
+            if (_trendPopOutForm != null)
+            {
+                try
+                {
+                    _trendPopOutForm.CloseForAppExit();
+                    if (!_trendPopOutForm.IsDisposed) _trendPopOutForm.Dispose();
+                }
+                catch { }
+                _trendPopOutForm = null;
+            }
+            if (_perfPopOutForm != null)
+            {
+                try
+                {
+                    _perfPopOutForm.CloseForAppExit();
+                    if (!_perfPopOutForm.IsDisposed) _perfPopOutForm.Dispose();
+                }
+                catch { }
+                _perfPopOutForm = null;
             }
             if (_refreshTimer != null)
             {
