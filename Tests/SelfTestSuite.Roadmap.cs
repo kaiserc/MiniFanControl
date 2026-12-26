@@ -7254,6 +7254,71 @@ namespace MiniFanControl
             Check(fullPresenterPerfOk,
                 "Full UI Presenter Suite & Zero-Alloc Performance Pass (Fan/Tooltip/Layout/Session Presenters, Struct ViewModels & In-Place SensorRow Pooling)",
                 fullPresenterPerfDetail);
+
+            // 219. Feature Discoverability (One-Time What's New Startup Guard, Sensors Tab New Badge & Settings Persistence — Grok #3)
+            bool discoverOk = false;
+            string discoverDetail = "";
+            try
+            {
+                // A. Pure startup gating rules (shows once for unseen version; suppressed in unit tests, minimized, when another dialog opened, or already seen)
+                bool showFresh = DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(false, false, "", false);
+                bool showUpgrade = DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(false, false, "1.8", false);
+                bool skipSeen = !DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(false, false, DashboardSessionPresenter.CurrentWhatsNewKey, false);
+                bool skipUnitTest = !DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(true, false, "", false);
+                bool skipMinimized = !DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(false, true, "", false);
+                bool skipCollision = !DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(false, false, "", true);
+                bool gateOk = showFresh && showUpgrade && skipSeen && skipUnitTest && skipMinimized && skipCollision;
+
+                // B. Sensors tab ★ badge state transitions & What's New content (desktop vs Mini PC)
+                bool badgeOnUndiscovered = DashboardSessionPresenter.ShouldShowSensorsNewBadge(false, false, false)
+                    && DashboardSessionPresenter.FormatSensorsTabLabel(false, true, false) == "● Sensors ★"
+                    && DashboardSessionPresenter.FormatSensorsTabLabel(false, true, true) == "• Sensors ★";
+                bool badgeOffAfterClick = !DashboardSessionPresenter.ShouldShowSensorsNewBadge(true, false, false)
+                    && DashboardSessionPresenter.FormatSensorsTabLabel(false, false, false) == "● Sensors"
+                    && DashboardSessionPresenter.FormatSensorsTabLabel(true, true, false) == "⧉ Sensors";
+                string deskBody = DashboardSessionPresenter.BuildWhatsNewBody("1.9.0", true);
+                string miniBody = DashboardSessionPresenter.BuildWhatsNewBody("1.9.0", false);
+                bool bodyOk = deskBody.Contains("Sensors") && deskBody.Contains("Pop Out") && deskBody.Contains("Target:")
+                    && deskBody.Contains("PUMP FAN") && !miniBody.Contains("PUMP FAN");
+
+                // C. AppSettings round-trip persistence for LastSeenWhatsNewVersion & SensorsTabDiscovered
+                AppSettings sIn = new AppSettings();
+                bool cfgOk = sIn.TryParseLines(
+                    new string[] { "LastSeenWhatsNewVersion=1.9", "SensorsTabDiscovered=1" },
+                    null, null, new List<FanCurveProfile>())
+                    && sIn.LastSeenWhatsNewVersion == "1.9"
+                    && sIn.SensorsTabDiscovered;
+
+                // D. MainForm integration: Sensors tab clears its ★ badge once visited
+                bool uiBadgeClearOk = false;
+                using (MainForm mf = new MainForm(true, true, true))
+                {
+                    mf.Opacity = 0.0;
+                    mf.ShowInTaskbar = false;
+                    mf.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                    mf.Location = new Point(-32000, -32000);
+                    mf.Show();
+                    try
+                    {
+                        mf.TestSetSensorsViewMode(true);
+                        mf.TestSetSensorsViewMode(false);
+                        uiBadgeClearOk = mf.TestTabSensorsBtn != null && mf.TestTabSensorsBtn.Text == "● Sensors";
+                    }
+                    finally
+                    {
+                        CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
+                        mf.Hide();
+                    }
+                }
+
+                discoverOk = gateOk && badgeOnUndiscovered && badgeOffAfterClick && bodyOk && cfgOk && uiBadgeClearOk;
+                discoverDetail = string.Format("Gate={0}, Badge={1}/{2}, Body={3}, Cfg={4}, UiClear={5}",
+                    gateOk, badgeOnUndiscovered, badgeOffAfterClick, bodyOk, cfgOk, uiBadgeClearOk);
+            }
+            catch (Exception ex) { discoverDetail = ex.Message; }
+            Check(discoverOk,
+                "Feature Discoverability (One-Time What's New Startup Guard, Sensors Tab New Badge & Settings Persistence)",
+                discoverDetail);
         }
     }
 }

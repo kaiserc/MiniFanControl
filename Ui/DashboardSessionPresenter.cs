@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 
 namespace MiniFanControl
 {
@@ -19,10 +20,67 @@ namespace MiniFanControl
     /// <summary>
     /// Pure, HWND-free presenter for MainForm session status formatting:
     /// RPM text, short mode tags, window title, tray tooltips, status bar banners,
-    /// and Super I/O quick-pair onboarding eligibility.
+    /// Super I/O quick-pair onboarding eligibility, and one-time What's New discoverability.
     /// </summary>
     public static class DashboardSessionPresenter
     {
+        public const string CurrentWhatsNewKey = "1.9";
+
+        public static bool ShouldShowWhatsNewOnStartup(
+            bool isUnitTest,
+            bool startMinimized,
+            string lastSeenWhatsNewVersion,
+            bool anotherStartupDialogShown)
+        {
+            if (isUnitTest || startMinimized || anotherStartupDialogShown)
+                return false;
+            string seen = (lastSeenWhatsNewVersion ?? "").Trim();
+            return !string.Equals(seen, CurrentWhatsNewKey, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool ShouldShowSensorsNewBadge(bool sensorsTabDiscovered, bool sensorsPoppedOut, bool sensorsActive)
+        {
+            return !sensorsTabDiscovered && !sensorsPoppedOut && !sensorsActive;
+        }
+
+        public static string FormatSensorsTabLabel(bool sensorsPoppedOut, bool showNewBadge, bool wideDockStyle = false)
+        {
+            if (sensorsPoppedOut)
+                return "⧉ Sensors";
+            string prefix = wideDockStyle ? "• Sensors" : "● Sensors";
+            return showNewBadge ? (prefix + " ★") : prefix;
+        }
+
+        public static string BuildWhatsNewBody(string appVersion, bool isDesktopPlatform)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat("Welcome to MiniFanControl v{0} — here are the biggest new features to try:\r\n", appVersion ?? CurrentWhatsNewKey);
+            sb.AppendLine();
+            sb.AppendLine("1. ● Sensors Tab (HWiNFO64-Style Live Hardware Table)");
+            sb.AppendLine("   • Click the '● Sensors' tab (or '• Sensors' in Wide 2-Column Mode) for live Current / Min / Max / Avg readings across CPU, live per-core boost clocks, GPU/VRAM, DDR5, NVMe/SATA, AMD XDNA NPU, ATX power rails, and all fans.");
+            sb.AppendLine("   • Switch between Simple and Full views right on the table header, filter sensors instantly, collapse groups, or Copy TSV to clipboard.");
+            sb.AppendLine();
+            sb.AppendLine("2. ⧉ Detachable Always-On-Top Pop-Out Windows");
+            sb.AppendLine("   • Click '⧉ Pop Out' on the Sensors table, Live Trend graph, or Live Perf chart (or via Tools & Drivers) to float any monitor onto a second screen while tuning curves in the main window.");
+            sb.AppendLine("   • Close a popped-out window or click '↙ Dock' to snap it straight back in.");
+            sb.AppendLine();
+            sb.AppendLine("3. Per-Fan Temperature 'Target:' Selector");
+            sb.AppendLine("   • Every fan tab now has its own 'Target:' dropdown above the curve editor (Auto, CPU, GPU, CPU / GPU Max, Chassis, VRM / Chipset, RAM, NVMe, SATA HDD, or Storage) saved independently per fan.");
+            sb.AppendLine();
+            sb.AppendLine("4. Dedicated FPS Tile & Standby OLED Default Theme");
+            sb.AppendLine("   • Frame-rate telemetry now has its own dedicated FPS box (click to toggle Live Perf) while CHASSIS focuses purely on board/VRM/PCH thermals.");
+            sb.AppendLine("   • Try the new Standby OLED (Obsidian & Orange) theme in the top-right Theme picker.");
+            if (isDesktopPlatform)
+            {
+                sb.AppendLine();
+                sb.AppendLine("5. Desktop AM5 / Nuvoton Super I/O Safety");
+                sb.AppendLine("   • Desktop motherboards use Tier 2 Per-Channel Safe Pairing with exact BIOS SmartFan restore, 5% low-PWM calibration floors, and automatic read-only AIO PUMP FAN protection.");
+            }
+            sb.AppendLine();
+            sb.Append("Tip: You can revisit this guide anytime via Tools & Drivers ▾ → What's New.");
+            return sb.ToString();
+        }
+
         public static bool CanOfferQuickSuperIoPairingPrompt(bool isReadOnlyMode, ushort superIoBaseAddr, ushort superIoChipId)
         {
             return isReadOnlyMode

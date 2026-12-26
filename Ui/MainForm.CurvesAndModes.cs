@@ -754,7 +754,10 @@ namespace MiniFanControl
             }
             if (_tabSensorsBtn != null)
             {
-                string sensTxt = (_sensorsTable != null && _sensorsTable.IsPoppedOut) ? "⧉ Sensors" : "● Sensors";
+                bool sensPopped = (_sensorsTable != null && _sensorsTable.IsPoppedOut);
+                bool showBadge = DashboardSessionPresenter.ShouldShowSensorsNewBadge(
+                    _settings != null && _settings.SensorsTabDiscovered, sensPopped, sensorsActive);
+                string sensTxt = DashboardSessionPresenter.FormatSensorsTabLabel(sensPopped, showBadge, false);
                 if (_tabSensorsBtn.Text != sensTxt) _tabSensorsBtn.Text = sensTxt;
                 Color sensAcc = isStandby ? pal.Accent
                     : (isXmas ? XmasRed

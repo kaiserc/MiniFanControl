@@ -298,6 +298,10 @@ namespace MiniFanControl
                 "Opens the 2-step guided setup to calibrate your fan spin-up floor and generate an Auto-Tuned curve.\r\n⚠ Fans drop to 0 RPM briefly during calibration — best run when your PC is idle.",
                 (s, e) => ShowSetupAssistantDialog(true));
             AddToolMenuItem(menu,
+                "★ What's New in v" + APP_VERSION + " (Sensors, Pop-Outs & Targets)...",
+                "Quick overview of the HWiNFO64-style Sensors tab, detachable Pop-Out windows, per-fan Temperature Target selector, and Standby OLED theme.",
+                (s, e) => ShowWhatsNewDialog(true));
+            AddToolMenuItem(menu,
                 (_sensorsTable != null && _sensorsTable.IsPoppedOut)
                     ? "↙ Dock Live Sensors Table Back Into Main Window"
                     : "⧉ Pop Out Live Sensors Table (HWiNFO64 Style)...",

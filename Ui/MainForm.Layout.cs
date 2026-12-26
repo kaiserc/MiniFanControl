@@ -176,6 +176,11 @@ namespace MiniFanControl
             _showingOsdConfig = false;
             if (_osdConfigPanel != null) _osdConfigPanel.Visible = false;
 
+            if (showSensors)
+            {
+                MarkSensorsTabDiscovered();
+            }
+
             // If the target monitor panel is currently popped out in its own floating window, bring that window to front
             if (showLive && _liveCanvas != null && _liveCanvas.IsPoppedOut && _trendPopOutForm != null && !_trendPopOutForm.IsDisposed && _trendPopOutForm.Visible)
             {
@@ -1946,6 +1951,7 @@ namespace MiniFanControl
                     return;
                 }
                 _wideRightMode = 2;
+                MarkSensorsTabDiscovered();
                 UpdateWideLayout();
                 PushSensorsTableSnapshot();
                 InvalidateAllMetricBoxes();
@@ -2266,7 +2272,9 @@ namespace MiniFanControl
             Win11VisualStyle.StylePillButton(_widePerfBtn, pal, _wideRightMode == 1 && !perfPop);
             if (_wideSensorsBtn != null)
             {
-                string sensTxt = sensPop ? "⧉ Sensors" : "• Sensors";
+                bool showWideBadge = DashboardSessionPresenter.ShouldShowSensorsNewBadge(
+                    _settings != null && _settings.SensorsTabDiscovered, sensPop, _wideRightMode == 2);
+                string sensTxt = DashboardSessionPresenter.FormatSensorsTabLabel(sensPop, showWideBadge, true);
                 if (_wideSensorsBtn.Text != sensTxt) _wideSensorsBtn.Text = sensTxt;
                 Win11VisualStyle.StylePillButton(_wideSensorsBtn, pal, _wideRightMode == 2 && !sensPop);
             }

@@ -47,6 +47,7 @@ namespace MiniFanControl
         private void ToggleSensorsPopOut()
         {
             if (_sensorsTable == null) return;
+            MarkSensorsTabDiscovered();
             if (_sensorsTable.IsPoppedOut)
             {
                 RedockSensorsTable();

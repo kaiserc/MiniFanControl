@@ -20,6 +20,8 @@ namespace MiniFanControl
         public bool ShowSetupAssistant = true;
         public bool ShowDriverInstallPrompt = true;
         public bool ShownReadOnlyUpgradeNotice = false;
+        public string LastSeenWhatsNewVersion = "";
+        public bool SensorsTabDiscovered = false;
         public bool AllowLegacyWinRing0 = false;
         public bool SilentSleepStandby = true;
         public bool AutoPauseForAntiCheat = false;
@@ -653,6 +655,14 @@ namespace MiniFanControl
                 else if (k == "ShowSetupAssistant") { ShowSetupAssistant = ParseBool(v); validEntries++; }
                 else if (k == "ShowDriverInstallPrompt") { ShowDriverInstallPrompt = ParseBool(v); validEntries++; }
                 else if (k == "ShownReadOnlyUpgradeNotice") { ShownReadOnlyUpgradeNotice = ParseBool(v); validEntries++; }
+                else if (k == "LastSeenWhatsNewVersion")
+                {
+                    string cleanVer = (v ?? "").Trim();
+                    if (cleanVer.Length > 24) cleanVer = cleanVer.Substring(0, 24);
+                    LastSeenWhatsNewVersion = cleanVer;
+                    validEntries++;
+                }
+                else if (k == "SensorsTabDiscovered") { SensorsTabDiscovered = ParseBool(v); validEntries++; }
                 else if (k == "AllowLegacyWinRing0")
                 {
                     AllowLegacyWinRing0 = ParseBool(v);
@@ -955,6 +965,8 @@ namespace MiniFanControl
                 lines.Add("ShowSetupAssistant=" + (ShowSetupAssistant ? "1" : "0"));
                 lines.Add("ShowDriverInstallPrompt=" + (ShowDriverInstallPrompt ? "1" : "0"));
                 if (ShownReadOnlyUpgradeNotice) lines.Add("ShownReadOnlyUpgradeNotice=1");
+                if (!string.IsNullOrEmpty(LastSeenWhatsNewVersion)) lines.Add("LastSeenWhatsNewVersion=" + LastSeenWhatsNewVersion);
+                if (SensorsTabDiscovered) lines.Add("SensorsTabDiscovered=1");
                 if (AllowLegacyWinRing0) lines.Add("AllowLegacyWinRing0=1");
                 lines.Add("SilentSleepStandby=" + (SilentSleepStandby ? "1" : "0"));
                 lines.Add("AutoPauseForAntiCheat=" + (AutoPauseForAntiCheat ? "1" : "0"));

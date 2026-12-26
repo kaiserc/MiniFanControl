@@ -373,5 +373,54 @@ namespace MiniFanControl
                 SubmitHardwareProfileOnline();
             }
         }
+
+        internal void ShowWhatsNewDialog(bool manual)
+        {
+            if (IsDisposed) return;
+            if (!string.Equals(_settings.LastSeenWhatsNewVersion, DashboardSessionPresenter.CurrentWhatsNewKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.LastSeenWhatsNewVersion = DashboardSessionPresenter.CurrentWhatsNewKey;
+                SaveSettings();
+            }
+            if (_isUnitTest) return;
+
+            bool isDesktop = IsDesktopThermalPlatform(_lastStatus) || (_hw != null && _hw.IsActiveSuperIoNuvoton);
+            string body = DashboardSessionPresenter.BuildWhatsNewBody(APP_VERSION, isDesktop);
+            bool openSensorsAfter = false;
+            ThemedInfoDialog dlg = null;
+            dlg = new ThemedInfoDialog(
+                "What's New in MiniFanControl v" + APP_VERSION,
+                "What's New in MiniFanControl v" + APP_VERSION,
+                "Live Sensors Table • Detachable Pop-Out Windows • Per-Fan Temp Targets • Standby OLED",
+                body,
+                _themePref,
+                _isDarkMode,
+                680,
+                480,
+                "Open ● Sensors Tab",
+                delegate
+                {
+                    openSensorsAfter = true;
+                    if (dlg != null && !dlg.IsDisposed) dlg.Close();
+                });
+            using (dlg)
+            {
+                dlg.ShowDialog(this);
+            }
+
+            if (openSensorsAfter && !IsDisposed)
+            {
+                SetGraphViewMode(false, false, true, 0);
+            }
+        }
+
+        private void MarkSensorsTabDiscovered()
+        {
+            if (_settings != null && !_settings.SensorsTabDiscovered)
+            {
+                _settings.SensorsTabDiscovered = true;
+                SaveSettings();
+            }
+        }
     }
 }

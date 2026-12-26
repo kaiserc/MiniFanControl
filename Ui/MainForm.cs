@@ -839,6 +839,10 @@ namespace MiniFanControl
                     {
                         BeginInvoke((Action)(() => ShowSetupAssistantDialog(false)));
                     }
+                    else if (DashboardSessionPresenter.ShouldShowWhatsNewOnStartup(_isUnitTest, _startMinimized, _settings.LastSeenWhatsNewVersion, false))
+                    {
+                        BeginInvoke((Action)(() => ShowWhatsNewDialog(false)));
+                    }
                 };
                 FormClosing += OnFormClosing;
             }
