@@ -71,8 +71,8 @@ namespace MiniFanControl
         /// <summary>Absolute minimum commanded PWM (%) before runtime stall detection arms.</summary>
         public const int FanStallMinCommandPct = 35;
 
-        /// <summary>Lower bound (%) for a calibrated fan anti-stall spin floor.</summary>
-        public const int MinCalibratedSpinFloorPct = 14;
+        /// <summary>Lower bound (%) for a calibrated fan anti-stall spin floor (5% for desktop 4-pin PWM fans).</summary>
+        public const int MinCalibratedSpinFloorPct = 5;
 
         /// <summary>Upper bound (%) for a calibrated fan anti-stall spin floor.</summary>
         public const int MaxCalibratedSpinFloorPct = 45;

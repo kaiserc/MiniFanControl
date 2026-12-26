@@ -792,7 +792,7 @@ namespace MiniFanControl
             int pwrW = st.IsDiscreteGpu ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
             if (pwrW > 0)
             {
-                AddRow(g, st.IsDiscreteGpu ? "Total System Power" : "APU Package Power",
+                AddRow(g, st.IsDiscreteGpu ? "Total System Power (Est)" : "APU Package Power",
                     FmtPosInt(pwrW, " W"),
                     s != null ? FmtPosInt(s.MinPowerWatts, " W") : "--",
                     s != null ? FmtPosInt(s.MaxPowerWatts, " W") : "--",
@@ -1258,7 +1258,7 @@ namespace MiniFanControl
                 int pwrW = st.IsDiscreteGpu ? st.TotalSystemPowerWatts : st.ApuPowerWatts;
                 if (pwrW > 0)
                 {
-                    AddRow("Board", st.IsDiscreteGpu ? "Total System Power" : "APU Package Power (PPT)",
+                    AddRow("Board", st.IsDiscreteGpu ? "Total System Power (Est)" : "APU Package Power (PPT)",
                         FmtPosInt(pwrW, " W"),
                         s != null ? FmtPosInt(s.MinPowerWatts, " W") : "--",
                         s != null ? FmtPosInt(s.MaxPowerWatts, " W") : "--",

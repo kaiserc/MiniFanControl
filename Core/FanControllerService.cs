@@ -764,7 +764,7 @@ namespace MiniFanControl
             double dtSec = Math.Max(0.1, Math.Min(5.0, intervalMs / 1000.0));
             int stepUp = Math.Max(SafetyPolicy.DutyChangeDeadbandPct, (int)Math.Round(Math.Max(3, maxUpPctPerSec) * dtSec));
             int stepDown = Math.Max(SafetyPolicy.DutyChangeDeadbandPct, (int)Math.Round(Math.Max(2, maxDownPctPerSec) * dtSec));
-            int floor = (minSpinFloor >= 14 && minSpinFloor <= 50) ? minSpinFloor : FanCurveProfile.MIN_SPIN_PCT;
+            int floor = (minSpinFloor >= FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT && minSpinFloor <= 50) ? minSpinFloor : FanCurveProfile.MIN_SPIN_PCT;
             int stopPct = isSuperIo ? 0 : 1;
 
             int next;

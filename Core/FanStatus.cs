@@ -296,7 +296,7 @@ namespace MiniFanControl
                 double ramW = Math.Max(0.0, RamPowerWatts);
                 double nvmeW = Math.Max(0.0, NvmePowerWatts);
 
-                dsb.AppendFormat("Total Measured System Power: {0} W\r\n", totalW);
+                dsb.AppendFormat("Total System Power (Est): {0} W  (CPU/GPU measured + RAM/NVMe est)\r\n", totalW);
                 if (stats != null && stats.SampleCount > 0 && stats.MaxPowerWatts > 0)
                 {
                     dsb.AppendFormat("Session Power (Min / Avg / Peak): {0}W / {1:0.0}W / {2}W  (Right-click to reset)\r\n",

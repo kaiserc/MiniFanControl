@@ -4,6 +4,17 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [Unreleased]
+
+### 🛡️ v1.9.0 Review Hardening (Low-Floor Slew/JSON Unification, Nuvoton Pump Write Choke Point & Desktop Clarity)
+- **Unified `5%–13%` Calibrated Floor Handling (`Core/FanControllerService.cs`, `Core/SafetyPolicy.cs`, `Ui/FanCurveCanvas.cs`, Test #216 — ChatGPT v1.9.0 Review Regression)**:
+  - Fixed `ApplySlewRateLimit()`, `SafetyPolicy.MinCalibratedSpinFloorPct` (used by `CurvePresetSerializer` JSON curve import), and `FanCurveCanvas` Soft-Max visual clamping still checking `>= 14%` instead of `FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT` (`5%`), ensuring desktop 4-pin PWM fans calibrated at `5%–13%` keep their true floor with slew-rate limiting and imported JSON curves.
+- **Defense-in-Depth Nuvoton AIO Pump Write Choke Point & Onboarding Notice (`Hardware/HardwareBackend.Nuvoton.cs`, `Ui/MainForm.cs`, Test #216 — Qwen4Max & Grok v1.9.0 Reviews)**:
+  - Added an explicit fail-closed `IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel)` guard directly inside `WriteNuvotonChannelDuty()` so protected MSI `NCT6687D`/`NCT6687D-R` Ch2 `PUMP FAN` headers cannot be written even if a descriptor bug occurs, documented the MSI Ch2 wiring assumption, and surfaced an AIO pump protection note in the Nuvoton first-launch Quick-Pair dialog.
+- **Measured vs. Estimated Total Power Labels & README Multi-Platform Positioning (`Core/FanStatus.cs`, `Ui/LiveSensorsTableControl.cs`, `README.md`)**:
+  - Updated `FormatPowerTooltip()` and the Live Sensors table to clearly label `Total System Power (Est)` (CPU/GPU measured + RAM/NVMe estimated) instead of implying direct whole-system measurement, and updated the `README.md` lead headline/intro to reflect **AMD Ryzen Mini PCs, Multi-Fan NAS & Desktop PCs**.
+  - Expanded automated regression suite to **216/216 passing tests**.
+
 ## [1.9.0] - 2026-12-26
 
 ### 🖥️ Desktop AM5 / Nuvoton Super I/O Support (`NCT6687D-R`, `NCT6687D`, `NCT6798D`–`NCT6701D`), Per-Fan Tab Isolation & Desktop Total Power Telemetry

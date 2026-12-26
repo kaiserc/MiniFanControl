@@ -1862,6 +1862,9 @@ namespace MiniFanControl
             if (CanOfferQuickSuperIoPairingPrompt(IsReadOnlyMonitoringMode, _hw.SuperIoBaseAddr, _hw.SuperIoChipId))
             {
                 string chipLabel = HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo);
+                string pumpNote = _hw.IsActiveSuperIoNuvoton
+                    ? "\n\nDesktop AIO Safety: Dedicated MSI PUMP FAN headers (Ch2) stay strictly read-only for pump protection. If your AIO pump is wired to another header, keep that header in Auto."
+                    : "";
                 DialogResult pairRes = MessageBox.Show(
                     this,
                     string.Format(
@@ -1869,11 +1872,11 @@ namespace MiniFanControl
                         "Your system ({0}) is starting in Safe Read-Only Monitoring Mode, " +
                         "and MiniFanControl detected a datasheet-standard {1} Super I/O @ 0x{2:X4}.\n\n" +
                         "You can unlock active multi-fan control right now with a non-destructive Per-Channel Safe Pairing Test " +
-                        "(snapshots BIOS SmartFan registers, verifies PWM response on eligible fan headers, restores BIOS, and binds your active fans).\n\n" +
+                        "(snapshots BIOS SmartFan registers, verifies PWM response on eligible fan headers, restores BIOS, and binds your active fans).{3}\n\n" +
                         "• Click YES to run the Safe Pairing Test and enable fan control now.\n" +
                         "• Click NO to submit a PII-redacted Hardware Profile Report to GitHub instead.\n" +
                         "• Click CANCEL to stay in Safe Read-Only Mode (you can pair anytime from Tools & Drivers).",
-                        profName, chipLabel, _hw.SuperIoBaseAddr),
+                        profName, chipLabel, _hw.SuperIoBaseAddr, pumpNote),
                     "MiniFanControl — Standard Super I/O Unlock Available",
                     MessageBoxButtons.YesNoCancel,
                     MessageBoxIcon.Information,

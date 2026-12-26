@@ -446,9 +446,10 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Protects dedicated AIO water-cooling pump headers (Ch2 = PUMP FAN on MSI NCT6687D / NCT6687D-R)
-        /// from accidental 0-RPM fan curves during automatic Tier 2 pairing. Pump headers remain fully monitored
-        /// with live RPM &amp; duty telemetry while staying read-only for safety.
+        /// Protects dedicated AIO water-cooling pump headers (Ch2 = PUMP FAN on MSI NCT6687D / NCT6687D-R layouts)
+        /// from accidental 0-RPM fan curves during Tier 2 pairing and runtime writes.
+        /// Note: Ch2 protection follows MSI's standard NCT6687D/-R board wiring; pump headers remain fully monitored
+        /// with live RPM &amp; duty telemetry while staying fail-closed read-only for safety.
         /// </summary>
         public static bool IsNuvotonProtectedPumpChannel(SuperIoVendor vendor, int physicalChannel)
         {
@@ -880,6 +881,10 @@ namespace MiniFanControl
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
                 return false;
+            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
+            // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
+            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
+                return false;
 
             int idx = physicalChannel - 1;
             try
@@ -1214,6 +1219,10 @@ namespace MiniFanControl
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
                 return false;
+            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
+            // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
+            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
+                return false;
 
             CaptureNuvotonBiosChannelStateIfNeeded(physicalChannel);
 
@@ -1292,6 +1301,10 @@ namespace MiniFanControl
             if (!TryGetActiveSuperIoChipSpec(out spec) || !spec.IsNuvoton)
                 return false;
             if (physicalChannel > spec.MaxPwmChannels)
+                return false;
+            // Defense-in-depth write choke-point guard: never allow manual PWM writes to protected AIO pump headers
+            // regardless of profile descriptor state (Qwen4Max v1.9.0 review hardening).
+            if (IsNuvotonProtectedPumpChannel(spec.Vendor, physicalChannel))
                 return false;
 
             int idx = physicalChannel - 1;

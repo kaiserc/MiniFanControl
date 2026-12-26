@@ -566,7 +566,7 @@ namespace MiniFanControl
                 // Safety Zone 4: Per-Fan Soft Max Ceiling (clamped >= calibrated anti-stall floor; bypassed at >=90°C emergency tripwire)
                 if (ActiveSoftMaxPct >= 30 && ActiveSoftMaxPct < 100)
                 {
-                    int effectiveSoftMax = (minFloorBand >= 14 && minFloorBand <= 50)
+                    int effectiveSoftMax = (minFloorBand >= FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT && minFloorBand <= 50)
                         ? Math.Max(ActiveSoftMaxPct, minFloorBand)
                         : ActiveSoftMaxPct;
                     float yCap = plot.Bottom - (effectiveSoftMax / 100f) * plot.Height;

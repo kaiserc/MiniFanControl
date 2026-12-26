@@ -6235,7 +6235,7 @@ namespace MiniFanControl
                     && deskStats.MaxGpuMemTemp == 58
                     && deskStats.MaxGpuFanRpm == 1150
                     && Math.Abs(deskStats.MinRail12V - 12.04) < 0.01
-                    && deskPwrTip.Contains("Total Measured System Power: " + expectedDeskTotal + " W")
+                    && deskPwrTip.Contains("Total System Power (Est): " + expectedDeskTotal + " W")
                     && deskPwrTip.Contains("ATX +12V Rail")
                     && deskGpuTip.Contains("VRAM / Memory Temp")
                     && deskGpuTip.Contains("1150 RPM (36%)")
@@ -6808,6 +6808,83 @@ namespace MiniFanControl
             Check(standbyThemeOk,
                 "Standby OLED Theme (Obsidian/White/Vermilion Palette, Hatched Sparklines, Concept #7 Logo & OSD Sync)",
                 standbyThemeDetail);
+
+            // 216. Low-Floor (5%-13%) Slew-Rate Limiting, JSON Curve Floor & Nuvoton Pump Write-Chokepoint Guard
+            //      (ChatGPT & Qwen4Max v1.9.0 Review Regressions)
+            bool v191GuardOk = false;
+            string v191GuardDetail = "";
+            try
+            {
+                // A. ApplySlewRateLimit must honor calibrated desktop floors 5%, 8%, 10%, 12%, 13% (not reject <14% to 30%)
+                bool slewLowFloorsOk = true;
+                int[] lowFloors = new int[] { 5, 8, 10, 12, 13 };
+                for (int fi = 0; fi < lowFloors.Length; fi++)
+                {
+                    int fl = lowFloors[fi];
+                    // 1. Stopped (0%) -> target == floor (slow slew 3%/s @ 500ms => stepUp = 2): MUST jump directly to floor (never stall below floor)
+                    int fromZeroExact = FanControllerService.ApplySlewRateLimit(0, fl, 3, 3, 500, fl, true);
+                    // 2. Stopped (0%) -> target == floor + 20% (slow slew 3%/s @ 500ms): MUST start at least at floor
+                    int fromZeroHigh = FanControllerService.ApplySlewRateLimit(0, fl + 20, 3, 3, 500, fl, true);
+                    // 3. Running (floor + 12%) -> target == floor (stepDown = 3): steps down smoothly, never clamps up to 30%
+                    int stepDownRunning = FanControllerService.ApplySlewRateLimit(fl + 12, fl, 6, 6, 500, fl, true);
+                    // 4. Running (floor + 1%) -> target == 0% (stepDown = 4): drops cleanly to 0% when crossing below floor
+                    int dropToZero = FanControllerService.ApplySlewRateLimit(fl + 1, 0, 8, 8, 500, fl, true);
+                    // 5. Running (floor + 2%) -> target == floor (stepDown = 6): lands cleanly on floor (not clamped up to 30%)
+                    int landOnFloor = FanControllerService.ApplySlewRateLimit(fl + 2, fl, 12, 12, 500, fl, true);
+
+                    if (fromZeroExact != fl || fromZeroHigh != fl || stepDownRunning != fl + 9 || dropToZero != 0 || landOnFloor != fl)
+                    {
+                        slewLowFloorsOk = false;
+                        break;
+                    }
+                }
+
+                // B. SafetyPolicy.MinCalibratedSpinFloorPct == 5 & CurvePresetSerializer preserves 10% points when local floor is 8%
+                bool jsonLowFloorOk = (SafetyPolicy.MinCalibratedSpinFloorPct == FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT);
+                string lowJson = "{\"schemaVersion\":1,\"name\":\"Desktop Quiet\",\"apu\":\"30:0;45:10;65:40;85:80\",\"sys\":\"30:0;45:8;65:35;85:75\"}";
+                CurveImportPackage pkg;
+                string importErr;
+                if (CurvePresetSerializer.TryImportFromJson(lowJson, 8, 6, out pkg, out importErr) && pkg != null)
+                {
+                    jsonLowFloorOk = jsonLowFloorOk
+                        && pkg.ApuPoints != null && pkg.ApuPoints.Length == 4 && pkg.ApuPoints[1].Pct == 10
+                        && pkg.SysPoints != null && pkg.SysPoints.Length == 4 && pkg.SysPoints[1].Pct == 8;
+                }
+                else
+                {
+                    jsonLowFloorOk = false;
+                }
+
+                // C. Defense-in-depth Nuvoton AIO pump guard directly at WriteNuvotonChannelDuty choke point
+                SystemHardwareInfo x870Board = new SystemHardwareInfo
+                {
+                    Manufacturer = "Micro-Star International Co., Ltd.",
+                    ProductName = "MS-7E59",
+                    BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)"
+                };
+                DeviceProfile x870Prof = DeviceProfile.CreateVerifiedSuperIoProfile(
+                    0xD592, 0x0A20, new int[] { 1, 2, 6 }, x870Board, new int[] { 1, 6 });
+                HardwareBackend pumpGuardHw = new HardwareBackend(x870Prof);
+                pumpGuardHw.EnableSimulationMode();
+                pumpGuardHw.SetDetectedBoardInfo(x870Board);
+                pumpGuardHw.SuperIoChipId = 0xD592;
+                pumpGuardHw.SuperIoBaseAddr = 0x0A20;
+                pumpGuardHw.AccessMethod = HardwareBackend.EcAccessMethod.SuperIo2E;
+                pumpGuardHw.SetSimulatedNuvotonRegForTest(0xA29, 0xCC); // Pump duty register
+
+                bool pumpWriteBlocked = !pumpGuardHw.WriteNuvotonChannelDuty(2, 15, HardwareWriteAuthority.Normal);
+                bool pumpRegUntouched = (pumpGuardHw.GetSimulatedNuvotonRegForTest(0xA29) == 0xCC);
+                bool cpuWriteAllowed = pumpGuardHw.WriteNuvotonChannelDuty(1, 40, HardwareWriteAuthority.Normal);
+                bool pumpChokePointOk = pumpWriteBlocked && pumpRegUntouched && cpuWriteAllowed;
+
+                v191GuardOk = slewLowFloorsOk && jsonLowFloorOk && pumpChokePointOk;
+                v191GuardDetail = string.Format("Slew5_13={0}, JsonFloor={1}, PumpChokePoint={2}(Blocked={3},RegUntouched={4},CpuOk={5})",
+                    slewLowFloorsOk, jsonLowFloorOk, pumpChokePointOk, pumpWriteBlocked, pumpRegUntouched, cpuWriteAllowed);
+            }
+            catch (Exception ex) { v191GuardDetail = ex.Message; }
+            Check(v191GuardOk,
+                "Low-Floor (5%-13%) Slew-Rate Limiting, JSON Curve Floor & Nuvoton Pump Write-Chokepoint Guard",
+                v191GuardDetail);
         }
     }
 }
