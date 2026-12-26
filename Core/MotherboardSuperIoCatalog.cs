@@ -24,7 +24,7 @@ namespace MiniFanControl
     }
 
     /// <summary>
-    /// SMBIOS motherboard vendor &amp; family metadata catalog for AM4, AM5, and Intel desktop boards
+    /// SMBIOS motherboard vendor &amp; family metadata catalog for AMD AM4 and AM5 desktop boards
     /// using standard Super I/O chips (Nuvoton NCT6687D/-R, NCT679x &amp; Gigabyte/Desktop ITE IT86xx/IT87xx),
     /// while preserving Mini PC &amp; NAS ITE defaults unchanged.
     /// All non-MSI layouts remain advisory and user-confirmable inside SuperIoHeaderWizardDialog.

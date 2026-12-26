@@ -1,3 +1,32 @@
+# Release Notes: MiniFanControl v1.9.1 (Interactive Super I/O Header & AIO Pump Protection Wizard, AMD AM4 & AM5 SMBIOS Board Catalog, Low-Floor Slew Fix, Zero-Alloc UI Presenter Architecture & Feature Discoverability)
+
+**MiniFanControl v1.9.1** directly addresses every high- and medium-priority engineering finding from our post-v1.9.0 reviews, adds an **interactive Super I/O Header & AIO Pump Protection Wizard** backed by an **AMD AM4 & AM5 SMBIOS motherboard catalog** (MSI, ASUS, ASRock & Gigabyte including Gigabyte desktop ITE boards), completes the **UI Presenter & Sensors Row-Builder architecture decomposition with a zero-allocation tick pass**, adds one-time **`What's New`** / **`● Sensors ★`** discoverability, and tightens documentation positioning strictly to **AMD Ryzen Mini PCs, Multi-Fan NAS & AMD AM4/AM5 Desktop PCs** — verified by **222/222 automated self-tests** with **0 warnings** across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`.
+
+## 🛡️ Safety Hardening & User-Confirmable AIO Pump Protection
+- **Unified `5%–13%` Calibrated Floor Handling in Slew-Rate Limiting & JSON Curve Import (Test #216)**:
+  - Fixed `FanControllerService.ApplySlewRateLimit()`, `SafetyPolicy.MinCalibratedSpinFloorPct`, and `FanCurveCanvas` Soft-Max clamping rejecting calibrated floors below `14%` (now unified on `FanCurveProfile.MIN_CALIBRATED_FLOOR_PCT = 5%`), so quiet desktop 4-pin PWM fans calibrated at `5%–13%` preserve their exact anti-stall floor across slew transitions and imported JSON curves.
+- **Interactive Super I/O Header & AIO Pump Protection Wizard (`SuperIoHeaderWizardDialog`, Test #220)**:
+  - Runs automatically before Tier 2 PWM probing (and re-openable anytime via **`Tools & Drivers ▾ → 🛡 Configure Super I/O Headers & AIO Pump Protection...`**), displaying live RPM/duty readings with a **`↻ Refresh RPMs`** button and native 4K / 1.25× text-scale `DpiScaler.Attach(this)` resizable layout.
+  - Auto-flags pump-like steady high-RPM headers (`≥ 2400 RPM` at high/fixed duty) with `⚠ High RPM — Possible Pump`, lets users mark **any** header on any Nuvoton or ITE board (e.g., non-MSI Ch3/Ch4 pump wiring) as a read-only **Protected AIO Pump**, and lets users confirm each controllable fan's **Temperature Target** before curves activate.
+- **Defense-in-Depth Hardware Write Choke-Point Guards & 8-Field Persistence (Tests #216, #220)**:
+  - Both built-in (MSI `NCT6687D`/`NCT6687D-R` Ch2 `PUMP FAN`) and user-marked pump channels are now blocked fail-closed directly inside `WriteNuvotonChannelDuty()`, `RestoreNuvotonChannelFromBiosSnapshot()`, and ITE `WriteSuperIoChannelDuty()`, persisted across reboots via backward-compatible 8-field `HardwareUnlockStore` (`ProtectedPumpChannels`) while keeping live duty % readable on read-only pump headers.
+
+## 🖥️ AMD AM4 & AM5 SMBIOS Motherboard Catalog & Seamless First-Time Onboarding
+- **Vendor-Aware Silkscreen Names & Advisory Pump Hints (`MotherboardSuperIoCatalog`, Tests #221–#222)**:
+  - Resolves SMBIOS motherboard vendor & family metadata across **AMD AM4 (B450/X470/B550/X570)** and **AM5 (B650/X670/B850/X870)** desktop boards: **MSI** (`NCT6687D/-R` + AM4 B450/X470 `NCT6795D`/`NCT6797D`), **ASUS** (`NCT679x` + ROG Crosshair `AIO_PUMP / W_PUMP+`), **ASRock** (`NCT679x` `CPU_FAN2/WP`), and **Gigabyte** (Nuvoton + **ITE `IT8686E`/`IT8688E`/`IT8689E`/`IT8696E`** desktop boards with `CPU_FAN`/`SYS_FAN1..4`/`SYS_FAN3_PUMP` and desktop `CPU`/`CPU+GPU` thermal targets, while keeping Mini PC & NAS ITE layouts 100% preserved).
+- **Direct Post-Pairing Handoff into the 2-Step Setup Assistant (Test #221)**:
+  - After a fresh Tier 2 pairing succeeds on an uncalibrated system, users are offered an immediate 1-click launch into the **2-Step Setup Assistant** (**Calibrate Fans → Auto-Tune Curve**) so a brand-new user can go from read-only discovery to calibrated curves without hunting through menus.
+
+## ⚡ Zero-Alloc UI Presenter Decomposition, Feature Discoverability & Honest Scope
+- **Full `MainForm` & `LiveSensorsTableControl` Presenter Architecture + Zero-Alloc Tick Pass (Tests #217–#218)**:
+  - Split `LiveSensorsTableControl` (`95.2 KB → 46.4 KB`) into pure HWND-free `LiveSensorsRowBuilder` (with in-place FIFO `SensorRow` pooling and cached delta-key reuse) and extracted 5 HWND-free presenters (`DashboardTelemetryPresenter` with stack-allocated `struct TelemetryTileViewModel`, `DashboardTooltipPresenter`, `DashboardLayoutCalculator`, `MainDashboardStatePresenter`, `DashboardSessionPresenter`) plus 7 focused `MainForm` partials (`PopOuts`, `Tray`, `Calibration`, `DiagnosticsAndExports`, `SystemLifecycle`, `HardwareOnboarding`, `TelemetryTick`).
+- **Feature Discoverability & Power Label Clarity (Test #219)**:
+  - Adds a non-intrusive one-time **`What's New in v1.9`** dialog (accessible anytime under **`Tools & Drivers ▾ → ★ What's New`** with a 1-click **`Open ● Sensors Tab`** action), a subtle **`★`** badge on the **`● Sensors`** tab / Wide pill that clears automatically on first visit, and explicit **`Total System Power (Est)`** labels distinguishing measured CPU/GPU power from estimated RAM/NVMe overhead.
+- **Honest AMD Ryzen Platform Positioning**:
+  - Removed premature Intel desktop claims from docs and catalog comments; first-class Intel CPU telemetry (on-die DTS MSRs `0x1B1`/`0x19C`/`0x1A2`, Intel RAPL `0x606`/`0x611`, and i801 SMBus DDR temps) is tracked transparently on [ROADMAP.md](ROADMAP.md) until implemented and physically bench-tested.
+
+---
+
 # Release Notes: MiniFanControl v1.9.0 (Desktop AM5 / Nuvoton Super I/O Support, HWiNFO64-Style Live Sensors Table, Detachable Pop-Out Windows, Dedicated FPS Tile, Per-Fan Temp Targets, XDNA NPU Sensors & Standby OLED Default Theme)
 
 **MiniFanControl v1.9.0** is a landmark feature release expanding MiniFanControl from Ryzen Mini PCs and multi-fan NAS systems to full **Desktop AM5 / AM4 / Intel Nuvoton Super I/O** motherboards while adding an **HWiNFO64-style Live Hardware Sensors Table**, **detachable Always-On-Top Pop-Out windows** for Sensors, Live Trend, and Live Perf, a dedicated **`FPS`** tile & per-fan **`Target:`** temperature source selector, live **AMD XDNA / XDNA 2 NPU** monitoring, and the flagship **`Standby OLED`** default theme — verified by **215/215 automated self-tests** with **0 warnings** across `.NET 4.8` and `.NET 10.0-windows`.
