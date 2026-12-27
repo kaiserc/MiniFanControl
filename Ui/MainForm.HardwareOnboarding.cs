@@ -19,7 +19,7 @@ namespace MiniFanControl
             _profileOverrideId = string.IsNullOrEmpty(profileId) ? "auto" : profileId;
             if (_profileOverrideId.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
-                _sysInfo.MatchedProfile = SystemHardwareInfo.MatchProfile(_sysInfo.ProductName, _sysInfo.BaseBoard, _sysInfo.CpuName, _sysInfo.Manufacturer);
+                _sysInfo.MatchedProfile = SystemHardwareInfo.MatchProfile(_sysInfo.ProductName, _sysInfo.BaseBoard, _sysInfo.CpuName, _sysInfo.Manufacturer, _sysInfo.BiosVersion);
             }
             else
             {
@@ -364,16 +364,21 @@ namespace MiniFanControl
                 {
                     if (_hw != null && _hw.SuperIoBaseAddr != 0 && HardwareBackend.IsSupportedStandardSuperIoChip(_hw.SuperIoChipId))
                     {
-                        _hwSubLabel.Text = string.Format("Read-Only • Standard {0} Detected (Tools & Drivers → Verify & Enable Control) • {1}",
+                        _hwSubLabel.Text = string.Format(
+                            Loc.T("ReadOnly_Banner_Sio", "Read-Only • Standard {0} Detected (Tools & Drivers → Verify & Enable Control) • {1}"),
                             HardwareBackend.GetSuperIoChipDisplayName(_hw.SuperIoChipId, _sysInfo), drvInfo);
                     }
                     else if (_hw != null && _hw.Profile != null && (_hw.Profile.TrustLevel == ProfileTrustLevel.CommunityExternal || _hw.Profile.TrustLevel == ProfileTrustLevel.UserCreated))
                     {
-                        _hwSubLabel.Text = string.Format("Read-Only • Profile '{0}' Ready (Tools & Drivers → Unlock Experimental Control) • {1}", _hw.Profile.Id, drvInfo);
+                        _hwSubLabel.Text = string.Format(
+                            Loc.T("ReadOnly_Banner_External", "Read-Only • Profile '{0}' Ready (Tools & Drivers → Unlock Experimental Control) • {1}"),
+                            _hw.Profile.Id, drvInfo);
                     }
                     else
                     {
-                        _hwSubLabel.Text = string.Format("Safe Read-Only Monitoring (Fan writes disabled) • Driver: {0}", drvInfo);
+                        _hwSubLabel.Text = string.Format(
+                            Loc.T("ReadOnly_Banner_Safe", "Safe Read-Only Monitoring (Fan writes disabled) • Driver: {0}"),
+                            drvInfo);
                     }
                 }
                 else
@@ -408,16 +413,17 @@ namespace MiniFanControl
                 DialogResult pairRes = MessageBox.Show(
                     this,
                     string.Format(
-                        "Standard Super I/O Detected — Safe Pairing Unlock Available!\n\n" +
-                        "Your system ({0}) is starting in Safe Read-Only Monitoring Mode, " +
-                        "and MiniFanControl detected a datasheet-standard {1} Super I/O @ 0x{2:X4}.\n\n" +
-                        "You can unlock active multi-fan control right now with a non-destructive Per-Channel Safe Pairing Test " +
-                        "(snapshots BIOS SmartFan registers, verifies PWM response on eligible fan headers, restores BIOS, and binds your active fans).{3}\n\n" +
-                        "• Click YES to run the Safe Pairing Test and enable fan control now.\n" +
-                        "• Click NO to submit a PII-redacted Hardware Profile Report to GitHub instead.\n" +
-                        "• Click CANCEL to stay in Safe Read-Only Mode (you can pair anytime from Tools & Drivers).",
+                        Loc.T("ReadOnly_QuickPair_Body",
+                            "Standard Super I/O Detected — Safe Pairing Unlock Available!\n\n" +
+                            "Your system ({0}) is starting in Safe Read-Only Monitoring Mode, " +
+                            "and MiniFanControl detected a datasheet-standard {1} Super I/O @ 0x{2:X4}.\n\n" +
+                            "You can unlock active multi-fan control right now with a non-destructive Per-Channel Safe Pairing Test " +
+                            "(snapshots BIOS SmartFan registers, verifies PWM response on eligible fan headers, restores BIOS, and binds your active fans).{3}\n\n" +
+                            "• Click YES to run the Safe Pairing Test and enable fan control now.\n" +
+                            "• Click NO to submit a PII-redacted Hardware Profile Report to GitHub instead.\n" +
+                            "• Click CANCEL to stay in Safe Read-Only Mode (you can pair anytime from Tools & Drivers)."),
                         profName, chipLabel, _hw.SuperIoBaseAddr, pumpNote),
-                    "MiniFanControl — Standard Super I/O Unlock Available",
+                    Loc.T("ReadOnly_QuickPair_Title", "MiniFanControl — Standard Super I/O Unlock Available"),
                     MessageBoxButtons.YesNoCancel,
                     MessageBoxIcon.Information,
                     MessageBoxDefaultButton.Button1);

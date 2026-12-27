@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (222/222 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (225/225 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 222 automated self-tests (standalone Windows build)
+# Run all 225 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 222-Test Catalog
+## Full 225-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -259,3 +259,6 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 220. **User-Confirmable Pump-Header Protection & Interactive Header Wizard (Non-MSI Ch3 Pump, Heuristic, Choke-Point Guard & 8-Field Reload)**: Simulates an ASUS `NCT6798D` motherboard with an AIO pump wired to Ch3 (2848 RPM @ 95%), verifying `ScanSuperIoHeaderCandidates()` flags Ch3 via `IsLikelyAioPumpBehavior`, `RunSafeSuperIoPairingTest(..., userProtectedPumpChannels: [3])` skips Ch3 without touching its PWM registers and orders it last as read-only `(Pump)`, `WriteNuvotonChannelDuty()` fails closed on Ch3 while allowing Ch4, `HardwareUnlockStore` persists the 8th `ProtectedPumpChannels` field and restores choke-point protection on fresh boot via `TryApplyStoredHardwareUnlock()`, and `SuperIoHeaderWizardHelper.MapChannelTargetsToFanIds()` maps confirmed thermal targets cleanly onto writable `FanId` slots while ignoring read-only pump headers.
 221. **Motherboard Vendor/Family Super I/O Catalog (ASUS/ASRock/Gigabyte/MSI Silkscreen & Advisory Pumps) + Post-Pairing Setup Handoff**: Verifies `MotherboardSuperIoCatalog` detects MSI, ASUS, ASRock, and Gigabyte from SMBIOS `Manufacturer` + `BaseBoard` + `ProductName`, resolves vendor-accurate silkscreen labels (`CPU_FAN`/`CHA_FAN1`/`AIO_PUMP`, `CPU_FAN1`/`CPU_FAN2/WP`, `SYS_FAN3_PUMP`, MSI `PUMP FAN`, and unchanged ITE NAS `APU FAN`), pre-checks vendor advisory pump channels cleanly in `SuperIoHeaderWizardHelper.BuildInitialProtectedPumpChannels()`, propagates real silkscreen labels into `DeviceProfile.CreateVerifiedSuperIoProfile()`, and verifies `DashboardSessionPresenter.ShouldOfferSetupAssistantAfterPairing()` offers the 2-step calibration handoff only on fresh uncalibrated Tier 2 pairings.
 222. **AM4 & AM5 Desktop Board Coverage (Gigabyte ITE `IT8688E`/`IT8696E`, MSI AM4 B450 `NCT6797D`, ASUS Crosshair & Mini PC/NAS Preservation)**: Verifies Gigabyte AM4 (`B550 AORUS PRO` + `IT8688E`) and AM5 (`X870E AORUS MASTER` + `IT8696E`) desktop ITE boards resolve desktop silkscreen names (`CPU_FAN`, `SYS_FAN1`, `SYS_FAN3_PUMP`), `CPU`/`CPU+GPU` thermal targets (never Mini PC `RAM & NVMe`), Ch4 advisory pump protection, and writable-first `DeviceProfile` ordering; verifies MSI AM4 B450 `NCT6797D` (`PUMP_FAN1`) and ASUS ROG Crosshair (`AIO_PUMP / W_PUMP+`) board overrides with `AM4`/`AM5` generation tags; and confirms Mini PC/NAS ITE boards (`AOOSTAR WTR MAX`) stay 100% preserved.
+223. **`Sixunited AXB35-02` Shipped Tier 3 Profile, `boundBaseBoardContains` & Blank-`BaseBoard` BIOS-Prefix Matching**: Validates shipped `profiles/sixunited-axb35-strix-halo.json` (`sixunited-axb35-02`) loads cleanly as read-only `CommunityExternal`, matches multi-brand Strix Halo boards (`Bosgame AXB35-02`, `AXB35-02`) while rejecting mismatched boards, verifies `boundBiosVersionPrefix` matching on blank-`BaseBoard` CYX/GEEKOM systems (`P10_F11_20_JEC000`), enforces fail-closed `<4`-char pattern rejection, and verifies `HardwareProfileSubmission.BuildGitHubIssueUrl()` BIOS title fallback.
+224. **First-Class Korean (`AppLanguage.Korean`), Built-In Onboarding/Wizard/Menu Keys & 6-Pack Full Coverage**: Verifies `Loc.SetLanguage(AppLanguage.Korean)` maps `CurrentLanguageCode == "ko"` with built-in Korean onboarding, Setup Assistant, Calibration, Tools menu, and live box tooltip strings (even without external `lang/ko.json`), and validates 100.0% key coverage across all 6 shipped `lang/*.json` packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`).
+225. **Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization**: Validates all 4 shipped Tier 3 Sixunited EC profiles (`sixunited-axb35-02`, `sixunited-arb19d-03`, `sixunited-arb37`, `sixunited-akb52-02`) load strictly read-only (`CommunityExternal`) with `boundBaseBoardContains` matching, verifies `MotherboardSuperIoCatalog` advisory `IT8613E` header/target hints for Beelink SER/GTR, GMKtec NucBox, and Minisforum MoDT (`BD770i`/`BD790i`/`BD795i SE`/`BD795M`) while keeping `IsDesktopMotherboardVendor == false`, and checks built-in Korean keys for `NewModeDialog`, `KernelDriverDialog`, `MqttSettingsDialog`, tray menu, and `OsdStudioControl`.

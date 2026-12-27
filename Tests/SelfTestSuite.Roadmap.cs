@@ -4100,11 +4100,21 @@ namespace MiniFanControl
                     && permPreview.IndexOf("PWM-only", StringComparison.OrdinalIgnoreCase) >= 0
                     && permPreview.IndexOf("90°C", StringComparison.OrdinalIgnoreCase) >= 0;
 
-                FanStatus tipStatus = new FanStatus { NvmeTemp = 45 };
-                string pwmOnlyTip = tipStatus.FormatExtraFanTooltip(new FanChannelReading
+                AppLanguage prevLangReview = Loc.CurrentLanguage;
+                Loc.SetLanguage(AppLanguage.English);
+                string pwmOnlyTip;
+                try
                 {
-                    FanId = 4, Label = "PCIe FAN", DutyPct = 35, HasTachometer = false, IsWritable = true, IsManual = true
-                }, validNas);
+                    FanStatus tipStatus = new FanStatus { NvmeTemp = 45 };
+                    pwmOnlyTip = tipStatus.FormatExtraFanTooltip(new FanChannelReading
+                    {
+                        FanId = 4, Label = "PCIe FAN", DutyPct = 35, HasTachometer = false, IsWritable = true, IsManual = true
+                    }, validNas);
+                }
+                finally
+                {
+                    Loc.SetLanguage(prevLangReview);
+                }
                 bool pwmOnlyTipOk = pwmOnlyTip.IndexOf("30% assumed", StringComparison.OrdinalIgnoreCase) >= 0
                     && pwmOnlyTip.IndexOf("cannot be verified", StringComparison.OrdinalIgnoreCase) >= 0;
 
@@ -6222,9 +6232,19 @@ namespace MiniFanControl
                 };
                 TelemetrySessionStats deskStats = new TelemetrySessionStats();
                 deskStats.Record(deskSt);
-                string deskPwrTip = deskSt.FormatPowerTooltip(deskStats);
-                string deskGpuTip = deskSt.FormatIgpuTooltip(deskStats);
-                string miniPwrTip = miniSt.FormatPowerTooltip(null);
+                AppLanguage prevLangDeskTip = Loc.CurrentLanguage;
+                Loc.SetLanguage(AppLanguage.English);
+                string deskPwrTip, deskGpuTip, miniPwrTip;
+                try
+                {
+                    deskPwrTip = deskSt.FormatPowerTooltip(deskStats);
+                    deskGpuTip = deskSt.FormatIgpuTooltip(deskStats);
+                    miniPwrTip = miniSt.FormatPowerTooltip(null);
+                }
+                finally
+                {
+                    Loc.SetLanguage(prevLangDeskTip);
+                }
 
                 bool totalPowerOk = deskSt.TotalSystemPowerWatts == expectedDeskTotal
                     && expectedDeskTotal > 76                          // includes CPU + GPU + RAM + NVMe
@@ -6314,7 +6334,7 @@ namespace MiniFanControl
                         bool fpsTipOk = !string.IsNullOrEmpty(fpsTip)
                             && fpsTip.Contains("144 FPS")
                             && fpsTip.Contains("Cyberpunk2077")
-                            && fpsTip.Contains("Live Perf");
+                            && (fpsTip.Contains("Live Perf") || fpsTip.Contains("실시간 성능") || fpsTip.Contains(Loc.T("Tip_Foot_Fps", "Live Perf")));
 
                         // Paint both tiles to verify zero GDI exceptions
                         using (Bitmap bmp = new Bitmap(Math.Max(1, mf.TestFpsTile.Width), Math.Max(1, mf.TestFpsTile.Height)))
@@ -6493,10 +6513,11 @@ namespace MiniFanControl
 
                         string f2Sub = mf.TestFan2Tile != null ? mf.TestFan2Tile.SubText : "";
                         string f2Tip = mf.TestResolveTooltipText(mf.TestFan2Tile);
+                        string expectedTargetPrefix = Loc.T("Tip_TempTarget", "• Temperature Target: {0}").Replace("{0}", "").Trim();
                         bool noNvmeOnDesktop = f2Sub.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) < 0
                             && f2Sub.Contains("GPU 66")
                             && f2Tip.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) < 0
-                            && f2Tip.Contains("Temperature Target:");
+                            && (f2Tip.Contains("Temperature Target:") || f2Tip.Contains(expectedTargetPrefix));
 
                         mf.TestSelectCurveFanTab(2);
                         mf.TestSetFanThermalSource(2, FanThermalSource.ChassisAmbient);
@@ -7026,6 +7047,9 @@ namespace MiniFanControl
                 TelemetryTileViewModel nvmeVm = DashboardTelemetryPresenter.BuildNvmeTile(deskSt, pStats, false, nowUtc, pal, pal.Text);
                 TelemetryTileViewModel deskPwrVm = DashboardTelemetryPresenter.BuildPowerTile(deskSt, pStats, false, false, pal.Text);
                 TelemetryTileViewModel deskChasVm = DashboardTelemetryPresenter.BuildChassisTile(deskSt, pStats, false, true, pal, pal.Text);
+                FanStatus warmDeskSt = deskSt;
+                warmDeskSt.AmbientTemp = 72;
+                TelemetryTileViewModel deskChasWarmVm = DashboardTelemetryPresenter.BuildChassisTile(warmDeskSt, pStats, false, true, pal, pal.Text);
                 TelemetryTileViewModel miniChasVm = DashboardTelemetryPresenter.BuildChassisTile(deskSt, pStats, false, false, pal, pal.Text);
                 TelemetryTileViewModel fpsActiveVm = DashboardTelemetryPresenter.BuildFpsTile(deskSt, pStats, pal.Text, pal.TextDim);
                 FanStatus idleSt = deskSt;
@@ -7042,8 +7066,9 @@ namespace MiniFanControl
                     && nvmeVm.Title == "NVMe / HDD" && nvmeVm.Detail1.Contains("Health 98%")
                     && deskPwrVm.Title == "TOTAL POWER" && deskPwrVm.Detail1.Contains("+12V 12.13V")
                     && miniPwrVm.Title == "POWER" && miniPwrVm.HeroValue == "45W" && miniPwrVm.SubText.Contains("/ 65W Limit")
-                    && deskChasVm.HeroColor.ToArgb() == pal.Warning.ToArgb() // 58°C >= 55°C desktop warm, < 65°C desktop hot
-                    && miniChasVm.HeroColor.ToArgb() == pal.Danger.ToArgb()  // 58°C >= 55°C Mini PC hot
+                    && deskChasVm.HeroColor.ToArgb() == pal.Text.ToArgb()        // 58°C is normal on ATX/X870E desktop (< 70°C warm)
+                    && deskChasWarmVm.HeroColor.ToArgb() == pal.Warning.ToArgb() // 72°C >= 70°C desktop warm, < 80°C desktop hot
+                    && miniChasVm.HeroColor.ToArgb() == pal.Danger.ToArgb()      // 58°C >= 55°C Mini PC hot
                     && fpsActiveVm.HeroValue == "280 FPS" && fpsActiveVm.Detail1.Contains("1% 148")
                     && fpsStandbyVm.HeroValue == "-- FPS" && fpsStandbyVm.SubText == "Standby";
 
@@ -7137,8 +7162,18 @@ namespace MiniFanControl
                     && f4PwmVm.Title == "HDD BAY" && f4PwmVm.HeroValue == "40% PWM" && f4PwmVm.PeakText == "PWM-Only (No Tach)";
 
                 // B. DashboardTooltipPresenter (Chassis, FPS active/standby & Sparkline resolution)
-                string chasTip = DashboardTooltipPresenter.ResolveTileTooltip(9, st, stats, false, true, true, true, null, "CPU/GPU", null);
-                string fpsTip = DashboardTooltipPresenter.ResolveTileTooltip(15, st, stats, false, true, true, true, null, "CPU/GPU", null);
+                AppLanguage prevLang218 = Loc.CurrentLanguage;
+                Loc.SetLanguage(AppLanguage.English);
+                string chasTip, fpsTip;
+                try
+                {
+                    chasTip = DashboardTooltipPresenter.ResolveTileTooltip(9, st, stats, false, true, true, true, null, "CPU/GPU", null);
+                    fpsTip = DashboardTooltipPresenter.ResolveTileTooltip(15, st, stats, false, true, true, true, null, "CPU/GPU", null);
+                }
+                finally
+                {
+                    Loc.SetLanguage(prevLang218);
+                }
                 List<int> spSamples;
                 string spUnit;
                 bool spDeci;
@@ -7291,6 +7326,7 @@ namespace MiniFanControl
 
                 // D. MainForm integration: Sensors tab clears its ★ badge once visited
                 bool uiBadgeClearOk = false;
+                AppLanguage savedLang219 = Loc.CurrentLanguage;
                 using (MainForm mf = new MainForm(true, true, true))
                 {
                     mf.Opacity = 0.0;
@@ -7302,11 +7338,15 @@ namespace MiniFanControl
                     {
                         mf.TestSetSensorsViewMode(true);
                         mf.TestSetSensorsViewMode(false);
-                        uiBadgeClearOk = mf.TestTabSensorsBtn != null && mf.TestTabSensorsBtn.Text == "● Sensors";
+                        string expectedSens = Loc.CurrentLanguageCode == "en" ? "● Sensors" : Loc.T("Tab_Sensors", "● Sensors");
+                        uiBadgeClearOk = mf.TestTabSensorsBtn != null
+                            && mf.TestTabSensorsBtn.Text == expectedSens
+                            && !mf.TestTabSensorsBtn.Text.Contains("★");
                     }
                     finally
                     {
                         CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = false;
+                        Loc.SetLanguage(savedLang219);
                         mf.Hide();
                     }
                 }
@@ -7553,6 +7593,215 @@ namespace MiniFanControl
             Check(am4Am5CatalogOk,
                 "AM4 & AM5 Desktop Board Coverage (Gigabyte ITE IT8688E/IT8696E, MSI AM4 B450 NCT6797D, ASUS Crosshair & Mini PC/NAS Preservation)",
                 am4Am5CatalogDetail);
+
+            // 223. Sixunited AXB35-02 Shipped Tier 3 Profile, boundBaseBoardContains & Blank-BaseBoard BIOS-Prefix Matching
+            bool axb35Ok = false;
+            string axb35Detail = "";
+            try
+            {
+                string profilesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles");
+                if (!Directory.Exists(profilesDir))
+                {
+                    string parentProf = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\..\\profiles"));
+                    if (Directory.Exists(parentProf)) profilesDir = parentProf;
+                }
+
+                List<string> profErrors;
+                List<DeviceProfile> shipped = ExternalProfileRegistry.LoadFromDirectory(profilesDir, out profErrors);
+                DeviceProfile axb = null;
+                for (int i = 0; i < shipped.Count; i++)
+                {
+                    if (shipped[i] != null && shipped[i].Id == "sixunited-axb35-02") { axb = shipped[i]; break; }
+                }
+
+                bool shippedValid = profErrors.Count == 0 && axb != null
+                    && axb.TrustLevel == ProfileTrustLevel.CommunityExternal
+                    && axb.IsReadOnly && !axb.IsVerified
+                    && axb.RegFan1Ctrl == 0x33 && axb.RegFan2Ctrl == 0x34
+                    && axb.RegFan1Hi == 0x35 && axb.RegFan2Hi == 0x37
+                    && axb.RegCpuTemp == 0x70 && axb.RegModeStatus == 0x31;
+
+                bool dmiMatchOk = axb != null
+                    && axb.MatchesDmi("Bosgame M5", "Bosgame AXB35-02", "Bosgame")
+                    && axb.MatchesDmi("EVO-X2", "AXB35-02", "GMKtec")
+                    && !axb.MatchesDmi("Bosgame M4", "Bosgame ARB19D-03", "Bosgame")
+                    && !axb.MatchesDmi("Unknown", "", "");
+
+                // Blank-BaseBoard BIOS-prefix profile matching (e.g. ACEMAGIC / CYX P10_F11) + short-token fail-closed guard
+                string biosProfJson = "{\"schemaVersion\":1,\"id\":\"cyx-p10-test\",\"displayName\":\"CYX P10 Test\",\"ecBaseAddress\":\"0xFE0B0400\",\"ecSize\":\"0x100\",\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"boundBiosVersionPrefix\":\"P10_F11\"}";
+                DeviceProfile biosProf = DeviceProfile.FromJson(biosProfJson);
+                bool biosMatchOk = biosProf != null
+                    && biosProf.MatchesDmi("M1A Pro+", "", "", "P10_F11_20_JEC000")
+                    && !biosProf.MatchesDmi("M1A Pro+", "", "", "P10_F12_01")
+                    && !biosProf.MatchesDmi("M1A Pro+", "", "", "");
+
+                string shortTokJson = "{\"schemaVersion\":1,\"id\":\"short-tok\",\"displayName\":\"Short Token\",\"ecBaseAddress\":\"0xFE0B0400\",\"ecSize\":\"0x100\",\"regCpuTemp\":\"0x70\",\"regFan1Ctrl\":\"0x33\",\"boundBaseBoardContains\":\"AXB\"}";
+                DeviceProfile shortProf = DeviceProfile.FromJson(shortTokJson);
+                bool shortRejected = shortProf != null && !shortProf.MatchesDmi("Test", "AXB35-02", "Test");
+
+                // Submission title fallback when Manufacturer/ProductName/BaseBoard are blank
+                SystemHardwareInfo blankDmiSys = new SystemHardwareInfo
+                {
+                    Manufacturer = "",
+                    ProductName = "",
+                    BaseBoard = "",
+                    BiosVersion = "P10_F11_20_JEC000",
+                    CpuName = "AMD Ryzen AI Max+ 395"
+                };
+                string issueUrl = HardwareProfileSubmission.BuildGitHubIssueUrl(blankDmiSys, null, "1.9.1");
+                bool submitFallbackOk = issueUrl.IndexOf("BIOS%20P10_F11_20_JEC000", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                axb35Ok = shippedValid && dmiMatchOk && biosMatchOk && shortRejected && submitFallbackOk;
+                axb35Detail = string.Format("Shipped={0}(Errs={1}), AxMatch={2}, BiosMatch={3}, ShortGuard={4}, SubmitFallback={5}",
+                    shippedValid, profErrors.Count, dmiMatchOk, biosMatchOk, shortRejected, submitFallbackOk);
+            }
+            catch (Exception ex) { axb35Detail = ex.Message; }
+            Check(axb35Ok,
+                "Sixunited AXB35-02 Shipped Tier 3 Profile, boundBaseBoardContains & Blank-BaseBoard BIOS-Prefix Matching",
+                axb35Detail);
+
+            // 224. First-Class Korean (AppLanguage.Korean), Built-In Onboarding/Wizard/Menu Keys & 6-Pack Full Coverage
+            bool koI18nOk = false;
+            string koI18nDetail = "";
+            AppLanguage prevLang224 = Loc.CurrentLanguage;
+            try
+            {
+                Loc.SetLanguage(AppLanguage.Korean);
+                Loc.ClearCustomStrings(); // Verify built-in Korean works even without external lang/ko.json
+                bool builtInKoOk = Loc.CurrentLanguageCode == "ko"
+                    && Loc.T("Mode_Balanced") == "균형"
+                    && Loc.T("Btn_ToolsDrivers").Contains("도구")
+                    && Loc.T("Section_Telemetry").Contains("텔레메트리")
+                    && Loc.T("Tab_Sensors").Contains("센서")
+                    && Loc.T("Opt_ShowCpuTray").Contains("CPU")
+                    && Loc.T("Btn_ResetAuto") == "자동 복원"
+                    && Loc.T("Btn_Close") == "닫기"
+                    && Loc.T("SetupAssistant.Title").Contains("초기 설정 도우미")
+                    && Loc.T("SetupAssistant.SafetyDesc").Contains("0 RPM")
+                    && (Loc.T("SetupAssistant.Step1Desc").Contains("캘리브레이션") || Loc.T("SetupAssistant.Step1Desc").Contains("PWM"))
+                    && Loc.T("Calib_Title").Contains("캘리브레이션")
+                    && Loc.T("Calib_SafetyTitle").Contains("0 RPM")
+                    && Loc.T("Menu_WhatsNew").Contains("새로운 기능")
+                    && Loc.T("Menu_ExitSafety").Contains("BIOS")
+                    && Loc.T("Menu_CheckUpdates").Contains("업데이트")
+                    && Loc.T("ReadOnly_Banner_Sio").Contains("읽기 전용")
+                    && Loc.T("ReadOnly_QuickPair_Title").Contains("Super I/O")
+                    && Loc.T("Wizard_Header").Contains("AIO")
+                    && Loc.T("Wizard_ProtectPump").Contains("AIO")
+                    && Loc.T("Menu_VerifySuperIo").Contains("Super I/O");
+
+                FanStatus koTipSt = new FanStatus { CpuTemp = 55, GpuTemp = 48, ApuPowerWatts = 28, Fan1Rpm = 1400, Fan2Rpm = 900, NvmeTemp = 42, RamTotalGb = 32.0, RamUsedGb = 12.0, RamLoadPct = 38 };
+                bool koTooltipsOk = koTipSt.FormatCpuTooltip().Contains("패키지 온도")
+                    && koTipSt.FormatPowerTooltip().Contains("패키지 전력")
+                    && koTipSt.FormatApuFanTooltip().Contains("타코미터")
+                    && koTipSt.FormatNvmeTooltip().Contains("스토리지")
+                    && koTipSt.FormatRamTooltip().Contains("물리 메모리")
+                    && DashboardTooltipPresenter.FormatFpsTooltip(koTipSt, null).Contains("실시간 프레임 속도");
+
+                string langDir224 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "lang");
+                if (!Directory.Exists(langDir224))
+                {
+                    string parentLang = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\..\\lang"));
+                    if (Directory.Exists(parentLang)) langDir224 = parentLang;
+                }
+
+                List<string> errs224;
+                List<string> cov224;
+                bool allPacksValid = Loc.ValidateLanguageFiles(langDir224, out errs224, out cov224);
+                bool fullCoverage = allPacksValid && cov224.Count >= 6;
+                for (int i = 0; i < cov224.Count; i++)
+                {
+                    if (!cov224[i].Contains("(100.0%)")) { fullCoverage = false; break; }
+                }
+
+                koI18nOk = builtInKoOk && koTooltipsOk && fullCoverage;
+                koI18nDetail = string.Format("BuiltInKo={0}, KoTips={1}, PacksValid={2}(Errs={3}, Packs={4})",
+                    builtInKoOk, koTooltipsOk, fullCoverage, errs224 != null ? errs224.Count : -1, cov224 != null ? cov224.Count : 0);
+            }
+            catch (Exception ex) { koI18nDetail = ex.Message; }
+            finally
+            {
+                Loc.SetLanguage(prevLang224);
+            }
+            Check(koI18nOk,
+                "First-Class Korean (AppLanguage.Korean), Built-In Onboarding/Wizard/Menu Keys & 6-Pack Full Coverage",
+                koI18nDetail);
+
+            // 225. Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization
+            bool tier3AndCatalogOk = false;
+            string tier3AndCatalogDetail = "";
+            AppLanguage prevLang225 = Loc.CurrentLanguage;
+            try
+            {
+                string profDir225 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles");
+                if (!Directory.Exists(profDir225))
+                {
+                    string parentProf = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\..\\profiles"));
+                    if (Directory.Exists(parentProf)) profDir225 = parentProf;
+                }
+                List<string> pErrs225;
+                List<DeviceProfile> shipped225 = ExternalProfileRegistry.LoadFromDirectory(profDir225, out pErrs225);
+                bool all4Sixunited = shipped225 != null && pErrs225.Count == 0
+                    && shipped225.Exists(p => p.Id == "sixunited-axb35-02" && p.IsReadOnly && p.TrustLevel == ProfileTrustLevel.CommunityExternal)
+                    && shipped225.Exists(p => p.Id == "sixunited-arb19d-03" && p.IsReadOnly && p.TrustLevel == ProfileTrustLevel.CommunityExternal)
+                    && shipped225.Exists(p => p.Id == "sixunited-arb37" && p.IsReadOnly && p.TrustLevel == ProfileTrustLevel.CommunityExternal)
+                    && shipped225.Exists(p => p.Id == "sixunited-akb52-02" && p.IsReadOnly && p.TrustLevel == ProfileTrustLevel.CommunityExternal);
+
+                DeviceProfile pM4 = shipped225.Find(p => p.Id == "sixunited-arb19d-03");
+                DeviceProfile pM1 = shipped225.Find(p => p.Id == "sixunited-arb37");
+                DeviceProfile pVta = shipped225.Find(p => p.Id == "sixunited-akb52-02");
+                bool sixunitedMatchOk = pM4 != null && pM1 != null && pVta != null
+                    && pM4.MatchesDmi("M4", "ARB19D-03", "BOSGAME")
+                    && pM1.MatchesDmi("M1", "ARB37", "BOSGAME")
+                    && pVta.MatchesDmi("VTA-439", "AKB52-02", "BOSGAME")
+                    && !pM4.MatchesDmi("Unknown", "B650", "Generic");
+
+                // Mini PC & MoDT IT8613E advisory catalog entries (Beelink SER/GTR, GMKtec NucBox, Minisforum BD790i/BD795i)
+                SystemHardwareInfo beelinkSer9 = new SystemHardwareInfo { Manufacturer = "AZW", ProductName = "SER9", BaseBoard = "SER8-FP8_V10" };
+                SystemHardwareInfo gmkK8Plus = new SystemHardwareInfo { Manufacturer = "GMKtec", ProductName = "NucBox K8 Plus", BaseBoard = "GMKtec" };
+                SystemHardwareInfo mfBd795i = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "BD795i SE", BaseBoard = "BD795i SE" };
+                SuperIoChipSpec it8613Spec;
+                bool spec8613 = HardwareBackend.TryGetSuperIoChipSpec(0x8613, beelinkSer9, out it8613Spec);
+
+                SuperIoBoardHeaderHint beeCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, beelinkSer9, 1, 1);
+                SuperIoBoardHeaderHint beeCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, beelinkSer9, 2, 2);
+                SuperIoBoardHeaderHint gmkCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, gmkK8Plus, 2, 2);
+                SuperIoBoardHeaderHint mfCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 1, 1);
+                SuperIoBoardHeaderHint mfCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 2, 2);
+                SuperIoBoardHeaderHint mfCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 3, 3);
+
+                bool miniCatalogOk = spec8613
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(beelinkSer9) == MiniPcSuperIoFamily.BeelinkSerGtr
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(gmkK8Plus) == MiniPcSuperIoFamily.GmktecNucBoxIte
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfBd795i) == MiniPcSuperIoFamily.MinisforumModt
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(beelinkSer9)
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(gmkK8Plus)
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(mfBd795i)
+                    && beeCh1.Label == "CPU FAN" && beeCh2.Label == "SYS / SSD FAN" && beeCh2.ThermalSource == FanThermalSource.RamAndNvme
+                    && gmkCh2.Label == "SYS FAN (RAM/NVMe)" && gmkCh2.ThermalSource == FanThermalSource.RamAndNvme
+                    && mfCh1.Label == "CPU_FAN" && mfCh2.Label == "SYS_FAN1" && mfCh2.ThermalSource == FanThermalSource.CpuGpu
+                    && mfCh3.Label == "SSD_FAN" && mfCh3.ThermalSource == FanThermalSource.NvmeMax;
+
+                Loc.SetLanguage(AppLanguage.Korean);
+                Loc.ClearCustomStrings();
+                bool dialogKoOk = Loc.T("NewMode_Title").Contains("팬 모드")
+                    && Loc.T("Kernel_TitleStatus").Contains("커널 드라이버")
+                    && Loc.T("Mqtt_Title").Contains("MQTT")
+                    && Loc.T("Tray_ShowWindow") == "창 표시"
+                    && Loc.T("OsdStudio_Title").Contains("스튜디오");
+
+                tier3AndCatalogOk = all4Sixunited && sixunitedMatchOk && miniCatalogOk && dialogKoOk;
+                tier3AndCatalogDetail = string.Format("Sixunited4={0}, Match={1}, MiniCatalog={2}, DialogKo={3}",
+                    all4Sixunited, sixunitedMatchOk, miniCatalogOk, dialogKoOk);
+            }
+            catch (Exception ex) { tier3AndCatalogDetail = ex.Message; }
+            finally
+            {
+                Loc.SetLanguage(prevLang225);
+            }
+            Check(tier3AndCatalogOk,
+                "Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization",
+                tier3AndCatalogDetail);
         }
     }
 }

@@ -34,7 +34,7 @@ namespace MiniFanControl
         {
             _palette = ThemePalette.Resolve(themePref, darkMode);
 
-            Text = "Add Custom Fan Mode";
+            Text = Loc.T("NewMode_Title", "Add Custom Fan Mode");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -46,7 +46,7 @@ namespace MiniFanControl
 
             Label lbl = new Label
             {
-                Text = "Mode Name:",
+                Text = Loc.T("NewMode_Label", "Mode Name:"),
                 ForeColor = _palette.TextDim,
                 Location = new Point(14, 14),
                 Size = new Size(292, 20)
@@ -66,7 +66,7 @@ namespace MiniFanControl
 
             Button okBtn = new Button
             {
-                Text = "Create",
+                Text = Loc.T("NewMode_Create", "Create"),
                 DialogResult = DialogResult.OK,
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                 Location = new Point(134, 78),
@@ -84,7 +84,10 @@ namespace MiniFanControl
                 }
                 if (val.IndexOfAny(new[] { '|', ';', '=' }) >= 0)
                 {
-                    MessageBox.Show("Profile name cannot contain the characters: |, ;, or =", "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(
+                        Loc.T("NewMode_InvalidNameBody", "Profile name cannot contain the characters: |, ;, or ="),
+                        Loc.T("NewMode_InvalidNameTitle", "Invalid Name"),
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     DialogResult = DialogResult.None;
                     return;
                 }
@@ -94,7 +97,7 @@ namespace MiniFanControl
 
             Button cancelBtn = new Button
             {
-                Text = "Cancel",
+                Text = Loc.T("Wizard_CancelBtn", "Cancel"),
                 DialogResult = DialogResult.Cancel,
                 Location = new Point(224, 78),
                 Size = new Size(82, 28),

@@ -61,6 +61,8 @@ namespace MiniFanControl
         public string BoundManufacturer = "";
         public string BoundProductName  = "";
         public string BoundBaseBoard    = "";
+        public string BoundBaseBoardContains = "";
+        public string BoundBiosVersionPrefix = "";
 
         public int FanCount
         {
@@ -440,7 +442,9 @@ namespace MiniFanControl
                 UsesSuperIoControl = source.UsesSuperIoControl,
                 BoundManufacturer = source.BoundManufacturer,
                 BoundProductName = source.BoundProductName,
-                BoundBaseBoard = source.BoundBaseBoard
+                BoundBaseBoard = source.BoundBaseBoard,
+                BoundBaseBoardContains = source.BoundBaseBoardContains,
+                BoundBiosVersionPrefix = source.BoundBiosVersionPrefix
             };
             if (source.FanChannels != null)
             {
@@ -662,7 +666,27 @@ namespace MiniFanControl
             sb.AppendLine(string.Format("  \"isVerified\": {0},", IsVerified ? "true" : "false"));
             sb.AppendLine(string.Format("  \"boundManufacturer\": \"{0}\",", EscapeJson(BoundManufacturer)));
             sb.AppendLine(string.Format("  \"boundProductName\": \"{0}\",", EscapeJson(BoundProductName)));
-            sb.AppendLine(string.Format("  \"boundBaseBoard\": \"{0}\"", EscapeJson(BoundBaseBoard)));
+            if (!string.IsNullOrEmpty(BoundBaseBoardContains) || !string.IsNullOrEmpty(BoundBiosVersionPrefix))
+            {
+                sb.AppendLine(string.Format("  \"boundBaseBoard\": \"{0}\",", EscapeJson(BoundBaseBoard)));
+                if (!string.IsNullOrEmpty(BoundBaseBoardContains) && !string.IsNullOrEmpty(BoundBiosVersionPrefix))
+                {
+                    sb.AppendLine(string.Format("  \"boundBaseBoardContains\": \"{0}\",", EscapeJson(BoundBaseBoardContains)));
+                    sb.AppendLine(string.Format("  \"boundBiosVersionPrefix\": \"{0}\"", EscapeJson(BoundBiosVersionPrefix)));
+                }
+                else if (!string.IsNullOrEmpty(BoundBaseBoardContains))
+                {
+                    sb.AppendLine(string.Format("  \"boundBaseBoardContains\": \"{0}\"", EscapeJson(BoundBaseBoardContains)));
+                }
+                else
+                {
+                    sb.AppendLine(string.Format("  \"boundBiosVersionPrefix\": \"{0}\"", EscapeJson(BoundBiosVersionPrefix)));
+                }
+            }
+            else
+            {
+                sb.AppendLine(string.Format("  \"boundBaseBoard\": \"{0}\"", EscapeJson(BoundBaseBoard)));
+            }
             sb.AppendLine("}");
             return sb.ToString();
         }
@@ -831,14 +855,33 @@ namespace MiniFanControl
             return sb.ToString();
         }
 
+        public static bool IsValidBoundPatternToken(string value, int minLength = 4)
+        {
+            if (!IsMeaningfulDmiToken(value)) return false;
+            return value.Trim().Length >= minLength;
+        }
+
         public bool MatchesDmi(string productName, string baseBoard, string manufacturer = null)
+        {
+            return MatchesDmi(productName, baseBoard, manufacturer, null);
+        }
+
+        public bool MatchesDmi(string productName, string baseBoard, string manufacturer, string biosVersion)
         {
             bool hasProd = IsMeaningfulDmiToken(BoundProductName);
             bool hasBoard = IsMeaningfulDmiToken(BoundBaseBoard);
+            bool hasBoardContains = !string.IsNullOrWhiteSpace(BoundBaseBoardContains);
+            bool hasBiosPrefix = !string.IsNullOrWhiteSpace(BoundBiosVersionPrefix);
             bool hasMfg = IsMeaningfulDmiToken(BoundManufacturer);
 
+            // Fail-closed: reject overly short or placeholder substring/prefix matchers
+            if (hasBoardContains && !IsValidBoundPatternToken(BoundBaseBoardContains, 4))
+                return false;
+            if (hasBiosPrefix && !IsValidBoundPatternToken(BoundBiosVersionPrefix, 4))
+                return false;
+
             // Fail-closed: Unbound custom profiles must never auto-match arbitrary hardware
-            if (!hasProd && !hasBoard && !hasMfg)
+            if (!hasProd && !hasBoard && !hasBoardContains && !hasBiosPrefix && !hasMfg)
                 return false;
 
             int matchedFields = 0;
@@ -859,6 +902,22 @@ namespace MiniFanControl
                 matchedFields++;
             }
 
+            if (hasBoardContains)
+            {
+                if (string.IsNullOrWhiteSpace(baseBoard) ||
+                    baseBoard.Trim().IndexOf(BoundBaseBoardContains.Trim(), StringComparison.OrdinalIgnoreCase) < 0)
+                    return false;
+                matchedFields++;
+            }
+
+            if (hasBiosPrefix)
+            {
+                if (string.IsNullOrWhiteSpace(biosVersion) ||
+                    !biosVersion.Trim().StartsWith(BoundBiosVersionPrefix.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return false;
+                matchedFields++;
+            }
+
             if (hasMfg)
             {
                 if (manufacturer != null)
@@ -868,7 +927,7 @@ namespace MiniFanControl
                         return false;
                     matchedFields++;
                 }
-                else if (!hasProd && !hasBoard)
+                else if (!hasProd && !hasBoard && !hasBoardContains && !hasBiosPrefix)
                 {
                     return false;
                 }
@@ -892,7 +951,8 @@ namespace MiniFanControl
             "sioFan1Channel", "sioFan2Channel", "sioFan3Channel", "sioFan4Channel",
             "fan3Label", "fan4Label", "fan3HasTachometer", "fan4HasTachometer",
             "isReadOnly", "isVerified",
-            "boundManufacturer", "boundProductName", "boundBaseBoard"
+            "boundManufacturer", "boundProductName", "boundBaseBoard",
+            "boundBaseBoardContains", "boundBiosVersionPrefix"
         };
 
         /// <summary>
@@ -975,6 +1035,8 @@ namespace MiniFanControl
             p.BoundManufacturer = "";
             p.BoundProductName = "";
             p.BoundBaseBoard = "";
+            p.BoundBaseBoardContains = "";
+            p.BoundBiosVersionPrefix = "";
 
             int parsedFanCount = 0;
             int sioCh1 = 0, sioCh2 = 0, sioCh3 = 0, sioCh4 = 0;
@@ -1025,6 +1087,8 @@ namespace MiniFanControl
                 else if (key.Equals("boundManufacturer", StringComparison.OrdinalIgnoreCase)) p.BoundManufacturer = val;
                 else if (key.Equals("boundProductName", StringComparison.OrdinalIgnoreCase)) p.BoundProductName = val;
                 else if (key.Equals("boundBaseBoard", StringComparison.OrdinalIgnoreCase)) p.BoundBaseBoard = val;
+                else if (key.Equals("boundBaseBoardContains", StringComparison.OrdinalIgnoreCase)) p.BoundBaseBoardContains = val;
+                else if (key.Equals("boundBiosVersionPrefix", StringComparison.OrdinalIgnoreCase)) p.BoundBiosVersionPrefix = val;
                 // Intentionally ignore JSON "isReadOnly" and "isVerified": external JSON cannot grant itself write access.
             }
 
@@ -1271,17 +1335,22 @@ namespace MiniFanControl
             }
             catch { }
 
-            info.MatchedProfile = MatchProfile(info.ProductName, info.BaseBoard, info.CpuName, info.Manufacturer);
+            info.MatchedProfile = MatchProfile(info.ProductName, info.BaseBoard, info.CpuName, info.Manufacturer, info.BiosVersion);
 
             return info;
         }
 
         public static DeviceProfile MatchProfile(string productName, string baseBoard, string cpuName)
         {
-            return MatchProfile(productName, baseBoard, cpuName, null);
+            return MatchProfile(productName, baseBoard, cpuName, null, null);
         }
 
         public static DeviceProfile MatchProfile(string productName, string baseBoard, string cpuName, string manufacturer)
+        {
+            return MatchProfile(productName, baseBoard, cpuName, manufacturer, null);
+        }
+
+        public static DeviceProfile MatchProfile(string productName, string baseBoard, string cpuName, string manufacturer, string biosVersion)
         {
             string combined = ((manufacturer ?? "") + " " + (productName ?? "") + " " + (baseBoard ?? "") + " " + (cpuName ?? "")).ToUpperInvariant();
             string prodUpper = (productName ?? "").Trim().ToUpperInvariant();
@@ -1310,11 +1379,11 @@ namespace MiniFanControl
             }
             if (DeviceProfile.CustomProfile != null
                 && DeviceProfile.CustomProfile.HasValidRegisterMap()
-                && DeviceProfile.CustomProfile.MatchesDmi(productName, baseBoard, manufacturer))
+                && DeviceProfile.CustomProfile.MatchesDmi(productName, baseBoard, manufacturer, biosVersion))
             {
                 return DeviceProfile.CustomProfile;
             }
-            DeviceProfile extMatch = ExternalProfileRegistry.MatchExternalProfile(productName, baseBoard, manufacturer);
+            DeviceProfile extMatch = ExternalProfileRegistry.MatchExternalProfile(productName, baseBoard, manufacturer, biosVersion);
             if (extMatch != null)
             {
                 return extMatch;

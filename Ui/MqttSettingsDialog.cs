@@ -53,7 +53,7 @@ namespace MiniFanControl
             _hasDualFans = hasDualFans;
             _pal = ThemePalette.Resolve(themePref, isDarkMode);
 
-            Text = "MQTT & Home Assistant Telemetry";
+            Text = Loc.T("Mqtt_Title", "MQTT & Home Assistant Telemetry");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -79,7 +79,7 @@ namespace MiniFanControl
         {
             Label hdr = new Label
             {
-                Text = "📡  MQTT & Home Assistant Discovery (Read-Only Telemetry)",
+                Text = Loc.T("Mqtt_Header", "📡  MQTT & Home Assistant Discovery (Read-Only Telemetry)"),
                 Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
                 Location = new Point(16, 14),
                 Size = new Size(488, 22),
@@ -90,7 +90,7 @@ namespace MiniFanControl
 
             Label sub = new Label
             {
-                Text = "Publishes live temps, power, fan RPM/duty, active mode & safety flags over MQTT 3.1.1.\nWorks in both GUI and MiniFanControlService (passwords encrypted via Windows DPAPI).",
+                Text = Loc.T("Mqtt_Subtitle", "Publishes live temps, power, fan RPM/duty, active mode & safety flags over MQTT 3.1.1.\nWorks in both GUI and MiniFanControlService (passwords encrypted via Windows DPAPI)."),
                 Font = new Font("Segoe UI", 8.25f),
                 Location = new Point(16, 38),
                 Size = new Size(488, 34),
@@ -101,7 +101,7 @@ namespace MiniFanControl
 
             _enabledCb = new CheckBox
             {
-                Text = "Enable MQTT telemetry publisher (opt-in, strictly outbound read-only)",
+                Text = Loc.T("Mqtt_EnableCb", "Enable MQTT telemetry publisher (opt-in, strictly outbound read-only)"),
                 Checked = _result.Enabled,
                 Location = new Point(16, 78),
                 Size = new Size(488, 22),
@@ -115,17 +115,17 @@ namespace MiniFanControl
             int y = 110;
             int lblX = 16, lblW = 140, ctlX = 160;
 
-            AddLabel("Broker Host / IP:", lblX, y + 3, lblW);
+            AddLabel(Loc.T("Mqtt_Host", "Broker Host / IP:"), lblX, y + 3, lblW);
             _hostTb = AddTextBox(_result.Host ?? "", ctlX, y, 220);
             _hostTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
-            AddLabel("Port:", 390, y + 3, 36);
+            AddLabel(Loc.T("Mqtt_Port", "Port:"), 390, y + 3, 36);
             _portNum = AddNumeric(1, 65535, MqttConfig.ClampPort(_result.Port), 428, y, 76);
 
             y += 32;
             _tlsCb = new CheckBox
             {
-                Text = "Use TLS encryption (mqtts — validates server certificate, typical port 8883)",
+                Text = Loc.T("Mqtt_TlsCb", "Use TLS encryption (mqtts — validates server certificate, typical port 8883)"),
                 Checked = _result.UseTls,
                 Location = new Point(ctlX, y),
                 Size = new Size(344, 22),
@@ -141,11 +141,11 @@ namespace MiniFanControl
             Controls.Add(_tlsCb);
 
             y += 30;
-            AddLabel("Username (optional):", lblX, y + 3, lblW);
+            AddLabel(Loc.T("Mqtt_User", "Username (optional):"), lblX, y + 3, lblW);
             _userTb = AddTextBox(_result.Username ?? "", ctlX, y, 160);
             _userTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
-            AddLabel("Password:", 330, y + 3, 64);
+            AddLabel(Loc.T("Mqtt_Password", "Password:"), 330, y + 3, 64);
             _passTb = AddTextBox(_result.Password ?? "", 396, y, 108);
             _passTb.UseSystemPasswordChar = true;
             _passTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
@@ -153,7 +153,7 @@ namespace MiniFanControl
             y += 28;
             _tlsWarningLbl = new Label
             {
-                Text = "⚠ Warning: Credentials are sent unencrypted when TLS is off. Enable TLS (port 8883) on shared networks.",
+                Text = Loc.T("Mqtt_TlsWarn", "⚠ Warning: Credentials are sent unencrypted when TLS is off. Enable TLS (port 8883) on shared networks."),
                 Location = new Point(16, y),
                 Size = new Size(488, 28),
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold),
@@ -164,23 +164,23 @@ namespace MiniFanControl
             Controls.Add(_tlsWarningLbl);
 
             y += 34;
-            AddLabel("Topic Prefix:", lblX, y + 3, lblW);
+            AddLabel(Loc.T("Mqtt_TopicPrefix", "Topic Prefix:"), lblX, y + 3, lblW);
             _prefixTb = AddTextBox(_result.ResolvedTopicPrefix, ctlX, y, 160);
             _prefixTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
-            AddLabel("Node ID:", 330, y + 3, 64);
+            AddLabel(Loc.T("Mqtt_NodeId", "Node ID:"), 330, y + 3, 64);
             _nodeIdTb = AddTextBox(_result.NodeId ?? "", 396, y, 108);
             _nodeIdTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
             y += 34;
-            AddLabel("Publish Interval (s):", lblX, y + 3, lblW);
+            AddLabel(Loc.T("Mqtt_Interval", "Publish Interval (s):"), lblX, y + 3, lblW);
             _intervalNum = AddNumeric(1, 300, MqttConfig.ClampInterval(_result.PublishIntervalSeconds), ctlX, y, 76);
-            AddLabel("(1–300 s; default 5 s)", ctlX + 84, y + 3, 220, true);
+            AddLabel(Loc.T("Mqtt_IntervalHint", "(1–300 s; default 5 s)"), ctlX + 84, y + 3, 220, true);
 
             y += 34;
             _haDiscoveryCb = new CheckBox
             {
-                Text = "Home Assistant MQTT Auto-Discovery (retained sensor + binary_sensor configs)",
+                Text = Loc.T("Mqtt_HaDiscovery", "Home Assistant MQTT Auto-Discovery (retained sensor + binary_sensor configs)"),
                 Checked = _result.HomeAssistantDiscovery,
                 Location = new Point(lblX, y),
                 Size = new Size(488, 22),
@@ -191,14 +191,14 @@ namespace MiniFanControl
             Controls.Add(_haDiscoveryCb);
 
             y += 28;
-            AddLabel("HA Discovery Prefix:", lblX, y + 3, lblW);
+            AddLabel(Loc.T("Mqtt_HaPrefix", "HA Discovery Prefix:"), lblX, y + 3, lblW);
             _haPrefixTb = AddTextBox(_result.ResolvedHomeAssistantPrefix, ctlX, y, 160);
             _haPrefixTb.TextChanged += (s, e) => UpdatePreviewAndEnabledState();
 
             y += 30;
             _publishActiveAppCb = new CheckBox
             {
-                Text = "Include active game / application process name in telemetry JSON (privacy opt-in)",
+                Text = Loc.T("Mqtt_ActiveApp", "Include active game / application process name in telemetry JSON (privacy opt-in)"),
                 Checked = _result.PublishActiveApp,
                 Location = new Point(lblX, y),
                 Size = new Size(488, 22),
@@ -223,7 +223,7 @@ namespace MiniFanControl
             y += 48;
             _statusLbl = new Label
             {
-                Text = "Status: " + (string.IsNullOrEmpty(liveStatusSummary) ? "Idle" : liveStatusSummary),
+                Text = string.Format(Loc.T("Mqtt_StatusPrefix", "Status: {0}"), string.IsNullOrEmpty(liveStatusSummary) ? "Idle" : liveStatusSummary),
                 Location = new Point(16, y),
                 Size = new Size(488, 36),
                 Font = new Font("Segoe UI", 8.25f),
@@ -235,7 +235,7 @@ namespace MiniFanControl
             y += 44;
             _testBtn = new Button
             {
-                Text = "🔌 Test Connection",
+                Text = Loc.T("Mqtt_TestBtn", "🔌 Test Connection"),
                 Location = new Point(16, y),
                 Size = new Size(160, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -246,7 +246,7 @@ namespace MiniFanControl
 
             _saveBtn = new Button
             {
-                Text = "Save & Apply",
+                Text = Loc.T("Mqtt_SaveBtn", "Save & Apply"),
                 Location = new Point(296, y),
                 Size = new Size(108, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -262,7 +262,7 @@ namespace MiniFanControl
 
             _cancelBtn = new Button
             {
-                Text = "Cancel",
+                Text = Loc.T("Wizard_CancelBtn", "Cancel"),
                 Location = new Point(412, y),
                 Size = new Size(92, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -348,7 +348,7 @@ namespace MiniFanControl
 
         internal bool IsPlaintextCredentialsWarningVisible
         {
-            get { return _tlsWarningLbl != null && !_tlsCb.Checked && (!string.IsNullOrWhiteSpace(_userTb.Text) || !string.IsNullOrEmpty(_passTb.Text)) && _tlsWarningLbl.Text.Contains("unencrypted"); }
+            get { return _tlsWarningLbl != null && !_tlsCb.Checked && (!string.IsNullOrWhiteSpace(_userTb.Text) || !string.IsNullOrEmpty(_passTb.Text)) && !string.IsNullOrEmpty(_tlsWarningLbl.Text); }
         }
 
         private void UpdatePreviewAndEnabledState()

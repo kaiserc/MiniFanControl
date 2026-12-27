@@ -128,9 +128,9 @@ namespace MiniFanControl
             SelectedProtectedPumpChannels = new int[0];
             SelectedChannelTargets = new Dictionary<int, FanThermalSource>();
 
-            Text = isReconfigureMode
+            Text = Loc.T("Wizard_Title", isReconfigureMode
                 ? "MiniFanControl — Super I/O Headers & AIO Pump Protection"
-                : "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection";
+                : "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection");
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
@@ -161,7 +161,7 @@ namespace MiniFanControl
             };
             Label titleLbl = new Label
             {
-                Text = "🛡 Confirm Fan Headers, Roles & AIO Pump Protection",
+                Text = Loc.T("Wizard_Header", "🛡 Confirm Fan Headers, Roles & AIO Pump Protection"),
                 Font = new Font("Segoe UI", 12.0f, FontStyle.Bold),
                 ForeColor = _palette.Text,
                 Location = new Point(18, 12),
@@ -191,9 +191,10 @@ namespace MiniFanControl
             // Safety callout banner (generous 3-line height for 1.25x+ Windows Text Scale)
             Label infoBanner = new Label
             {
-                Text = "Check 'Protect as AIO Pump' on ANY header wired to a liquid cooler pump (including non-MSI boards using Ch3/Ch4). " +
+                Text = Loc.T("Wizard_InfoBanner",
+                       "Check 'Protect as AIO Pump' on ANY header wired to a liquid cooler pump (including non-MSI boards using Ch3/Ch4). " +
                        "Protected pump headers are NEVER probed during pairing and remain strictly read-only at the hardware write choke point. " +
-                       "For controllable fans, confirm the temperature source each header cools before enabling curves.",
+                       "For controllable fans, confirm the temperature source each header cools before enabling curves."),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.Text,
                 BackColor = _palette.Surface2,
@@ -287,7 +288,7 @@ namespace MiniFanControl
 
                 CheckBox pumpCb = new CheckBox
                 {
-                    Text = c.IsBuiltInProtectedPump ? "Protected AIO Pump" : "Protect as AIO Pump",
+                    Text = c.IsBuiltInProtectedPump ? "Protected AIO Pump" : Loc.T("Wizard_ProtectPump", "Protect as AIO Pump"),
                     Checked = preChecked || !c.SupportsPwmWrite,
                     Enabled = c.SupportsPwmWrite && !c.IsBuiltInProtectedPump,
                     ForeColor = (preChecked || c.IsBuiltInProtectedPump) ? _palette.Warning : _palette.Text,
@@ -372,7 +373,7 @@ namespace MiniFanControl
             {
                 Button refreshBtn = new Button
                 {
-                    Text = "↻ Refresh RPMs",
+                    Text = Loc.T("Wizard_RefreshBtn", "↻ Refresh RPMs"),
                     FlatStyle = FlatStyle.Flat,
                     Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                     Location = new Point(formW - 490, footerY + 6),
@@ -388,7 +389,9 @@ namespace MiniFanControl
 
             _confirmBtn = new Button
             {
-                Text = isReconfigureMode ? "✓ Save & Re-Verify Headers" : "🛡 Verify & Pair Selected Headers",
+                Text = isReconfigureMode
+                    ? Loc.T("Wizard_SaveBtn", "✓ Save & Re-Verify Headers")
+                    : Loc.T("Wizard_ConfirmBtn", "🛡 Verify & Pair Selected Headers"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 Location = new Point(formW - 356, footerY + 6),
@@ -403,7 +406,7 @@ namespace MiniFanControl
 
             Button cancelBtn = new Button
             {
-                Text = "Cancel",
+                Text = Loc.T("Wizard_CancelBtn", "Cancel"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(formW - 106, footerY + 6),

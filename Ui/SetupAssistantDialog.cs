@@ -76,7 +76,7 @@ namespace MiniFanControl
             Label sub = new Label
             {
                 Text = _isReadOnlyMode
-                    ? "Unverified hardware detected — running in Safe Read-Only Monitoring Mode (fan writes disabled)."
+                    ? Loc.Get("SetupAssistant.ReadOnlySubtitle", "Unverified hardware detected — running in Safe Read-Only Monitoring Mode (fan writes disabled).")
                     : Loc.Get("SetupAssistant.Subtitle", "Follow these two quick steps when your PC is idle to tune optimal cooling acoustics."),
                 Font = new Font("Segoe UI", 9.25f, FontStyle.Regular),
                 ForeColor = textDim,
@@ -369,13 +369,13 @@ namespace MiniFanControl
             if (_liveReadinessLabel == null || IsDisposed) return;
             if (_isReadOnlyMode)
             {
-                _liveReadinessLabel.Text = "ℹ Safe Read-Only Mode active — fan tuning is disabled on unverified hardware.";
+                _liveReadinessLabel.Text = Loc.Get("SetupAssistant.ReadOnlyReadiness", "ℹ Safe Read-Only Mode active — fan tuning is disabled on unverified hardware.");
                 _liveReadinessLabel.ForeColor = _palette.TextDim;
                 return;
             }
             if (_liveStatusProvider == null && _mainForm == null)
             {
-                _liveReadinessLabel.Text = "• Ensure no heavy workloads or games are running before starting Step 1.";
+                _liveReadinessLabel.Text = Loc.Get("SetupAssistant.IdleHint", "• Ensure no heavy workloads or games are running before starting Step 1.");
                 _liveReadinessLabel.ForeColor = _palette.IsDark ? Color.FromArgb(0xFB, 0xBF, 0x24) : Color.FromArgb(0xB4, 0x53, 0x09);
                 return;
             }
@@ -388,12 +388,12 @@ namespace MiniFanControl
             Color newFg;
             if (heavy)
             {
-                newText = "⚠ Active load detected (" + summary + ") — close heavy tasks and wait for idle before tuning.";
+                newText = string.Format(Loc.Get("SetupAssistant.LoadWarning", "⚠ Active load detected ({0}) — close heavy tasks and wait for idle before tuning."), summary);
                 newFg = _palette.IsDark ? Color.FromArgb(0xFB, 0x92, 0x3C) : Color.FromArgb(0xC2, 0x41, 0x0C);
             }
             else
             {
-                newText = "✓ Idle check: System looks idle (" + summary + ") — safe to run fan tuning now.";
+                newText = string.Format(Loc.Get("SetupAssistant.IdleOk", "✓ Idle check: System looks idle ({0}) — safe to run fan tuning now."), summary);
                 newFg = _palette.IsDark ? Color.FromArgb(0x4A, 0xDE, 0x80) : Color.FromArgb(0x15, 0x80, 0x3D);
             }
             if (_liveReadinessLabel.Text != newText) _liveReadinessLabel.Text = newText;
@@ -405,7 +405,7 @@ namespace MiniFanControl
             if (_calibBadge == null || IsDisposed) return;
             if (_isReadOnlyMode)
             {
-                _calibBadge.Text = "👁️ Read-Only (Writes Disabled)";
+                _calibBadge.Text = Loc.Get("SetupAssistant.ReadOnlyBadge", "👁️ Read-Only (Writes Disabled)");
                 _calibBadge.ForeColor = _darkMode ? Color.FromArgb(0x94, 0xA3, 0xB8) : Color.FromArgb(0x64, 0x74, 0x8B);
                 return;
             }

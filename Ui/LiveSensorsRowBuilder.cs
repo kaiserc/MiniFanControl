@@ -433,7 +433,7 @@ namespace MiniFanControl
                     s != null ? FmtTemp(s.MinAmbientTemp, tUnit, useF) : "--",
                     s != null ? FmtTemp(s.MaxAmbientTemp, tUnit, useF) : "--",
                     s != null ? FmtTempAvg(s.AvgAmbientTemp, tUnit, useF) : "--",
-                    SensorValueKind.Temperature, TempSev(st.AmbientTemp, desk ? 55 : 45, desk ? 65 : 55));
+                    SensorValueKind.Temperature, TempSev(st.AmbientTemp, desk ? 70 : 45, desk ? 80 : 55));
             }
 
             // Fans
@@ -880,7 +880,7 @@ namespace MiniFanControl
                         s != null ? FmtTemp(s.MinAmbientTemp, tUnit, useF) : "--",
                         s != null ? FmtTemp(s.MaxAmbientTemp, tUnit, useF) : "--",
                         s != null ? FmtTempAvg(s.AvgAmbientTemp, tUnit, useF) : "--",
-                        SensorValueKind.Temperature, TempSev(st.AmbientTemp, desk ? 55 : 45, desk ? 65 : 55));
+                        SensorValueKind.Temperature, TempSev(st.AmbientTemp, desk ? 70 : 45, desk ? 80 : 55));
                 }
                 if (st.PchTemp > 0)
                 {

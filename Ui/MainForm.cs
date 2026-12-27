@@ -97,7 +97,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.9.1";
+        public const string APP_VERSION         = "1.9.2";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -477,6 +477,7 @@ namespace MiniFanControl
         private int _highlightedMetric = 0;
         private Label _curveHintLabel;
         private Label _calibBadgeLabel;
+        private Label _telemetryHeaderLabel;
 
         private Button _optCardOsdConfigBtn;
 

@@ -69,7 +69,7 @@ namespace MiniFanControl
             _calibrationActiveCallback = calibrationActiveCallback;
             _palette = ThemePalette.Resolve(themePref, darkMode);
 
-            Text = "MiniFanControl — Real-Time Fan Calibration";
+            Text = Loc.T("Calib_Title", "MiniFanControl — Real-Time Fan Calibration");
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
@@ -89,8 +89,8 @@ namespace MiniFanControl
             bool isDesktopCpuFan = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
 
             string lastCalInfo = string.IsNullOrEmpty(FanCurveProfile.LastCalibratedDate)
-                ? "Current Status: Never calibrated (using default 30% minimum spin floor)."
-                : string.Format("Last Calibrated: {0}  •  Saved Floor: {5} {1}% ({2} RPM) / Sys {3}% ({4} RPM)",
+                ? Loc.T("Calib_NeverCalibrated", "Current Status: Never calibrated (using default 30% minimum spin floor).")
+                : string.Format(Loc.T("Calib_LastCalibrated", "Last Calibrated: {0}  •  Saved Floor: {5} {1}% ({2} RPM) / Sys {3}% ({4} RPM)"),
                     FanCurveProfile.LastCalibratedDate,
                     FanCurveProfile.ApuMinSpinPct, FanCurveProfile.ApuMaxRpm,
                     FanCurveProfile.SysMinSpinPct, FanCurveProfile.SysMaxRpm,
@@ -98,7 +98,7 @@ namespace MiniFanControl
 
             Label introLbl = new Label
             {
-                Text = lastCalInfo + "\r\nWaits for full 0 RPM coast-down (up to 35s from 100%) and 5.0s+ stabilization per step (+2% margin).",
+                Text = lastCalInfo + "\r\n" + Loc.T("Calib_IntroDetail", "Waits for full 0 RPM coast-down (up to 35s from 100%) and 5.0s+ stabilization per step (+2% margin)."),
                 Location = new Point(14, 10),
                 Size = new Size(innerW, 34),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -129,7 +129,7 @@ namespace MiniFanControl
 
             Label safetyTitle = new Label
             {
-                Text = "⚠ Fans Will Briefly Drop to 0 RPM — Run Only When Idle",
+                Text = Loc.T("Calib_SafetyTitle", "⚠ Fans Will Briefly Drop to 0 RPM — Run Only When Idle"),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 ForeColor = warnHeaderFg,
                 Location = new Point(12, 6),
@@ -141,7 +141,7 @@ namespace MiniFanControl
 
             Label safetyBody = new Label
             {
-                Text = "Close games and heavy workloads first (CPU ≥88°C, NVMe ≥78°C, HDD ≥55°C auto-abort). Or pick one fan below to keep other fans cooling.",
+                Text = Loc.T("Calib_SafetyBody", "Close games and heavy workloads first (CPU ≥88°C, NVMe ≥78°C, HDD ≥55°C auto-abort). Or pick one fan below to keep other fans cooling."),
                 Font = new Font("Segoe UI", 8.0f, FontStyle.Regular),
                 ForeColor = warnBodyFg,
                 Location = new Point(12, 24),
@@ -153,7 +153,7 @@ namespace MiniFanControl
 
             _threePassRb = new RadioButton
             {
-                Text = "3-Pass Verification (Recommended — 3× min-spin check)",
+                Text = Loc.T("Calib_ThreePass", "3-Pass Verification (Recommended — 3× min-spin check)"),
                 Location = new Point(16, 108),
                 Size = new Size(382, 22),
                 Checked = true,
@@ -165,7 +165,7 @@ namespace MiniFanControl
 
             _onePassRb = new RadioButton
             {
-                Text = "1-Pass Standard",
+                Text = Loc.T("Calib_OnePass", "1-Pass Standard"),
                 Location = new Point(404, 108),
                 Size = new Size(138, 22),
                 ForeColor = _palette.Text,
@@ -176,7 +176,7 @@ namespace MiniFanControl
 
             Label targetLbl = new Label
             {
-                Text = "Target Fan:",
+                Text = Loc.T("Calib_TargetFan", "Target Fan:"),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 ForeColor = _palette.Text,
                 Location = new Point(14, 138),
@@ -201,7 +201,7 @@ namespace MiniFanControl
 
             _phaseLabel = new Label
             {
-                Text = "Ready — Close heavy apps, then click 'Start Calibration'",
+                Text = Loc.T("Calib_Ready", "Ready — Close heavy apps, then click 'Start Calibration'"),
                 Font = new Font("Segoe UI", 9.25f, FontStyle.Bold),
                 ForeColor = accent,
                 Location = new Point(14, 166),
@@ -225,8 +225,8 @@ namespace MiniFanControl
             _liveTelemetryLabel = new Label
             {
                 Text = isDesktopCpuFan
-                    ? "Live Telemetry: CPU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W"
-                    : "Live Telemetry: APU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W",
+                    ? Loc.T("Calib_LiveInitCpu", "Live Telemetry: CPU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W")
+                    : Loc.T("Calib_LiveInitApu", "Live Telemetry: APU Fan: -- RPM  |  Sys Fan: -- RPM  |  CPU: --°C  |  Power: --W"),
                 Font = new Font("Consolas", 9.0f, FontStyle.Bold),
                 BackColor = surface,
                 ForeColor = _palette.IsDark ? _palette.SecondaryAccent : _palette.Text,
@@ -253,18 +253,19 @@ namespace MiniFanControl
                 Location = new Point(14, 246),
                 Size = new Size(innerW, 258),
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Text = "Before starting: Ensure your PC / NAS is idle (close games, scrubs & heavy tasks).\r\n" +
+                Text = Loc.T("Calib_LogIntro",
+                       "Before starting: Ensure your PC / NAS is idle (close games, scrubs & heavy tasks).\r\n" +
                        "• Tip: Pick a single fan in 'Target Fan' to calibrate one fan while other fans keep cooling.\r\n" +
                        "• Phase 1: Commands stop PWM (0% Super I/O / 1% EC) until rotors stop or settle at hardware floor.\r\n" +
                        "• Phase 2: Full curve sweep (5%..100%) with stabilization settle for desktop PWM & NAS fans.\r\n" +
-                       "• Thermal Aborts: CPU >=88°C, NVMe >=78°C, or SATA HDD >=55°C immediately force 100% cooling.\r\n"
+                       "• Thermal Aborts: CPU >=88°C, NVMe >=78°C, or SATA HDD >=55°C immediately force 100% cooling.\r\n")
             };
             Win11VisualStyle.ApplyDarkExplorerTheme(_logBox, _palette.IsDark);
             Controls.Add(_logBox);
 
             _startBtn = new Button
             {
-                Text = "▶ Start Calibration",
+                Text = Loc.T("Calib_StartBtn", "▶ Start Calibration"),
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                 Location = new Point(14, 516),
                 Size = new Size(168, 30),
@@ -277,7 +278,7 @@ namespace MiniFanControl
 
             _cancelBtn = new Button
             {
-                Text = "Stop / Cancel",
+                Text = Loc.T("Calib_StopCancelBtn", "Stop / Cancel"),
                 Location = new Point(190, 516),
                 Size = new Size(126, 30),
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
@@ -290,7 +291,7 @@ namespace MiniFanControl
                 {
                     _cancelRequested = true;
                     _phaseLabel.ForeColor = _palette.Accent;
-                    _phaseLabel.Text = "Stopping calibration and restoring Auto mode...";
+                    _phaseLabel.Text = Loc.T("Calib_Stopping", "Stopping calibration and restoring Auto mode...");
                 }
                 else
                 {
@@ -302,7 +303,7 @@ namespace MiniFanControl
 
             _applyBtn = new Button
             {
-                Text = "✓ Apply & Save Calibration",
+                Text = Loc.T("Calib_ApplyBtn", "✓ Apply & Save Calibration"),
                 UseMnemonic = false,
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                 Location = new Point(14 + innerW - 188, 516),
@@ -387,7 +388,7 @@ namespace MiniFanControl
             {
                 string f1Tag = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU Fan";
                 string telem = string.Format(
-                    "Live: {4}: {0,4} RPM | Sys Fan: {1,4} RPM | CPU: {2}°C | Power: {3}W",
+                    Loc.T("Calib_LivePreFlight", "Live: {4}: {0,4} RPM | Sys Fan: {1,4} RPM | CPU: {2}°C | Power: {3}W"),
                     st.Fan1Rpm, st.Fan2Rpm, st.CpuTemp, st.ApuPowerWatts, f1Tag);
                 if (_liveTelemetryLabel.Text != telem)
                     _liveTelemetryLabel.Text = telem;
@@ -400,12 +401,12 @@ namespace MiniFanControl
             if (heavy)
             {
                 phaseFg = _palette.IsDark ? Color.FromArgb(0xFB, 0x92, 0x3C) : Color.FromArgb(0xC2, 0x41, 0x0C);
-                phaseTxt = "⚠ Active load detected (" + summary + ") — let PC idle before calibrating";
+                phaseTxt = string.Format(Loc.T("Calib_LoadWarning", "⚠ Active load detected ({0}) — let PC idle before calibrating"), summary);
             }
             else if (st.CpuTemp > 0)
             {
                 phaseFg = _palette.Accent;
-                phaseTxt = "✓ Idle check OK (" + summary + ") — click 'Start Calibration' when ready";
+                phaseTxt = string.Format(Loc.T("Calib_IdleOk", "✓ Idle check OK ({0}) — click 'Start Calibration' when ready"), summary);
             }
             else
             {
@@ -427,12 +428,13 @@ namespace MiniFanControl
             {
                 DialogResult warnDr = MessageBox.Show(
                     this,
-                    "Active workload or elevated temperature detected (" + loadSummary + ").\n\n" +
-                    "During calibration, your fans will drop to 0 RPM for a short while (up to 35s per pass) to measure their exact spin-up floor. " +
-                    "Running calibration under heavy load can cause rapid heat buildup or trigger an 88°C thermal safety abort.\n\n" +
-                    "It is safer and preferred to close games, benchmarks, or background workloads and let the PC idle first.\n\n" +
-                    "Do you still want to start fan calibration right now?",
-                    "MiniFanControl — Heavy Load Detected (0 RPM Phase)",
+                    string.Format(Loc.T("Calib_ConfirmHeavyBody",
+                        "Active workload or elevated temperature detected ({0}).\n\n" +
+                        "During calibration, your fans will drop to 0 RPM for a short while (up to 35s per pass) to measure their exact spin-up floor. " +
+                        "Running calibration under heavy load can cause rapid heat buildup or trigger an 88°C thermal safety abort.\n\n" +
+                        "It is safer and preferred to close games, benchmarks, or background workloads and let the PC idle first.\n\n" +
+                        "Do you still want to start fan calibration right now?"), loadSummary),
+                    Loc.T("Calib_ConfirmHeavyTitle", "MiniFanControl — Heavy Load Detected (0 RPM Phase)"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2);
@@ -446,11 +448,12 @@ namespace MiniFanControl
             {
                 DialogResult confirmDr = MessageBox.Show(
                     this,
-                    "During calibration, your fans will drop to 0 RPM for a short while at the start of each pass to measure their exact motor spin-up floor, then sweep up to 100%.\n\n" +
-                    "• Make sure no games, benchmarks, or heavy tasks are running.\n" +
-                    "• Automatic 88°C thermal safety abort remains active throughout.\n\n" +
-                    "Start fan calibration now?",
-                    "MiniFanControl — Fan Calibration Notice (0 RPM Phase)",
+                    Loc.T("Calib_ConfirmNormalBody",
+                        "During calibration, your fans will drop to 0 RPM for a short while at the start of each pass to measure their exact motor spin-up floor, then sweep up to 100%.\n\n" +
+                        "• Make sure no games, benchmarks, or heavy tasks are running.\n" +
+                        "• Automatic 88°C thermal safety abort remains active throughout.\n\n" +
+                        "Start fan calibration now?"),
+                    Loc.T("Calib_ConfirmNormalTitle", "MiniFanControl — Fan Calibration Notice (0 RPM Phase)"),
                     MessageBoxButtons.OKCancel,
                     MessageBoxIcon.Information,
                     MessageBoxDefaultButton.Button1);
@@ -520,19 +523,20 @@ namespace MiniFanControl
                 writableTachCount = 2;
             }
 
-            _targetFanCombo.Items.Add(string.Format("All Writable Tach Fans ({0} channels — Full System Sweep)", Math.Max(1, writableTachCount)));
+            _targetFanCombo.Items.Add(string.Format(Loc.T("Calib_TargetAll", "All Writable Tach Fans ({0} channels — Full System Sweep)"), Math.Max(1, writableTachCount)));
             _targetFanIds.Add(0);
 
+            string targetFanFmt = Loc.T("Calib_TargetFanN", "Fan {0} Only — {1} (keeps other fans cooling)");
             if (fan1Writable)
             {
                 string f1Lbl = (ch1 != null && !string.IsNullOrEmpty(ch1.Label)) ? ch1.Label : "APU / CPU Fan";
-                _targetFanCombo.Items.Add(string.Format("Fan 1 Only — {0} (keeps other fans cooling)", f1Lbl));
+                _targetFanCombo.Items.Add(string.Format(targetFanFmt, 1, f1Lbl));
                 _targetFanIds.Add(1);
             }
             if (fan2Writable)
             {
                 string f2Lbl = (ch2 != null && !string.IsNullOrEmpty(ch2.Label)) ? ch2.Label : "Sys / RAM Fan";
-                _targetFanCombo.Items.Add(string.Format("Fan 2 Only — {0} (keeps other fans cooling)", f2Lbl));
+                _targetFanCombo.Items.Add(string.Format(targetFanFmt, 2, f2Lbl));
                 _targetFanIds.Add(2);
             }
 
@@ -544,7 +548,7 @@ namespace MiniFanControl
                     if (ch == null || ch.FanId < 3 || !ch.IsWritable) continue;
                     string lbl = !string.IsNullOrEmpty(ch.Label) ? ch.Label : ("Fan " + ch.FanId);
                     if (!ch.HasTachometer) continue; // PWM-only channels have no tach to sweep individually
-                    _targetFanCombo.Items.Add(string.Format("Fan {0} Only — {1} (keeps other fans cooling)", ch.FanId, lbl));
+                    _targetFanCombo.Items.Add(string.Format(targetFanFmt, ch.FanId, lbl));
                     _targetFanIds.Add(ch.FanId);
                 }
             }
@@ -576,7 +580,7 @@ namespace MiniFanControl
             _threePassRb.Enabled = false;
             _onePassRb.Enabled = false;
             if (_targetFanCombo != null) _targetFanCombo.Enabled = false;
-            _cancelBtn.Text = "Stop Calibration";
+            _cancelBtn.Text = Loc.T("Calib_StopBtn", "Stop Calibration");
             _progressBar.Value = 0;
             _logBox.Clear();
 
@@ -671,16 +675,16 @@ namespace MiniFanControl
             if (IsDisposed) return;
 
             _startBtn.Enabled = true;
-            _startBtn.Text = "↻ Re-Run Calibration";
+            _startBtn.Text = Loc.T("Calib_RerunBtn", "↻ Re-Run Calibration");
             _threePassRb.Enabled = true;
             _onePassRb.Enabled = true;
             if (_targetFanCombo != null) _targetFanCombo.Enabled = true;
-            _cancelBtn.Text = "Close";
+            _cancelBtn.Text = Loc.T("Btn_Close", "Close");
 
             if (error != null)
             {
                 _phaseLabel.ForeColor = _palette.IsDark ? Color.FromArgb(0xFB, 0x92, 0x3C) : Color.FromArgb(0xC2, 0x41, 0x0C);
-                _phaseLabel.Text = "⚠ Calibration Error: " + error.Message;
+                _phaseLabel.Text = string.Format(Loc.T("Calib_Error", "⚠ Calibration Error: {0}"), error.Message);
                 _logBox.AppendText("\r\nERROR: " + error.Message + "\r\n");
                 return;
             }
@@ -692,8 +696,8 @@ namespace MiniFanControl
                     ? res.ThermalAbortReason
                     : string.Format("APU hit {0}°C", res != null ? res.ThermalAbortTempC : 0);
                 _phaseLabel.Text = (res != null && res.WasThermalAborted)
-                    ? string.Format("⚠ Thermal safety abort ({0}) — Fans restored to Auto.", abortWhy)
-                    : "Calibration canceled — Fans restored to Auto.";
+                    ? string.Format(Loc.T("Calib_ThermalAbort", "⚠ Thermal safety abort ({0}) — Fans restored to Auto."), abortWhy)
+                    : Loc.T("Calib_Canceled", "Calibration canceled — Fans restored to Auto.");
                 if (res != null) _logBox.AppendText("\r\n" + res.SummaryReport);
                 return;
             }
@@ -705,20 +709,20 @@ namespace MiniFanControl
             string f1DoneTag = (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton) ? "CPU Fan" : "APU";
             if (res.TargetFanId == 1)
             {
-                doneSb.AppendFormat("✓ Fan 1 ({2}) Calibrated! Safe Min: {0}% ({1} RPM Max)", res.ApuMinSpinPct, res.ApuMaxRpm, f1DoneTag);
+                doneSb.AppendFormat(Loc.T("Calib_DoneFan1", "✓ Fan 1 ({2}) Calibrated! Safe Min: {0}% ({1} RPM Max)"), res.ApuMinSpinPct, res.ApuMaxRpm, f1DoneTag);
             }
             else if (res.TargetFanId == 2)
             {
-                doneSb.AppendFormat("✓ Fan 2 (Sys) Calibrated! Safe Min: {0}% ({1} RPM Max)", res.SysMinSpinPct, res.SysMaxRpm);
+                doneSb.AppendFormat(Loc.T("Calib_DoneFan2", "✓ Fan 2 (Sys) Calibrated! Safe Min: {0}% ({1} RPM Max)"), res.SysMinSpinPct, res.SysMaxRpm);
             }
             else if (res.TargetFanId >= 3 && res.ExtraChannels != null && res.ExtraChannels.Length > 0)
             {
                 ExtraChannelCalibrationResult ec = res.ExtraChannels[0];
-                doneSb.AppendFormat("✓ {0} Calibrated! Safe Min: {1}% ({2} RPM Max)", ec.Label, ec.MinSpinPct, ec.MaxRpm);
+                doneSb.AppendFormat(Loc.T("Calib_DoneExtra", "✓ {0} Calibrated! Safe Min: {1}% ({2} RPM Max)"), ec.Label, ec.MinSpinPct, ec.MaxRpm);
             }
             else
             {
-                doneSb.AppendFormat("✓ Calibration Complete! Safe Min: {2} {0}% | Sys {1}",
+                doneSb.AppendFormat(Loc.T("Calib_DoneAll", "✓ Calibration Complete! Safe Min: {2} {0}% | Sys {1}"),
                     res.ApuMinSpinPct, res.HasDualFans ? res.SysMinSpinPct + "%" : "1-Fan", f1DoneTag);
                 if (res.ExtraChannels != null && res.ExtraChannels.Length > 0)
                 {

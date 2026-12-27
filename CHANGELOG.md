@@ -4,6 +4,22 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [1.9.2] - 2026-12-27
+
+### 🌐 First-Class Korean & 508-Key Full 6-Pack Localization, Sixunited Tier 3 EC Family, Mini PC / MoDT Catalog & Desktop Chassis Thresholds
+- **First-Class Korean (`한국어`) & Deep 6-Language Localization (`Core/Localization.cs`, `lang/*.json`, `Ui/*`, `Core/FanStatus.cs`, `Curves/CurvePoint.cs`, Tests #224–#225)**:
+  - Added first-class **`AppLanguage.Korean` (`ko`)** with Windows `"ko"` auto-detection, built-in offline Korean strings, and a shipped `lang/ko.json` pack (selecting **`한국어 (Korean)`** under `Tools & Drivers ▾ → Language`).
+  - Expanded `lang/template.json` and all **6 shipped language packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`)** from 32 to **508/508 keys (100.0% validated parity)** covering the main dashboard, entire **`Tools & Drivers`** menu & hover tooltips, right-click **System Tray** menu, **all telemetry box hover tooltip explanations** (CPU, iGPU/GPU, Power, RAM, NVMe, Chassis, FPS, APU/Sys/Extra Fans), **OSD Studio**, **First-Time Setup Assistant**, **Real-Time Fan Calibration**, **Super I/O Header Wizard**, **Kernel Driver**, **MQTT Settings**, **New Mode**, and **Read-Only** onboarding dialogs.
+- **Sixunited Tier 3 EC Community Profile Family & Blank-`BaseBoard` BIOS-Prefix Matching (`profiles/sixunited-*.json`, `Core/DeviceProfile.cs`, `Core/ExternalProfileRegistry.cs`, `Core/HardwareProfileSubmission.cs`, Tests #223, #225)**:
+  - Shipped 4 read-only Tier 3 community profiles (`isReadOnly: true`, `isVerified: false`, zero blind writes until locally SHA-256 + DMI authorized): **Sixunited `AXB35-02` Strix Halo** (GMKtec EVO-X2 / BOSGAME M5 / FEVM FA-EX9), **`ARB19D-03`** (BOSGAME M4 / M4 Neo), **`ARB37`** (BOSGAME M1 / M2), and **`AKB52-02`** (BOSGAME VTA-439).
+  - Added fail-closed `boundBaseBoardContains` (min 4-char token) and `boundBiosVersionPrefix` matching (for blank-`BaseBoard` CYX/GEEKOM boards) plus BIOS fallback titles in 1-click GitHub hardware submissions.
+- **Beelink, GMKtec & Minisforum MoDT `IT8613E` Advisory Catalog & 7-Brand Teardown Matrix (`Core/MotherboardSuperIoCatalog.cs`, `HARDWARE_VALIDATION.md`, `README.md`, Test #225)**:
+  - Added `MiniPcSuperIoFamily` advisory header & thermal-target metadata for **Beelink SER6–SER10 / GTR7–GTR9**, **GMKtec NucBox (`K6`/`K8 Plus`/`M6`/`M7`)**, and **Minisforum MoDT (`BD770i`/`BD790i`/`BD795i SE`/`BD795M`)** (`CPU_FAN`, `SYS_FAN1`, `SSD_FAN → NvmeMax`), while keeping desktop `IsDesktopMotherboardVendor` and AOOSTAR NAS behavior untouched.
+  - Documented the 7-brand Mini PC & MoDT controller teardown landscape (**Beelink, Minisforum, GMKtec, BOSGAME, ACEMAGIC, GEEKOM, FIREBAT**) in `HARDWARE_VALIDATION.md`.
+- **ATX Desktop `CHASSIS` Thermal Color Thresholds (`Ui/DashboardTelemetryPresenter.cs`, `Ui/LiveSensorsRowBuilder.cs`, Test #217)**:
+  - Raised ATX desktop `CHASSIS` / Board Ambient warning/danger color thresholds from `55°C / 65°C` to **`70°C` (warm/orange) / `80°C` (hot/red)** across both the main `CHASSIS` tile and the HWiNFO64-style `Sensors` tab (Simple & Full views) so healthy 55–65°C X870E/AM5 motherboard/PCH thermistors display cleanly in normal white while preserving strict `45°C / 55°C` thresholds on compact Mini PCs.
+  - Expanded automated regression suite from 222 to **225/225 passing tests** (`0 warnings, 0 errors` across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`).
+
 ## [1.9.1] - 2026-12-26
 
 ### 🛡️ Review Hardening, Interactive AIO Pump Protection & AM4/AM5 Board Wizard, Full UI Presenter Architecture & Zero-Alloc Tick Pass

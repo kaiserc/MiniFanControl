@@ -12,6 +12,14 @@ namespace MiniFanControl
         Gigabyte = 4
     }
 
+    public enum MiniPcSuperIoFamily
+    {
+        Unknown = 0,
+        BeelinkSerGtr = 1,
+        GmktecNucBoxIte = 2,
+        MinisforumModt = 3
+    }
+
     public struct SuperIoBoardHeaderHint
     {
         public MotherboardVendorKind Vendor;
@@ -104,6 +112,74 @@ namespace MiniFanControl
             "CPU_OPT",
             "SYS_FAN4"
         };
+
+        // Advisory IT8613E header labels for Beelink SER6/7/8/9/10 & GTR7/GTR9 Pro Mini PCs
+        private static readonly string[] BeelinkIteMiniLabels = new string[]
+        {
+            "CPU FAN",
+            "SYS / SSD FAN",
+            "AUX FAN 3",
+            "AUX FAN 4",
+            "AUX FAN 5"
+        };
+
+        // Advisory IT8613E header labels for GMKtec NucBox K6 / K8 Plus / M6 / M7 / M7 Pro Mini PCs
+        private static readonly string[] GmktecIteMiniLabels = new string[]
+        {
+            "APU FAN",
+            "SYS FAN (RAM/NVMe)",
+            "AUX FAN 3",
+            "AUX FAN 4",
+            "AUX FAN 5"
+        };
+
+        // Advisory IT8613E header labels for Minisforum MoDT Mini-ITX/mATX boards (BD770i / BD790i / BD795i SE / BD795M)
+        private static readonly string[] MinisforumModtIteLabels = new string[]
+        {
+            "CPU_FAN",
+            "SYS_FAN1",
+            "SSD_FAN",
+            "SYS_FAN2",
+            "SYS_FAN3"
+        };
+
+        public static MiniPcSuperIoFamily DetectMiniPcFamily(SystemHardwareInfo sysInfo)
+        {
+            if (sysInfo == null) return MiniPcSuperIoFamily.Unknown;
+            return DetectMiniPcFamily(sysInfo.Manufacturer, sysInfo.BaseBoard, sysInfo.ProductName);
+        }
+
+        public static MiniPcSuperIoFamily DetectMiniPcFamily(string manufacturer, string baseBoard, string productName)
+        {
+            string combined = ((manufacturer ?? "") + " " + (baseBoard ?? "") + " " + (productName ?? "")).ToUpperInvariant();
+            if (combined.IndexOf("BD770I", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("BD790I", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("BD795I", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("BD795M", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("AR900I", StringComparison.Ordinal) >= 0)
+            {
+                return MiniPcSuperIoFamily.MinisforumModt;
+            }
+            if (combined.IndexOf("SER8-V13", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("SER8-FP8", StringComparison.Ordinal) >= 0
+                || ((combined.IndexOf("BEELINK", StringComparison.Ordinal) >= 0 || combined.IndexOf("AZW", StringComparison.Ordinal) >= 0)
+                    && (combined.IndexOf("SER6", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("SER7", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("SER8", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("SER9", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("SER10", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("GTR7", StringComparison.Ordinal) >= 0
+                        || combined.IndexOf("GTR9", StringComparison.Ordinal) >= 0)))
+            {
+                return MiniPcSuperIoFamily.BeelinkSerGtr;
+            }
+            if (combined.IndexOf("GMKTEC", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("NUCBOX", StringComparison.Ordinal) >= 0)
+            {
+                return MiniPcSuperIoFamily.GmktecNucBoxIte;
+            }
+            return MiniPcSuperIoFamily.Unknown;
+        }
 
         public static MotherboardVendorKind DetectVendor(SystemHardwareInfo sysInfo)
         {
@@ -204,6 +280,18 @@ namespace MiniFanControl
             {
                 return string.Format("Gigabyte {0}ITE Desktop Advisory Layout (Ch4 SYS_FAN3_PUMP Hint • Please Confirm)", gen);
             }
+            if (spec.Vendor == SuperIoVendor.Ite)
+            {
+                switch (DetectMiniPcFamily(sysInfo))
+                {
+                    case MiniPcSuperIoFamily.MinisforumModt:
+                        return "Minisforum MoDT IT8613E Advisory Layout (CPU_FAN + SYS_FAN1 + SSD_FAN • Confirm Headers)";
+                    case MiniPcSuperIoFamily.BeelinkSerGtr:
+                        return "Beelink SER/GTR IT8613E Advisory Layout (Verify Fan Channels & Polarity)";
+                    case MiniPcSuperIoFamily.GmktecNucBoxIte:
+                        return "GMKtec NucBox IT8613E Advisory Layout (APU + RAM/NVMe Sys Fan • Confirm Headers)";
+                }
+            }
             return "Standard ITE Super I/O Layout (Verify Fan Headers & Targets)";
         }
 
@@ -284,7 +372,49 @@ namespace MiniFanControl
                 return hint;
             }
 
-            // Standard ITE Mini PC / NAS layout (GMKtec, AOOSTAR, Minisforum, TOPC, KTHIN, etc. — unchanged)
+            // Advisory Mini PC / MoDT ITE Super I/O boards (Beelink SER/GTR, GMKtec NucBox IT8613E, Minisforum BD770i/790i/795i/795M)
+            if (spec.Vendor == SuperIoVendor.Ite)
+            {
+                MiniPcSuperIoFamily miniFam = DetectMiniPcFamily(sysInfo);
+                int idx = physicalChannel - 1;
+                if (miniFam == MiniPcSuperIoFamily.MinisforumModt)
+                {
+                    hint.Label = (idx >= 0 && idx < MinisforumModtIteLabels.Length)
+                        ? MinisforumModtIteLabels[idx]
+                        : string.Format(CultureInfo.InvariantCulture, "SYS_FAN{0}", physicalChannel);
+                    hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
+                    hint.ThermalSource = (physicalChannel == 1 || fanId == 1)
+                        ? FanThermalSource.CpuOnly
+                        : (physicalChannel == 3 ? FanThermalSource.NvmeMax : FanThermalSource.CpuGpu);
+                    hint.IsBuiltInProtectedPump = false;
+                    hint.IsVendorAdvisoryPump = false;
+                    return hint;
+                }
+                if (miniFam == MiniPcSuperIoFamily.BeelinkSerGtr)
+                {
+                    hint.Label = (idx >= 0 && idx < BeelinkIteMiniLabels.Length)
+                        ? BeelinkIteMiniLabels[idx]
+                        : string.Format(CultureInfo.InvariantCulture, "AUX FAN {0}", physicalChannel);
+                    hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
+                    hint.ThermalSource = (physicalChannel == 1 || fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.RamAndNvme;
+                    hint.IsBuiltInProtectedPump = false;
+                    hint.IsVendorAdvisoryPump = false;
+                    return hint;
+                }
+                if (miniFam == MiniPcSuperIoFamily.GmktecNucBoxIte)
+                {
+                    hint.Label = (idx >= 0 && idx < GmktecIteMiniLabels.Length)
+                        ? GmktecIteMiniLabels[idx]
+                        : string.Format(CultureInfo.InvariantCulture, "AUX FAN {0}", physicalChannel);
+                    hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
+                    hint.ThermalSource = (physicalChannel == 1 || fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.RamAndNvme;
+                    hint.IsBuiltInProtectedPump = false;
+                    hint.IsVendorAdvisoryPump = false;
+                    return hint;
+                }
+            }
+
+            // Standard ITE Mini PC / NAS layout (AOOSTAR, TOPC, KTHIN, generic ITE — unchanged)
             string iteLbl;
             FanChannelRole iteRole;
             FanThermalSource iteSrc;

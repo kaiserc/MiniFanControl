@@ -150,9 +150,24 @@ namespace MiniFanControl
                         errors.Add(fileName + ": invalid EC base address or missing required registers (regCpuTemp / regFan1Ctrl).");
                         continue;
                     }
-                    if (string.IsNullOrWhiteSpace(p.BoundProductName) && string.IsNullOrWhiteSpace(p.BoundBaseBoard))
+                    bool hasBaseBoardContains = !string.IsNullOrWhiteSpace(p.BoundBaseBoardContains);
+                    bool hasBiosPrefix = !string.IsNullOrWhiteSpace(p.BoundBiosVersionPrefix);
+                    if (hasBaseBoardContains && !DeviceProfile.IsValidBoundPatternToken(p.BoundBaseBoardContains, 4))
                     {
-                        errors.Add(fileName + ": external profile must specify 'boundProductName' or 'boundBaseBoard' for safe DMI matching.");
+                        errors.Add(fileName + ": 'boundBaseBoardContains' must be a meaningful token of at least 4 characters.");
+                        continue;
+                    }
+                    if (hasBiosPrefix && !DeviceProfile.IsValidBoundPatternToken(p.BoundBiosVersionPrefix, 4))
+                    {
+                        errors.Add(fileName + ": 'boundBiosVersionPrefix' must be a meaningful token of at least 4 characters.");
+                        continue;
+                    }
+                    if (string.IsNullOrWhiteSpace(p.BoundProductName) &&
+                        string.IsNullOrWhiteSpace(p.BoundBaseBoard) &&
+                        !hasBaseBoardContains &&
+                        !hasBiosPrefix)
+                    {
+                        errors.Add(fileName + ": external profile must specify 'boundProductName', 'boundBaseBoard', 'boundBaseBoardContains', or 'boundBiosVersionPrefix' for safe DMI matching.");
                         continue;
                     }
                     if (ids.Contains(p.Id))
@@ -196,13 +211,18 @@ namespace MiniFanControl
 
         public static DeviceProfile MatchExternalProfile(string productName, string baseBoard, string manufacturer)
         {
+            return MatchExternalProfile(productName, baseBoard, manufacturer, null);
+        }
+
+        public static DeviceProfile MatchExternalProfile(string productName, string baseBoard, string manufacturer, string biosVersion)
+        {
             EnsureLoaded();
             lock (_sync)
             {
                 for (int i = 0; i < _loadedProfiles.Count; i++)
                 {
                     DeviceProfile p = _loadedProfiles[i];
-                    if (p != null && p.HasValidRegisterMap() && p.MatchesDmi(productName, baseBoard, manufacturer))
+                    if (p != null && (p.UsesSuperIoControl || p.HasValidRegisterMap()) && p.MatchesDmi(productName, baseBoard, manufacturer, biosVersion))
                     {
                         return p;
                     }

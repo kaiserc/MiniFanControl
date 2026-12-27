@@ -76,7 +76,11 @@ namespace MiniFanControl
         {
             string mfr = SanitizeField(sysInfo != null ? sysInfo.Manufacturer : "");
             string prod = SanitizeField(sysInfo != null ? sysInfo.ProductName : "");
-            string model = string.IsNullOrEmpty(prod) ? (string.IsNullOrEmpty(mfr) ? "Mini PC" : mfr) : (string.IsNullOrEmpty(mfr) ? prod : (mfr + " " + prod));
+            string board = SanitizeField(sysInfo != null ? sysInfo.BaseBoard : "");
+            string bios = SanitizeField(sysInfo != null ? sysInfo.BiosVersion : "");
+            string model = string.IsNullOrEmpty(prod)
+                ? (!string.IsNullOrEmpty(board) ? board : (!string.IsNullOrEmpty(mfr) ? mfr : (!string.IsNullOrEmpty(bios) ? ("BIOS " + bios) : "Mini PC")))
+                : (string.IsNullOrEmpty(mfr) ? prod : (mfr + " " + prod));
             if (model.Length > 70) model = model.Substring(0, 70);
 
             string title = string.Format("[Hardware Profile] {0}", model);

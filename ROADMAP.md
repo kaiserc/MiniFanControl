@@ -4,9 +4,9 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ---
 
-## Shipped Foundations (`v1.0.0` → `v1.9.1`)
+## Shipped Foundations (`v1.0.0` → `v1.9.2`)
 
-Everything below is already live in code and covered by **222/222 automated self-tests**:
+Everything below is already live in code and covered by **225/225 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AMD AM4/AM5 Super I/O Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).
@@ -34,14 +34,15 @@ Everything below is already live in code and covered by **222/222 automated self
 
 ## Near-Term (`v1.9.x` — Distribution, Hardware Validation & Onboarding)
 
-- [x] **Interactive Fan-Header Identification, AIO Pump Protection & Role Wizard (`v1.9.1`):** Shipped `SuperIoHeaderWizardDialog` + `MotherboardSuperIoCatalog` (AMD AM4 & AM5 across MSI, ASUS, ASRock, Gigabyte including Gigabyte desktop ITE) with high-RPM pump detection, user-confirmable write-guarded AIO pump protection persisted in `HardwareUnlockStore`, per-fan target confirmation, and post-pairing handoff into the 2-Step Setup Assistant.
+- [x] **Interactive Fan-Header Identification, AIO Pump Protection & Role Wizard (`v1.9.1`):** Shipped `SuperIoHeaderWizardDialog` + `MotherboardSuperIoCatalog` (AMD AM4 & AM5 across MSI, ASUS, ASRock, Gigabyte including Gigabyte desktop ITE, plus advisory IT8613E Mini PC / MoDT layouts for **Beelink SER6–SER10 / GTR7–GTR9**, **GMKtec NucBox K6 / K8 Plus / M6 / M7**, and **Minisforum BD770i / BD790i / BD795i SE / BD795M**) with high-RPM pump detection, user-confirmable write-guarded AIO pump protection persisted in `HardwareUnlockStore`, per-fan target confirmation, and post-pairing handoff into the 2-Step Setup Assistant.
+- [x] **Sixunited Tier 3 EC Community Profile Family (`v1.9.2`):** Shipped read-only Tier 3 community profiles in `profiles/` with `boundBaseBoardContains` & `boundBiosVersionPrefix` matching for **Sixunited `AXB35-02`** (GMKtec EVO-X2 / BOSGAME M5 / FEVM FA-EX9), **`ARB19D-03`** (BOSGAME M4 / M4 Neo), **`ARB37`** (BOSGAME M1 / M2), and **`AKB52-02`** (BOSGAME VTA-439).
 - [x] **Low-Floor (`5%–13%`) Slew/JSON Unification & Feature Discoverability (`v1.9.1`):** Unified `5%` calibrated floor handling across slew-rate limiting and JSON curve import, clarified `Total System Power (Est)`, and added one-time `What's New` + `● Sensors ★` discoverability.
 - [ ] **Authenticode Release Signing (SignPath Foundation / Certum Open Source):** Activate trusted code signing on release binaries (CI signing hooks, PE `VersionInfo`, and [Code Signing Policy](SECURITY.md#code-signing-policy) are already shipped) so downloads clear Windows 11 Smart App Control & SmartScreen out of the box.
 - [ ] **Official `winget` Package (`winget install kaiserc.MiniFanControl`):** Publish and maintain manifests in `microsoft/winget-pkgs` via `scripts/generate-winget-manifest.ps1` once release signing is active.
 - [ ] **Canary / Beta Pre-Release Channel:** Introduce an opt-in pre-release / beta track for rapid hardware-backend validation while keeping the main stable release cadence calmer for everyday users.
 - [ ] **Community Hardware Bench Validation & Profile Promotions:**
   - Promote **GMKtec NucBox K8 Plus** (`IT8613E`, Issue #12) once live pairing, calibration, and BIOS restore are confirmed on hardware.
-  - Collect and publish structured bench-validation reports (motherboard, BIOS, controller, pairing & restore evidence) across **AOOSTAR WTR MAX / WTR Pro**, **Minisforum N5 / N5 Pro**, **ADREAMER AriesBox 10**, **Beelink SER9 / SER10**, **ASUS/ASRock/Gigabyte AM4 & AM5** (`NCT679x` / `IT8688E`–`IT8696E`) desktops, and **Ryzen 3000 / 4000 / 5000 DDR4** Mini PCs.
+  - Collect and publish structured bench-validation reports (motherboard, BIOS, controller, pairing & restore evidence) across **AOOSTAR WTR MAX / WTR Pro**, **Minisforum N5 / N5 Pro / N5 Max** (`IT5571` EC Tier 3) & **BD770i / BD790i / BD795i SE / BD795M** (`IT8613E` MoDT Tier 2 + future `MotherboardSuperIoCatalog` SMBIOS header/AIO pump entries once probed; note **MS-A1** is firmware-locked RO), **ADREAMER AriesBox 10**, **GMKtec K6 / K8 / M6 / M7 / M7 Pro** (`IT8613E` Tier 2) & **EVO-X2 / BOSGAME M5 / FEVM FA-EX9** (Sixunited `AXB35-02` `IT5570` EC), **BOSGAME M4 / M4 Neo (`ARB19D-03`), M1 / M2 (`ARB37`), & VTA-439 (`AKB52-02`)** (Sixunited `IT5570`/`IT5571` EC), **Beelink SER6 / SER7 / SER8 (`SER8-V13`) / SER9 (`SER8-FP8_V10`) / SER10 / GTR7 / GTR9 Pro** (`ITE IT8613E` Tier 2 candidates), **ASUS/ASRock/Gigabyte AM4 & AM5** (`NCT679x` / `IT8688E`–`IT8696E`) desktops, and **Ryzen 3000 / 4000 / 5000 DDR4** Mini PCs.
 - [ ] **Multi-Fan NAS & Pairing Walkthrough GIFs:** Add short GIF previews of the Header Wizard / Tier 2 Safe Pairing flow and multi-fan NAS layout alongside the Standby OLED showcase in `README.md` / `GUIDE.md`.
 
 ---
@@ -53,7 +54,7 @@ Everything below is already live in code and covered by **222/222 automated self
 - [ ] **Cryptographically Signed Community Profiles:** Support maintainer-signed community hardware profiles with provenance verification alongside the existing local `SHA-256 + DMI` consent model.
 - [x] **`MainForm` & `LiveSensorsTableControl` Presenter Decomposition (`v1.9.1`):** Completed across all phases — extracted HWND-free `LiveSensorsRowBuilder` (with FIFO row pooling & cached delta-key reuse), `DashboardTelemetryPresenter` (zero-alloc `struct` view-models), `DashboardTooltipPresenter`, `DashboardLayoutCalculator`, `MainDashboardStatePresenter`, and `DashboardSessionPresenter`, plus modular `MainForm` partials (`PopOuts`, `Tray`, `Calibration`, `DiagnosticsAndExports`, `SystemLifecycle`, `HardwareOnboarding`, `TelemetryTick`).
 - [ ] **Standard `dotnet test` Adapter & CI Coverage Ratchet:** Add per-test isolation and IDE test discovery alongside `minifan-helper.exe test`, and graduate `.NET 10` Cobertura reporting from report-only to a coverage ratchet.
-- [ ] **Deeper Localization Coverage:** Expand `lang/*.json` translation packs beyond the core ~32 main-window keys to cover dialogs, menus, and tooltips across all supported languages.
+- [x] **Deeper Localization Coverage (`v1.9.2`):** Added first-class **Korean (`AppLanguage.Korean` / `lang/ko.json`)** and expanded all **6 shipped language packs** (`ko`, `zh`, `de`, `es`, `fr`, `ja`) to **508/508 keys (100.0%)** covering the main dashboard, entire `Tools & Drivers` menu & hover tooltips, right-click tray menu, all telemetry box tooltip explanations, OSD Studio, Setup Assistant, Real-Time Fan Calibration, Super I/O Header Wizard, Kernel Driver, MQTT, and New Mode dialogs.
 
 ---
 

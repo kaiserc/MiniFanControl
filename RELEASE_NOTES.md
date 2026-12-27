@@ -1,3 +1,26 @@
+# Release Notes: MiniFanControl v1.9.2 (First-Class Korean & 508-Key Full 6-Pack Localization, Sixunited Tier 3 EC Profile Family, Beelink/GMKtec/Minisforum MoDT Catalog & ATX Chassis Thresholds)
+
+**MiniFanControl v1.9.2** adds **first-class Korean (`한국어`)** and expands all **6 shipped translation packs (`ko`, `zh`, `de`, `es`, `fr`, `ja`)** to **508/508 keys (100.0%)** covering the main window, entire `Tools & Drivers` menu & tooltips, System Tray, all telemetry box tooltip explanations, OSD Studio, Setup Assistant, Calibration, Header Wizard, Kernel Driver, MQTT, and New Mode dialogs; ships **4 read-only Sixunited Tier 3 EC community profiles** (`AXB35-02`, `ARB19D-03`, `ARB37`, `AKB52-02`) with `boundBaseBoardContains` / `boundBiosVersionPrefix` matching; adds **Beelink, GMKtec & Minisforum MoDT `IT8613E`** advisory layouts to `MotherboardSuperIoCatalog`; and raises ATX desktop `CHASSIS` color thresholds to **`70°C / 80°C`** — verified by **225/225 automated self-tests** with **0 warnings** across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`.
+
+## 🌐 First-Class Korean (`한국어`) & 508-Key Full UI Localization
+- **Native Korean Support (`AppLanguage.Korean` + `lang/ko.json`, Tests #224–#225)**:
+  - Automatically detects Windows Korean locale (`"ko"`) and adds **`한국어 (Korean)`** to the Language selector, backed by both `lang/ko.json` and built-in offline Korean fallback strings in `Core/Localization.cs`.
+- **Deep 6-Language Coverage (`508/508` Keys, 100.0% Validated Across `de`, `es`, `fr`, `ja`, `ko`, `zh`)**:
+  - Localizes the full **Main Window** (section headers, top bar, mode buttons, curve/target/options controls), the entire **`Tools & Drivers` menu and hover tooltips**, the **System Tray** right-click menu, **all live & fallback telemetry box tooltip explanations** (CPU, iGPU/GPU, Power, RAM, NVMe, Chassis, FPS, APU/Sys/Extra Fans), **OSD Studio**, **First-Time Setup Assistant**, **Real-Time Fan Calibration**, **Super I/O Header Wizard**, **Kernel Driver**, **MQTT Settings**, and **New Mode** dialogs — refreshing live when switching languages.
+
+## 🧩 Sixunited Tier 3 EC Profiles, Mini PC / MoDT Super I/O Catalog & 7-Brand Controller Matrix
+- **4 Shipped Tier 3 Read-Only Sixunited EC Profiles (`profiles/`, Tests #223, #225)**:
+  - Added read-only community profiles (`isReadOnly: true`, `isVerified: false`, zero blind writes until explicitly SHA-256 + DMI unlocked locally): **Sixunited `AXB35-02` Strix Halo** (`GMKtec EVO-X2` / `BOSGAME M5` / `FEVM FA-EX9`), **`ARB19D-03`** (`BOSGAME M4` / `M4 Neo`), **`ARB37`** (`BOSGAME M1` / `M2`), and **`AKB52-02`** (`BOSGAME VTA-439`).
+  - Added fail-closed `boundBaseBoardContains` (≥4-char token) and `boundBiosVersionPrefix` matching (for blank-`BaseBoard` CYX/GEEKOM boards) plus BIOS fallback titles in 1-click GitHub hardware profile submissions.
+- **Mini PC & MoDT `IT8613E` Advisory Catalog (`MotherboardSuperIoCatalog`, Test #225)**:
+  - Added advisory header silkscreen names and thermal targets for **Beelink SER6–SER10 / GTR7–GTR9** (`CPU FAN` + `SYS / SSD FAN`), **GMKtec NucBox `K6`/`K8 Plus`/`M6`/`M7`** (`APU FAN` + `SYS FAN (RAM/NVMe)`), and **Minisforum MoDT `BD770i`/`BD790i`/`BD795i SE`/`BD795M`** (`CPU_FAN`, `SYS_FAN1`, `SSD_FAN → NvmeMax`), alongside a 7-brand teardown controller table in `HARDWARE_VALIDATION.md`.
+
+## 🖥️ ATX Desktop `CHASSIS` Threshold Polish
+- **Realistic ATX / X870E Board Thermal Colors (Test #217)**:
+  - Raised desktop `CHASSIS` / Board Ambient color thresholds from `55°C / 65°C` to **`70°C` (warm/orange) / `80°C` (hot/red)** across both the main `CHASSIS` tile (`DashboardTelemetryPresenter`) and the HWiNFO64-style `Sensors` tab (`LiveSensorsRowBuilder`), eliminating false orange warnings on healthy 55–65°C AM5/X870E chipsets while keeping compact Mini PCs at `45°C / 55°C`.
+
+---
+
 # Release Notes: MiniFanControl v1.9.1 (Interactive Super I/O Header & AIO Pump Protection Wizard, AMD AM4 & AM5 SMBIOS Board Catalog, Low-Floor Slew Fix, Zero-Alloc UI Presenter Architecture & Feature Discoverability)
 
 **MiniFanControl v1.9.1** directly addresses every high- and medium-priority engineering finding from our post-v1.9.0 reviews, adds an **interactive Super I/O Header & AIO Pump Protection Wizard** backed by an **AMD AM4 & AM5 SMBIOS motherboard catalog** (MSI, ASUS, ASRock & Gigabyte including Gigabyte desktop ITE boards), completes the **UI Presenter & Sensors Row-Builder architecture decomposition with a zero-allocation tick pass**, adds one-time **`What's New`** / **`● Sensors ★`** discoverability, and tightens documentation positioning strictly to **AMD Ryzen Mini PCs, Multi-Fan NAS & AMD AM4/AM5 Desktop PCs** — verified by **222/222 automated self-tests** with **0 warnings** across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`.

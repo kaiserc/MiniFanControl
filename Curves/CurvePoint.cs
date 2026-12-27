@@ -75,7 +75,7 @@ namespace MiniFanControl
             string raw = (LastCalibratedDate ?? "").Trim();
             if (string.IsNullOrEmpty(raw))
             {
-                return "○ Uncalibrated (Default 30% min — Click to Calibrate)";
+                return Loc.T("Calib_Badge_Uncalibrated", "○ Uncalibrated (Default 30% min — Click to Calibrate)");
             }
 
             isCalibrated = true;
@@ -91,13 +91,13 @@ namespace MiniFanControl
             }
 
             string minPart = hasDualFans
-                ? string.Format("Min {0}%/{1}%", ApuMinSpinPct, SysMinSpinPct)
-                : string.Format("Min {0}%", ApuMinSpinPct);
+                ? string.Format(Loc.T("Calib_Badge_MinDual", "Min {0}%/{1}%"), ApuMinSpinPct, SysMinSpinPct)
+                : string.Format(Loc.T("Calib_Badge_MinSingle", "Min {0}%"), ApuMinSpinPct);
 
             if (isStale)
-                return string.Format("⚠ Calibrated {0} (>6m ago • {1} — Re-Calibrate)", shortDate, minPart);
+                return string.Format(Loc.T("Calib_Badge_Stale", "⚠ Calibrated {0} (>6m ago • {1} — Re-Calibrate)"), shortDate, minPart);
 
-            return string.Format("✓ Calibrated {0} ({1})", shortDate, minPart);
+            return string.Format(Loc.T("Calib_Badge_Fresh", "✓ Calibrated {0} ({1})"), shortDate, minPart);
         }
 
         public string Name;

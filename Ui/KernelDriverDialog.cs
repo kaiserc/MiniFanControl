@@ -112,8 +112,8 @@ namespace MiniFanControl
             _onRecheckDriver = onRecheckDriver;
 
             Text = _isStartupPrompt
-                ? "MiniFanControl — Hardware Driver Setup (PawnIO Recommended)"
-                : "MiniFanControl — Kernel Driver & HVCI Security Status";
+                ? Loc.T("Kernel_TitleStartup", "MiniFanControl — Hardware Driver Setup (PawnIO Recommended)")
+                : Loc.T("Kernel_TitleStatus", "MiniFanControl — Kernel Driver & HVCI Security Status");
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -170,8 +170,8 @@ namespace MiniFanControl
             Label title = new Label
             {
                 Text = _isStartupPrompt
-                    ? "🛡 Kernel Driver Needed for Fan Control & EC Telemetry"
-                    : "🛡 Kernel Driver, PawnIO & HVCI Security Status",
+                    ? Loc.T("Kernel_HeadingStartup", "🛡 Kernel Driver Needed for Fan Control & EC Telemetry")
+                    : Loc.T("Kernel_HeadingStatus", "🛡 Kernel Driver, PawnIO & HVCI Security Status"),
                 Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
                 ForeColor = _accentColor,
                 Location = new Point(20, 16),
@@ -183,8 +183,8 @@ namespace MiniFanControl
             Label subtitle = new Label
             {
                 Text = _isStartupPrompt
-                    ? "MiniFanControl could not open a kernel hardware driver on this PC. Safe Read-Only monitoring works, but fan curves & EC telemetry require PawnIO."
-                    : "Inspect active kernel driver verification, Windows 11 Memory Integrity (HVCI) compatibility, and signed PawnIO modules.",
+                    ? Loc.T("Kernel_SubStartup", "MiniFanControl could not open a kernel hardware driver on this PC. Safe Read-Only monitoring works, but fan curves & EC telemetry require PawnIO.")
+                    : Loc.T("Kernel_SubStatus", "Inspect active kernel driver verification, Windows 11 Memory Integrity (HVCI) compatibility, and signed PawnIO modules."),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 ForeColor = _textDimColor,
                 Location = new Point(22, 44),
@@ -241,7 +241,7 @@ namespace MiniFanControl
 
             Label guideHeader = new Label
             {
-                Text = "Recommended: HVCI-Safe PawnIO Driver (Free, Open-Source & EV-Signed)",
+                Text = Loc.T("Kernel_GuideHeader", "Recommended: HVCI-Safe PawnIO Driver (Free, Open-Source & EV-Signed)"),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = _textMainColor,
                 Location = new Point(14, 10),
@@ -275,7 +275,7 @@ namespace MiniFanControl
             int btnY = 464;
             _downloadBtn = new Button
             {
-                Text = "Download PawnIO (pawnio.eu)",
+                Text = Loc.T("Kernel_DownloadBtn", "Download PawnIO (pawnio.eu)"),
                 Location = new Point(20, btnY),
                 Size = new Size(204, 32),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
@@ -287,7 +287,7 @@ namespace MiniFanControl
 
             _recheckBtn = new Button
             {
-                Text = "↻ Re-check Driver",
+                Text = Loc.T("Kernel_RecheckBtn", "↻ Re-check Driver"),
                 Location = new Point(232, btnY),
                 Size = new Size(134, 32),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
@@ -299,7 +299,7 @@ namespace MiniFanControl
 
             _copyBtn = new Button
             {
-                Text = "Copy Diagnostics",
+                Text = Loc.T("Kernel_CopyBtn", "Copy Diagnostics"),
                 Location = new Point(374, btnY),
                 Size = new Size(124, 32),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
@@ -312,7 +312,7 @@ namespace MiniFanControl
                 {
                     Clipboard.SetText(BuildDiagnosticsReport(_autoPauseAntiCheat));
                     _feedbackLabel.ForeColor = _palette.Success;
-                    _feedbackLabel.Text = "✓ Driver diagnostics copied to clipboard.";
+                    _feedbackLabel.Text = Loc.T("Kernel_CopiedOk", "✓ Driver diagnostics copied to clipboard.");
                 }
                 catch (Exception ex)
                 {
@@ -324,7 +324,7 @@ namespace MiniFanControl
 
             _closeBtn = new Button
             {
-                Text = _isStartupPrompt ? "Read-Only" : "Close",
+                Text = _isStartupPrompt ? Loc.T("Kernel_ReadOnlyBtn", "Read-Only") : Loc.T("Btn_Close", "Close"),
                 DialogResult = DialogResult.OK,
                 Location = new Point(506, btnY),
                 Size = new Size(114, 32),
@@ -340,7 +340,7 @@ namespace MiniFanControl
             {
                 _dontAskAgainCb = new CheckBox
                 {
-                    Text = "Don't show this driver prompt on startup again (you can always open it from Tools & Drivers)",
+                    Text = Loc.T("Kernel_DontAskAgain", "Don't show this driver prompt on startup again (you can always open it from Tools & Drivers)"),
                     Checked = !showPromptOnStartupDefault,
                     BackColor = _bgColor,
                     ForeColor = _textDimColor,
@@ -365,7 +365,7 @@ namespace MiniFanControl
                     UseShellExecute = true
                 });
                 _feedbackLabel.ForeColor = _accentColor;
-                _feedbackLabel.Text = "Opened https://pawnio.eu — install PawnIO, then click 'Re-check Driver' to activate immediately.";
+                _feedbackLabel.Text = Loc.T("Kernel_OpenedUrl", "Opened https://pawnio.eu — install PawnIO, then click 'Re-check Driver' to activate immediately.");
             }
             catch (Exception ex)
             {
@@ -390,7 +390,7 @@ namespace MiniFanControl
                     DriverActivatedDuringSession = true;
                     _feedbackLabel.ForeColor = Color.FromArgb(0x22, 0xC5, 0x5E);
                     _feedbackLabel.Text = "✓ " + NativeInpOut.ActiveDriverName + " is now active! You can close this dialog.";
-                    if (_closeBtn != null) _closeBtn.Text = "Continue";
+                    if (_closeBtn != null) _closeBtn.Text = Loc.T("Kernel_ContinueBtn", "Continue");
                 }
                 else
                 {
@@ -421,17 +421,17 @@ namespace MiniFanControl
             if (engine == HardwareDriverEngine.PawnIO && driverOpen)
             {
                 _statusDotColor = Color.FromArgb(0x22, 0xC5, 0x5E); // Green
-                _statusHeadlineLabel.Text = "STATUS: PawnIO Active (HVCI / Memory Integrity Compatible)";
+                _statusHeadlineLabel.Text = Loc.T("Kernel_StatusPawnActive", "STATUS: PawnIO Active (HVCI / Memory Integrity Compatible)");
                 _guideBodyLabel.Text =
                     "✓ EV-signed PawnIO is running with signed bytecode modules (" + PawnIoDriver.LoadedModulesSummary + ").\r\n" +
                     "• Keep Windows 11 Memory Integrity (HVCI) enabled; no vulnerable InpOut64 / WinRing0 drivers required.\r\n" +
                     "• Tip: Update to PawnIO 2.1.0+ from pawnio.eu for the latest anti-cheat compatibility (including FACEIT).";
-                if (_downloadBtn != null) _downloadBtn.Text = "Visit pawnio.eu";
+                if (_downloadBtn != null) _downloadBtn.Text = Loc.T("Kernel_VisitBtn", "Visit pawnio.eu");
             }
             else if ((engine == HardwareDriverEngine.InpOut64 || engine == HardwareDriverEngine.WinRing0) && driverOpen)
             {
                 _statusDotColor = hvci ? Color.FromArgb(0xF5, 0x9E, 0x0B) : Color.FromArgb(0x22, 0xC5, 0x5E);
-                _statusHeadlineLabel.Text = "STATUS: " + NativeInpOut.ActiveDriverName + " Active (SHA256 Verified)";
+                _statusHeadlineLabel.Text = string.Format(Loc.T("Kernel_StatusLegacyActive", "STATUS: {0} Active (SHA256 Verified)"), NativeInpOut.ActiveDriverName);
                 _guideBodyLabel.Text =
                     "1. Click 'Download PawnIO (pawnio.eu)' and run the official signed PawnIO installer (optional upgrade).\r\n" +
                     "2. MiniFanControl already bundles the signed modules (" + PawnIoDriver.AvailableBundledModulesSummary + ") — nothing else to download.\r\n" +
@@ -441,11 +441,11 @@ namespace MiniFanControl
             {
                 _statusDotColor = Color.FromArgb(0xEF, 0x44, 0x44); // Red
                 if (!elevated)
-                    _statusHeadlineLabel.Text = "STATUS: No Kernel Driver Loaded (Not Running as Administrator)";
+                    _statusHeadlineLabel.Text = Loc.T("Kernel_StatusNotAdmin", "STATUS: No Kernel Driver Loaded (Not Running as Administrator)");
                 else if (hvci)
-                    _statusHeadlineLabel.Text = "STATUS: Blocked by Windows 11 Memory Integrity (HVCI)";
+                    _statusHeadlineLabel.Text = Loc.T("Kernel_StatusBlockedHvci", "STATUS: Blocked by Windows 11 Memory Integrity (HVCI)");
                 else
-                    _statusHeadlineLabel.Text = "STATUS: No Kernel Driver Loaded (Safe Read-Only Mode)";
+                    _statusHeadlineLabel.Text = Loc.T("Kernel_StatusNone", "STATUS: No Kernel Driver Loaded (Safe Read-Only Mode)");
 
                 _guideBodyLabel.Text =
                     "1. Click 'Download PawnIO (pawnio.eu)' below and run the official signed PawnIO installer.\r\n" +

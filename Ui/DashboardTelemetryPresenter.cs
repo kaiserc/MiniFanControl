@@ -412,7 +412,7 @@ namespace MiniFanControl
         {
             string tUnit = TelemetrySessionStats.TempUnit(useFahrenheit);
             string ambValTxt = st.AmbientTemp > 0 ? string.Format("{0}{1}", TelemetrySessionStats.ToDisplayTemp(st.AmbientTemp, useFahrenheit), tUnit) : "N/A";
-            Color ambHeroFg = ResolveThermalHeroColor(st.AmbientTemp, desktopChassis ? 55 : 45, desktopChassis ? 65 : 55, tempFg, pal);
+            Color ambHeroFg = ResolveThermalHeroColor(st.AmbientTemp, desktopChassis ? 70 : 45, desktopChassis ? 80 : 55, tempFg, pal);
             string ambPeakTxt = (stats != null && stats.SampleCount > 0 && stats.MaxAmbientTemp > 0)
                 ? string.Format("▼{0}° ~{1:0}° ▲{2}°",
                     TelemetrySessionStats.ToDisplayTemp(stats.MinAmbientTemp, useFahrenheit),

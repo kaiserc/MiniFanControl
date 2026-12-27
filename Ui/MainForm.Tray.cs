@@ -54,9 +54,9 @@ namespace MiniFanControl
         {
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.ShowItemToolTips = true;
-            menu.Items.Add("Show Window", null, (s, e) => RestoreFromTray());
+            menu.Items.Add(Loc.T("Tray_ShowWindow", "Show Window"), null, (s, e) => RestoreFromTray());
             ToolStripMenuItem osdShowItem = new ToolStripMenuItem(
-                _showOverlay ? "Hide In-Game OSD Overlay" : "Show In-Game OSD Overlay",
+                _showOverlay ? Loc.T("Menu_OsdHide", "Hide In-Game OSD Overlay") : Loc.T("Menu_OsdShow", "Show In-Game OSD Overlay"),
                 null,
                 (s, e) =>
                 {
@@ -65,7 +65,7 @@ namespace MiniFanControl
                 });
             menu.Items.Add(osdShowItem);
             ToolStripMenuItem osdLockItem = new ToolStripMenuItem(
-                _lockOverlay ? "Unlock OSD Overlay (Allow Drag)" : "Lock OSD Overlay (Click-Through)",
+                _lockOverlay ? Loc.T("Menu_OsdUnlock", "Unlock OSD Overlay (Allow Mouse Drag)") : Loc.T("Menu_OsdLock", "Lock OSD Overlay (Click-Through Mode)"),
                 null,
                 (s, e) =>
                 {
@@ -85,25 +85,33 @@ namespace MiniFanControl
             {
                 menu.Items.Add(new ToolStripSeparator());
                 int activePower = GetLiveActivePowerModeCode();
-                string powerRootTitle = usesWinPower ? "Power Mode (Windows)" : "BIOS Power Mode (TDP)";
+                string powerRootTitle = usesWinPower
+                    ? Loc.T("Tray_PowerWin", "Power Mode (Windows)")
+                    : Loc.T("Tray_PowerBios", "BIOS Power Mode (TDP)");
                 powerSub = new ToolStripMenuItem(powerRootTitle);
                 powerSub.ToolTipText = GetPowerBarTooltip(usesWinPower);
                 powerSub.AutoToolTip = false;
 
                 pSilent = new ToolStripMenuItem(
-                    usesWinPower ? "🌙 Silent (Best Power Efficiency)" : "🌙 Silent (~35W TDP)",
+                    usesWinPower
+                        ? Loc.T("Tray_PowerSilentWin", "🌙 Silent (Best Power Efficiency)")
+                        : Loc.T("Tray_PowerSilentBios", "🌙 Silent (~35W TDP)"),
                     null, (s, e) => ApplyBiosPowerMode(2));
                 pSilent.Checked = (activePower == 2);
                 powerSub.DropDownItems.Add(pSilent);
 
                 pBal = new ToolStripMenuItem(
-                    usesWinPower ? "⚖ Balanced" : "⚖ Balanced (~48W TDP)",
+                    usesWinPower
+                        ? Loc.T("Btn_Balanced", "⚖ Balanced")
+                        : Loc.T("Tray_PowerBalBios", "⚖ Balanced (~48W TDP)"),
                     null, (s, e) => ApplyBiosPowerMode(0));
                 pBal.Checked = (activePower == 0);
                 powerSub.DropDownItems.Add(pBal);
 
                 pPerf = new ToolStripMenuItem(
-                    usesWinPower ? "⚡ Performance (Best Performance)" : "⚡ Performance (~60W+ TDP)",
+                    usesWinPower
+                        ? Loc.T("Tray_PowerPerfWin", "⚡ Performance (Best Performance)")
+                        : Loc.T("Tray_PowerPerfBios", "⚡ Performance (~60W+ TDP)"),
                     null, (s, e) => ApplyBiosPowerMode(1));
                 pPerf.Checked = (activePower == 1);
                 powerSub.DropDownItems.Add(pPerf);
@@ -113,26 +121,28 @@ namespace MiniFanControl
 
             menu.Items.Add(new ToolStripSeparator());
             string curApuMode = (_apuProfile != null) ? _apuProfile.Name : "";
-            ToolStripMenuItem mBal = new ToolStripMenuItem("Fan Curve: Balanced", null, (s, e) => ApplyMode(0));
+            string curveFmt = Loc.T("Tray_CurveFormat", "Fan Curve: {0}");
+            ToolStripMenuItem mBal = new ToolStripMenuItem(string.Format(curveFmt, Loc.T("Mode_Balanced", "Balanced")), null, (s, e) => ApplyMode(0));
             mBal.Checked = curApuMode.Equals("Balanced", StringComparison.OrdinalIgnoreCase);
             menu.Items.Add(mBal);
-            ToolStripMenuItem mPerf = new ToolStripMenuItem("Fan Curve: Performance", null, (s, e) => ApplyMode(1));
+            ToolStripMenuItem mPerf = new ToolStripMenuItem(string.Format(curveFmt, Loc.T("Mode_Performance", "Performance")), null, (s, e) => ApplyMode(1));
             mPerf.Checked = curApuMode.Equals("Performance", StringComparison.OrdinalIgnoreCase);
             menu.Items.Add(mPerf);
-            ToolStripMenuItem mSilent = new ToolStripMenuItem("Fan Curve: Silent", null, (s, e) => ApplyMode(2));
+            ToolStripMenuItem mSilent = new ToolStripMenuItem(string.Format(curveFmt, Loc.T("Mode_Silent", "Silent")), null, (s, e) => ApplyMode(2));
             mSilent.Checked = curApuMode.Equals("Silent", StringComparison.OrdinalIgnoreCase);
             menu.Items.Add(mSilent);
-            ToolStripMenuItem mAi = new ToolStripMenuItem("Fan Curve: AI Workload", null, (s, e) => ApplyMode(3));
+            ToolStripMenuItem mAi = new ToolStripMenuItem(string.Format(curveFmt, Loc.T("Mode_AiWorkload", "AI Workload")), null, (s, e) => ApplyMode(3));
             mAi.Checked = curApuMode.Equals("AI Workload", StringComparison.OrdinalIgnoreCase);
             menu.Items.Add(mAi);
             List<KeyValuePair<ToolStripMenuItem, string>> customItems = new List<KeyValuePair<ToolStripMenuItem, string>>();
             if (_customProfiles.Count > 0)
             {
                 menu.Items.Add(new ToolStripSeparator());
+                string customFmt = Loc.T("Tray_CustomFormat", "Custom: {0}");
                 foreach (FanCurveProfile cp in _customProfiles)
                 {
                     FanCurveProfile captured = cp;
-                    ToolStripMenuItem cItem = new ToolStripMenuItem("Custom: " + captured.Name, null, (s, e) => ActivateCustomProfile(captured));
+                    ToolStripMenuItem cItem = new ToolStripMenuItem(string.Format(customFmt, captured.Name), null, (s, e) => ActivateCustomProfile(captured));
                     cItem.Checked = curApuMode.Equals(captured.Name, StringComparison.OrdinalIgnoreCase);
                     menu.Items.Add(cItem);
                     customItems.Add(new KeyValuePair<ToolStripMenuItem, string>(cItem, captured.Name));
@@ -141,8 +151,8 @@ namespace MiniFanControl
 
             Action syncTrayChecks = () =>
             {
-                osdShowItem.Text = _showOverlay ? "Hide In-Game OSD Overlay" : "Show In-Game OSD Overlay";
-                osdLockItem.Text = _lockOverlay ? "Unlock OSD Overlay (Allow Drag)" : "Lock OSD Overlay (Click-Through)";
+                osdShowItem.Text = _showOverlay ? Loc.T("Menu_OsdHide", "Hide In-Game OSD Overlay") : Loc.T("Menu_OsdShow", "Show In-Game OSD Overlay");
+                osdLockItem.Text = _lockOverlay ? Loc.T("Menu_OsdUnlock", "Unlock OSD Overlay (Allow Mouse Drag)") : Loc.T("Menu_OsdLock", "Lock OSD Overlay (Click-Through Mode)");
                 if (pSilent != null && pBal != null && pPerf != null)
                 {
                     int livePower = GetLiveActivePowerModeCode();
@@ -164,23 +174,23 @@ namespace MiniFanControl
             menu.Opening += (s, e) => syncTrayChecks();
             if (powerSub != null) powerSub.DropDownOpening += (s, e) => syncTrayChecks();
             menu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem linksItem = new ToolStripMenuItem("Tools && Drivers");
-            linksItem.DropDownItems.Add("✨ Setup Assistant & Auto-Tune Guide...", null, (s, e) => ShowSetupAssistantDialog(true));
-            linksItem.DropDownItems.Add("Calibrate Fans (Run When Idle)...", null, (s, e) => RunGuiFanCalibration());
-            linksItem.DropDownItems.Add("Export Hardware && EC Probe Report...", null, (s, e) => ExportHardwareProbeReport());
-            linksItem.DropDownItems.Add("Detected Hardware && Multi-Model Info...", null, (s, e) => ShowHardwareCompatibilityDialog());
+            ToolStripMenuItem linksItem = new ToolStripMenuItem(Loc.T("Tray_ToolsMenu", "Tools && Drivers"));
+            linksItem.DropDownItems.Add(Loc.T("Menu_SetupAssistant", "✨ First-Time Setup Assistant && Auto-Tune Guide..."), null, (s, e) => ShowSetupAssistantDialog(true));
+            linksItem.DropDownItems.Add(Loc.T("Tray_CalibrateIdle", "Calibrate Fans (Run When Idle)..."), null, (s, e) => RunGuiFanCalibration());
+            linksItem.DropDownItems.Add(Loc.T("Menu_ExportProbe", "Export Hardware && EC Probe Report (for HX 370 / New PCs)..."), null, (s, e) => ExportHardwareProbeReport());
+            linksItem.DropDownItems.Add(Loc.T("Menu_DetectedHardware", "Detected Hardware && Multi-Model Info..."), null, (s, e) => ShowHardwareCompatibilityDialog());
             linksItem.DropDownItems.Add(new ToolStripSeparator());
-            linksItem.DropDownItems.Add("GMKtec Official Drivers && Manuals...", null, (s, e) => OpenUrlSafe(URL_GMKTEC_DRIVERS));
-            linksItem.DropDownItems.Add("AMD Software: Adrenalin && Chipset Drivers...", null, (s, e) => OpenUrlSafe(URL_AMD_DRIVERS));
+            linksItem.DropDownItems.Add(Loc.T("Menu_GmktecDrivers", "GMKtec Official Drivers && Manuals (K12 / Mini PCs)..."), null, (s, e) => OpenUrlSafe(URL_GMKTEC_DRIVERS));
+            linksItem.DropDownItems.Add(Loc.T("Menu_AmdDrivers", "AMD Software: Adrenalin && Chipset Drivers..."), null, (s, e) => OpenUrlSafe(URL_AMD_DRIVERS));
             linksItem.DropDownItems.Add(new ToolStripSeparator());
-            linksItem.DropDownItems.Add("About MiniFanControl v" + APP_VERSION + "...", null, (s, e) => ShowAboutDialog());
-            linksItem.DropDownItems.Add("☕ Support MiniFanControl (Ko-fi)...", null, (s, e) => OpenUrlSafe(URL_KOFI_DONATE));
+            linksItem.DropDownItems.Add(string.Format(Loc.T("Menu_About", "About MiniFanControl v{0}..."), APP_VERSION), null, (s, e) => ShowAboutDialog());
+            linksItem.DropDownItems.Add(Loc.T("Menu_SupportKofi", "☕ Support MiniFanControl (Ko-fi)..."), null, (s, e) => OpenUrlSafe(URL_KOFI_DONATE));
             menu.Items.Add(linksItem);
             menu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem resetAutoItem = new ToolStripMenuItem("Reset to Auto", null, (s, e) => ApplyAutoAll());
+            ToolStripMenuItem resetAutoItem = new ToolStripMenuItem(Loc.T("Tray_ResetAuto", "Reset to Auto"), null, (s, e) => ApplyAutoAll());
             resetAutoItem.Enabled = !_calibrationRunning;
             menu.Items.Add(resetAutoItem);
-            menu.Items.Add("Exit (Restore BIOS Auto)", null, (s, e) =>
+            menu.Items.Add(Loc.T("Tray_ExitRestore", "Exit (Restore BIOS Auto)"), null, (s, e) =>
             {
                 _forceFullExit = true;
                 if (_cpuTrayIcon != null) _cpuTrayIcon.Visible = false;

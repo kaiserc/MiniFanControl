@@ -84,6 +84,54 @@ namespace MiniFanControl
             _hasDualFansProvider = hasDualFansProvider;
 
             BuildControls(initialShowOverlay, initialLockOverlay);
+            ApplyLocalization(initialShowOverlay, initialLockOverlay);
+        }
+
+        public void ApplyLocalization(bool showOverlay, bool lockOverlay)
+        {
+            if (_titleLabel != null) _titleLabel.Text = Loc.T("OsdStudio_Title", "OSD OVERLAY STUDIO");
+            if (_presetMinimalBtn != null) _presetMinimalBtn.Text = Loc.T("OsdStudio_PresetMinimal", "Minimal FPS");
+            if (_presetCompactBtn != null) _presetCompactBtn.Text = Loc.T("OsdStudio_PresetCompact", "Compact");
+            if (_presetFullBtn != null) _presetFullBtn.Text = Loc.T("OsdStudio_PresetFull", "Full Audit");
+            if (_presetOledBtn != null) _presetOledBtn.Text = Loc.T("OsdStudio_PresetOled", "OLED Safe");
+            if (_toggleOverlayBtn != null) _toggleOverlayBtn.Text = showOverlay ? Loc.T("OsdStudio_Active", "● OSD Active") : Loc.T("OsdStudio_Hidden", "○ OSD Hidden");
+            if (_toggleLockBtn != null) _toggleLockBtn.Text = lockOverlay ? Loc.T("OsdStudio_Locked", "Locked (Click-Thru)") : Loc.T("OsdStudio_Unlocked", "Unlocked (Drag)");
+            if (_graphModeLabel != null) _graphModeLabel.Text = Loc.T("OsdStudio_GraphMode", "Live Graph Display Mode:");
+            if (_graphHeightLabel != null) _graphHeightLabel.Text = Loc.T("OsdStudio_GraphHeight", "Combined Live Graph Height:");
+            if (_btnBothGraphs != null) _btnBothGraphs.Text = Loc.T("OsdStudio_Both", "Both (All)");
+            if (_btnCombinedGraph != null) _btnCombinedGraph.Text = Loc.T("OsdStudio_Combined", "Combined");
+            if (_btnSparklines != null) _btnSparklines.Text = Loc.T("OsdStudio_Sparklines", "Sparklines");
+            if (_btnTextOnly != null) _btnTextOnly.Text = Loc.T("OsdStudio_TextOnly", "Text Only");
+            if (_btnGraphsOnly != null) _btnGraphsOnly.Text = Loc.T("OsdStudio_GraphsOnly", "Graphs Only");
+            if (_scaleLabel != null) _scaleLabel.Text = Loc.T("OsdStudio_Scale", "Overlay Scale Tier:");
+            if (_layoutLabel != null) _layoutLabel.Text = Loc.T("OsdStudio_Layout", "Layout Direction:");
+            if (_btnLayoutH != null) _btnLayoutH.Text = Loc.T("OsdStudio_LayoutH", "▬ Horizontal");
+            if (_btnLayoutV != null) _btnLayoutV.Text = Loc.T("OsdStudio_LayoutV", "▮ Vertical Stack");
+            if (_btnLayoutStrip != null) _btnLayoutStrip.Text = Loc.T("OsdStudio_LayoutStrip", "⬌ Edge Strip");
+            if (_opacityLabel != null) _opacityLabel.Text = Loc.T("OsdStudio_Opacity", "Opacity:");
+            if (_snapLabel != null) _snapLabel.Text = Loc.T("OsdStudio_QuickSnap", "Quick Snap:");
+            if (_quickPosTl != null) _quickPosTl.Text = Loc.T("OsdStudio_SnapTL", "Top-Left");
+            if (_quickPosTc != null) _quickPosTc.Text = Loc.T("OsdStudio_SnapTC", "Center-Top");
+            if (_quickPosTr != null) _quickPosTr.Text = Loc.T("OsdStudio_SnapTR", "Top-Right");
+            if (_quickPosBl != null) _quickPosBl.Text = Loc.T("OsdStudio_SnapBL", "Bottom-Left");
+            if (_quickPosBc != null) _quickPosBc.Text = Loc.T("OsdStudio_SnapBC", "Center-Bottom");
+            if (_quickPosBr != null) _quickPosBr.Text = Loc.T("OsdStudio_SnapBR", "Bottom-Right");
+            if (_metricsHeaderLabel != null) _metricsHeaderLabel.Text = Loc.T("OsdStudio_Metrics", "Metrics:");
+            if (_catButtons != null && _catButtons.Length >= 5)
+            {
+                if (_catButtons[0] != null) _catButtons[0].Text = Loc.T("OsdStudio_CatAll", "All");
+                if (_catButtons[1] != null) _catButtons[1].Text = Loc.T("OsdStudio_CatCpuPower", "CPU & Power");
+                if (_catButtons[2] != null) _catButtons[2].Text = Loc.T("OsdStudio_CatGpuRam", "iGPU & RAM");
+                if (_catButtons[3] != null) _catButtons[3].Text = Loc.T("OsdStudio_CatStorageFans", "Storage & Fans");
+                if (_catButtons[4] != null) _catButtons[4].Text = Loc.T("OsdStudio_CatFpsGraphs", "FPS & Graphs");
+            }
+            if (_selectAllBtn != null) _selectAllBtn.Text = Loc.T("OsdStudio_SelectAll", "Select All");
+            if (_deselectAllBtn != null) _deselectAllBtn.Text = Loc.T("OsdStudio_DeselectAll", "Deselect All");
+            if (_resetDefaultsBtn != null) _resetDefaultsBtn.Text = Loc.T("OsdStudio_Defaults", "Defaults");
+            if (_showVrmCurrentCb != null) _showVrmCurrentCb.Text = Loc.T("Osd_VrmCurrent", "VRM Current (TDC/EDC)");
+            if (_showFabricClockCb != null) _showFabricClockCb.Text = Loc.T("Osd_FabricClock", "Infinity Fabric (FCLK)");
+            if (_showGameNameCb != null) _showGameNameCb.Text = Loc.T("Osd_GameTitle", "Active Game Title");
+            if (_tipLabel != null) _tipLabel.Text = Loc.T("OsdStudio_TipFooter", "Tip: Drag OSD with mouse. Right-click for options. Ctrl+Alt+F9 toggles.");
         }
 
         private ThemePalette ResolvePalette()
@@ -913,9 +961,9 @@ namespace MiniFanControl
                 if (_matchThemeCb != null) _matchThemeCb.Checked = _osd.MatchTheme;
 
                 if (_toggleOverlayBtn != null)
-                    _toggleOverlayBtn.Text = showOverlay ? "● OSD Active" : "○ OSD Hidden";
+                    _toggleOverlayBtn.Text = showOverlay ? Loc.T("OsdStudio_Active", "● OSD Active") : Loc.T("OsdStudio_Hidden", "○ OSD Hidden");
                 if (_toggleLockBtn != null)
-                    _toggleLockBtn.Text = lockOverlay ? "Locked (Click-Thru)" : "Unlocked (Drag)";
+                    _toggleLockBtn.Text = lockOverlay ? Loc.T("OsdStudio_Locked", "Locked (Click-Thru)") : Loc.T("OsdStudio_Unlocked", "Unlocked (Drag)");
             }
             finally
             {
@@ -1032,12 +1080,12 @@ namespace MiniFanControl
 
             if (_toggleOverlayBtn != null)
             {
-                _toggleOverlayBtn.Text = showOverlay ? "● OSD Active" : "○ OSD Hidden";
+                _toggleOverlayBtn.Text = showOverlay ? Loc.T("OsdStudio_Active", "● OSD Active") : Loc.T("OsdStudio_Hidden", "○ OSD Hidden");
                 Win11VisualStyle.StylePillButton(_toggleOverlayBtn, pal, showOverlay);
             }
             if (_toggleLockBtn != null)
             {
-                _toggleLockBtn.Text = lockOverlay ? "Locked (Click-Thru)" : "Unlocked (Drag)";
+                _toggleLockBtn.Text = lockOverlay ? Loc.T("OsdStudio_Locked", "Locked (Click-Thru)") : Loc.T("OsdStudio_Unlocked", "Unlocked (Drag)");
                 Color lockAccent = pal.IsRadeon ? RadeonOrange : Color.FromArgb(0xEA, 0x58, 0x0C);
                 Win11VisualStyle.StylePillButton(_toggleLockBtn, pal, lockOverlay, lockAccent, Color.White);
             }

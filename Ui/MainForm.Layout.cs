@@ -712,7 +712,7 @@ namespace MiniFanControl
 
             _viewModeToggleBtn = new Button
             {
-                Text = _basicDashboardMode ? "◉ Basic" : "✦ Advanced",
+                Text = _basicDashboardMode ? Loc.T("Btn_Basic", "◉ Basic") : Loc.T("Btn_Advanced", "✦ Advanced"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(674, 12),
@@ -729,7 +729,7 @@ namespace MiniFanControl
 
             _driversMenuBtn = new Button
             {
-                Text = "Tools && Drivers ▾",
+                Text = Loc.T("Btn_ToolsDrivers", "Tools && Drivers ▾"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(788, 12),
@@ -785,7 +785,7 @@ namespace MiniFanControl
             _uiToolTip.SetToolTip(_biosPowerLabel, biosPowerTip);
 
             int[] biosOrder = new int[] { 2, 0, 1 }; // Visual order: Silent | Balanced | Perf
-            string[] biosLabels = new string[] { "⚖ Balanced", "⚡ Perf", "🌙 Silent" };
+            string[] biosLabels = new string[] { Loc.T("Btn_Balanced", "⚖ Balanced"), Loc.T("Btn_Performance", "⚡ Perf"), Loc.T("Btn_Silent", "🌙 Silent") };
             int[] biosWidths = new int[] { 108, 94, 92 };
             int biosX = 784;
             for (int k = 0; k < biosOrder.Length; k++)
@@ -814,8 +814,9 @@ namespace MiniFanControl
             }
 
             // 1. Hardware & Live Telemetry Section (top = 90, card = 110..364, height = 254; collapses to 144 in Basic Mode)
-            Panel statusCard = CreateSectionCard("System Telemetry & Live Hardware Sensors", 90, 254);
+            Panel statusCard = CreateSectionCard(Loc.T("Section_Telemetry", "System Telemetry & Live Hardware Sensors"), 90, 254);
             _statusCardPanel = statusCard;
+            _telemetryHeaderLabel = _sectionHeaders.Count > 0 ? _sectionHeaders[_sectionHeaders.Count - 1] : null;
 
             const int boxW = 257;
             const int boxH = 108;
@@ -825,15 +826,17 @@ namespace MiniFanControl
 
             bool isIt5570eEc = (_hw == null || _hw.SuperIoBaseAddr == 0);
             string cpuTip = isIt5570eEc
-                ? "APU / CPU Package Temperature (EC Register 0x70 • Tctl/Tdie)\r\n" +
+                ? Loc.T("Tip_Init_CpuEc",
+                  "APU / CPU Package Temperature (EC Register 0x70 • Tctl/Tdie)\r\n" +
                   "• Thermal Throttling Protection: Boosts both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
                   "• BIOS Power Modes (EC 0x31/0x32): Silent, Balanced (~47–53W), and Performance (~59W+) are the native BIOS TDP presets.\r\n" +
                   "• EC Slew-Rate Limiting: IT5570E firmware ramps fan speed smoothly (~4–5%/s, ~15–20s to max) in both BIOS Auto and Custom Curves.\r\n" +
                   "• Tip: Use the BIOS Power bar at the top (Silent / Balanced / Perf) to change TDP independently of any Custom Fan Curve.\r\n" +
-                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks."
-                : "APU / CPU Package Temperature (Tctl/Tdie)\r\n" +
+                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.")
+                : Loc.T("Tip_Init_CpuSio",
+                  "APU / CPU Package Temperature (Tctl/Tdie)\r\n" +
                   "• Thermal Throttling Protection: Boosts both fans to 100% at ≥90°C and holds until ≤75°C (15°C cooldown hysteresis).\r\n" +
-                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.";
+                  "Left-click to highlight CPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.");
 
             // Row 1 (Core Silicon & Memory/Storage): CPU | iGPU | RAM | NVMe
             _cpuTile = CreateTelemetryTile(statusCard, 1, "CPU", "--°C", false,
@@ -844,51 +847,51 @@ namespace MiniFanControl
             _gpuTile = CreateTelemetryTile(statusCard, 2, "iGPU", "--°C", false,
                 12 + (boxW + boxGapX) * 1, row1Y, boxW, boxH,
                 "iGPU Temperature", "Press Enter or Space to toggle iGPU trend highlight on the live graph.",
-                "Integrated Radeon Graphics Temperature (AMD ADL2 PMLog GFX/SoC Sensor)\r\nLeft-click to highlight iGPU Trend • Click again to open APU Fan curve • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Igpu", "Integrated Radeon Graphics Temperature (AMD ADL2 PMLog GFX/SoC Sensor)\r\nLeft-click to highlight iGPU Trend • Click again to open APU Fan curve • Right-click to reset peaks."),
                 () => _sessionStats.GpuHistory);
 
             _ramTile = CreateTelemetryTile(statusCard, 7, "RAM (DDR5)", "--°C", false,
                 12 + (boxW + boxGapX) * 2, row1Y, boxW, boxH,
                 "RAM Temperature and Power", "Press Enter or Space to toggle RAM trend highlight on the live graph.",
-                "DDR5 Memory Temperature, Dual-Stick Delta, Capacity & Speed\r\nLeft-click to highlight RAM Trend • Click again to open Sys Fan curve • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Ram", "DDR5 Memory Temperature, Dual-Stick Delta, Capacity & Speed\r\nLeft-click to highlight RAM Trend • Click again to open Sys Fan curve • Right-click to reset peaks."),
                 () => _sessionStats.RamTempHistory.Count > 0 ? _sessionStats.RamTempHistory : _sessionStats.RamPowerHistory,
                 () => _sessionStats.RamTempHistory.Count == 0);
 
             _nvmeTile = CreateTelemetryTile(statusCard, 6, "NVMe", "--°C", false,
                 12 + (boxW + boxGapX) * 3, row1Y, boxW, boxH,
                 "NVMe SSD Temperature", "Press Enter or Space to toggle NVMe trend highlight on the live graph.",
-                "NVMe Storage Temperature, Health, Power & I/O Throughput\r\nLeft-click to highlight NVMe Trend • Click again to open Sys Fan curve • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Nvme", "NVMe Storage Temperature, Health, Power & I/O Throughput\r\nLeft-click to highlight NVMe Trend • Click again to open Sys Fan curve • Right-click to reset peaks."),
                 () => _sessionStats.NvmeHistory);
 
             // Row 2 (Power, Platform & Frame Performance): Power | Chassis | FPS
             _pwrTile = CreateTelemetryTile(statusCard, 3, "POWER", "--W", false,
                 12, row2Y, boxW, boxH,
                 "APU Package Power", "Press Enter or Space to toggle APU Power trend highlight on the live graph.",
-                "APU Package Power (CPU + iGPU + SoC Telemetry & VRM Limits)\r\nLeft-click to highlight Power Trend on the big graph • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Power", "APU Package Power (CPU + iGPU + SoC Telemetry & VRM Limits)\r\nLeft-click to highlight Power Trend on the big graph • Right-click to reset peaks."),
                 () => _sessionStats.PowerHistory);
 
             _ambientTile = CreateTelemetryTile(statusCard, 9, "CHASSIS", "--°C", false,
                 12 + (boxW + boxGapX) * 1, row2Y, boxW, boxH,
                 "Chassis Ambient Temperature", "Press Enter or Space to toggle Chassis Ambient trend highlight on the live graph.",
-                "Motherboard Chassis Ambient, Chipset (PCH) & VRM Temperature\r\nLeft-click to toggle Live Trend • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Chassis", "Motherboard Chassis Ambient, Chipset (PCH) & VRM Temperature\r\nLeft-click to toggle Live Trend • Right-click to reset peaks."),
                 () => _sessionStats.AmbientHistory);
 
             _fpsTile = CreateTelemetryTile(statusCard, 15, "FPS", "-- FPS", false,
                 12 + (boxW + boxGapX) * 2, row2Y, boxW, boxH,
                 "Live Frame Rate", "Press Enter or Space to toggle between Live Performance and Live Trend graphs.",
-                "Live Frame Rate (FPS), Frametime, 1%/0.1% Lows & Latency (RTSS / Native ETW)\r\nLeft-click to toggle Live Perf / Live Trend • Right-click to reset peaks.",
+                Loc.T("Tip_Init_Fps", "Live Frame Rate (FPS), Frametime, 1%/0.1% Lows & Latency (RTSS / Native ETW)\r\nLeft-click to toggle Live Perf / Live Trend • Right-click to reset peaks."),
                 () => _sessionStats.FpsHistory);
 
             _fan1Tile = CreateTelemetryTile(statusCard, 4, "APU FAN", "-- RPM", true,
                 12, 232, boxW, boxH,
                 "APU Fan Speed", "Press Enter or Space to toggle APU Fan speed trend highlight on the live graph.",
-                "APU / CPU Fan Tachometer & Active Duty\r\nLeft-click to highlight APU Fan • Click again to open APU Fan curve • Right-click to reset peaks.",
+                Loc.T("Tip_Init_ApuFan", "APU / CPU Fan Tachometer & Active Duty\r\nLeft-click to highlight APU Fan • Click again to open APU Fan curve • Right-click to reset peaks."),
                 () => _sessionStats.Fan1RpmHistory);
 
             _fan2Tile = CreateTelemetryTile(statusCard, 5, "SYS FAN", "-- RPM", true,
                 12 + (boxW + boxGapX) * 1, 232, boxW, boxH,
                 "System Fan Speed", "Press Enter or Space to toggle System Fan speed trend highlight on the live graph.",
-                "System RAM / NVMe Fan Tachometer & Active Duty\r\nLeft-click to highlight Sys Fan • Click again to open Sys Fan curve • Right-click to reset peaks.",
+                Loc.T("Tip_Init_SysFan", "System RAM / NVMe Fan Tachometer & Active Duty\r\nLeft-click to highlight Sys Fan • Click again to open Sys Fan curve • Right-click to reset peaks."),
                 () => _sessionStats.Fan2RpmHistory);
 
             // Adaptive Extra Fans 3..6 (laid out dynamically alongside CPU/Sys fans by ApplyFanLayoutMode)
@@ -901,7 +904,7 @@ namespace MiniFanControl
                     12 + (boxW + boxGapX) * e, row3Y, boxW, boxH,
                     string.Format("Extra Fan {0} Speed", fanId),
                     string.Format("Press Enter or Space to toggle Fan {0} speed trend highlight on the live graph.", fanId),
-                    string.Format("Extra NAS Fan {0} Tachometer & Active Duty\r\nLeft-click to highlight on Live Trend • Click again to open its Tuning Tab.", fanId),
+                    string.Format(Loc.T("Tip_Init_ExtraFan", "Extra NAS Fan {0} Tachometer & Active Duty\r\nLeft-click to highlight on Live Trend • Click again to open its Tuning Tab."), fanId),
                     () => _sessionStats.GetExtraFanHasTach(fanId)
                         ? _sessionStats.GetExtraFanRpmHistory(fanId)
                         : _sessionStats.GetExtraFanDutyHistory(fanId));
@@ -917,7 +920,7 @@ namespace MiniFanControl
             };
 
             // Row 3: Active Fan Modes & Duty Status
-            Label modeStaticLbl = AddStaticLabel(statusCard, "Mode:", 12, 231, 52, 19);
+            Label modeStaticLbl = AddStaticLabel(statusCard, Loc.T("Status_ModeLabel", "Mode:"), 12, 231, 52, 19);
             modeStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _statusModeStaticLbl = modeStaticLbl;
             _modeLabel = new Label
@@ -930,7 +933,7 @@ namespace MiniFanControl
             };
             statusCard.Controls.Add(_modeLabel);
 
-            Label apuStaticLbl = AddStaticLabel(statusCard, "APU Fan:", 332, 231, 68, 19);
+            Label apuStaticLbl = AddStaticLabel(statusCard, Loc.T("Status_ApuFanLabel", "APU Fan:"), 332, 231, 68, 19);
             apuStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _statusApuStaticLbl = apuStaticLbl;
             _pct1Label = new Label
@@ -943,7 +946,7 @@ namespace MiniFanControl
             };
             statusCard.Controls.Add(_pct1Label);
 
-            Label sysStaticLbl = AddStaticLabel(statusCard, "Sys Fan:", 630, 231, 84, 19);
+            Label sysStaticLbl = AddStaticLabel(statusCard, Loc.T("Status_SysFanLabel", "Sys Fan:"), 630, 231, 84, 19);
             sysStaticLbl.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _statusSysStaticLbl = sysStaticLbl;
             _pct2Label = new Label
@@ -970,14 +973,14 @@ namespace MiniFanControl
             statusCard.Controls.Add(_extraFansLabel);
 
             // 2. Modes & Fan Curve Section (top = 370, card = 390..756, height = 366; shifts up in Basic Mode)
-            Panel modeCard = CreateSectionCard("Modes, Fan Curves & Live Telemetry Graph", 370, 366);
+            Panel modeCard = CreateSectionCard(Loc.T("Section_Curves", "Modes, Fan Curves & Live Telemetry Graph"), 370, 366);
             _modeCardPanel = modeCard;
             _modeHeaderLabel = _sectionHeaders.Count > 0 ? _sectionHeaders[_sectionHeaders.Count - 1] : null;
 
             // Row 1 (y=8): Tab Selector Row — flush-aligned across x=8..1064 (5 × 208px with 4px gaps)
             _tabLiveGraphBtn = new Button
             {
-                Text = "● Live Trend",
+                Text = Loc.T("Tab_LiveTrend", "● Live Trend"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(8, 8),
@@ -993,7 +996,7 @@ namespace MiniFanControl
 
             _tabPerfGraphBtn = new Button
             {
-                Text = "● Live Perf",
+                Text = Loc.T("Tab_LivePerf", "● Live Perf"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(220, 8),
@@ -1009,7 +1012,7 @@ namespace MiniFanControl
 
             _tabSensorsBtn = new Button
             {
-                Text = "● Sensors",
+                Text = Loc.T("Tab_Sensors", "● Sensors"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(358, 8),
@@ -1093,7 +1096,7 @@ namespace MiniFanControl
 
             _tabOsdConfigBtn = new Button
             {
-                Text = "● OSD Studio",
+                Text = Loc.T("Tab_OsdStudio", "● OSD Studio"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(856, 8),
@@ -1109,7 +1112,7 @@ namespace MiniFanControl
 
             _basicCalibrateBtn = new Button
             {
-                Text = "🎯 Calibrate Fans (3-Pass)",
+                Text = Loc.T("Btn_CalibrateBasic", "🎯 Calibrate Fans (3-Pass)"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 Location = new Point(748, 8),
@@ -1146,7 +1149,7 @@ namespace MiniFanControl
             }
 
             // Row 3 (y=76): Per-Fan Temp Target + Custom Modes & 1-Click JSON Import/Export Row — flush-aligned to x=8..1064
-            _fanTargetLabel = AddStaticLabel(modeCard, "Target:", 8, 79, 58, 22);
+            _fanTargetLabel = AddStaticLabel(modeCard, Loc.T("Label_Target", "Target:"), 8, 79, 58, 22);
 
             _fanTargetCombo = new ComboBox
             {
@@ -1420,7 +1423,7 @@ namespace MiniFanControl
             modeCard.Controls.Add(_curveHintLabel);
 
             // 3. Manual Fan Control Section (top = 736, card = 756..840, height = 84)
-            Panel fanCard = CreateSectionCard("Manual Fan Control", 736, 84);
+            Panel fanCard = CreateSectionCard(Loc.T("Section_Manual", "Manual Fan Control"), 736, 84);
             _fanCardPanel = fanCard;
             _manualFanHeaderLabel = _sectionHeaders.Count > 0 ? _sectionHeaders[_sectionHeaders.Count - 1] : null;
 
@@ -1437,9 +1440,9 @@ namespace MiniFanControl
             Controls.Add(_calibBadgeLabel);
             _calibBadgeLabel.BringToFront();
             _uiToolTip.SetToolTip(_calibBadgeLabel,
-                "Shows when your fans were last calibrated and their minimum anti-stall PWM %.\r\nClick to run the 3-pass real-time Fan Calibration Wizard.\r\n⚠ Fans drop to 0 RPM briefly during calibration — run when idle with no heavy load.");
+                Loc.T("Tip_CalibBadge", "Shows when your fans were last calibrated and their minimum anti-stall PWM %.\r\nClick to run the 3-pass real-time Fan Calibration Wizard.\r\n⚠ Fans drop to 0 RPM briefly during calibration — run when idle with no heavy load."));
 
-            _fan1SliderStaticLbl = AddStaticLabel(fanCard, "APU / CPU Fan:", 12, 10, 118, 24);
+            _fan1SliderStaticLbl = AddStaticLabel(fanCard, Loc.T("Label_ManualFan1", "APU / CPU Fan:"), 12, 10, 118, 24);
             _fan1Slider = new ModernSlider
             {
                 Minimum = 0,
@@ -1479,7 +1482,7 @@ namespace MiniFanControl
 
             _fan1AutoBtn = new Button
             {
-                Text = "Auto",
+                Text = Loc.T("Btn_Auto", "Auto"),
                 FlatStyle = FlatStyle.Flat,
                 Location = new Point(978, 8),
                 Size = new Size(86, 26),
@@ -1489,7 +1492,7 @@ namespace MiniFanControl
             _fan1AutoBtn.Click += (s, e) => ApplyFan(1, 0);
             fanCard.Controls.Add(_fan1AutoBtn);
 
-            _fan2SliderStaticLbl = AddStaticLabel(fanCard, "Sys / RAM Fan:", 12, 46, 118, 24);
+            _fan2SliderStaticLbl = AddStaticLabel(fanCard, Loc.T("Label_ManualFan2", "Sys / RAM Fan:"), 12, 46, 118, 24);
             _fan2Slider = new ModernSlider
             {
                 Minimum = 0,
@@ -1529,7 +1532,7 @@ namespace MiniFanControl
 
             _fan2AutoBtn = new Button
             {
-                Text = "Auto",
+                Text = Loc.T("Btn_Auto", "Auto"),
                 FlatStyle = FlatStyle.Flat,
                 Location = new Point(978, 44),
                 Size = new Size(86, 26),
@@ -1610,13 +1613,13 @@ namespace MiniFanControl
             }
 
             // 4. Options Section (dynamically anchored to bottom by ApplyDynamicVerticalLayout)
-            Panel optCard = CreateSectionCard("Options", 846, 78);
+            Panel optCard = CreateSectionCard(Loc.T("Section_Options", "Options"), 846, 78);
             _optCardPanel = optCard;
             _optHeaderLabel = _sectionHeaders.Count > 0 ? _sectionHeaders[_sectionHeaders.Count - 1] : null;
 
             _samplingLabel = new Label
             {
-                Text = "Sampling:",
+                Text = Loc.T("Label_Sampling", "Sampling:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(660, 9),
                 AutoSize = true,
@@ -1660,7 +1663,7 @@ namespace MiniFanControl
 
             _showCpuTrayCb = new CheckBox
             {
-                Text = "Show CPU temp in taskbar",
+                Text = Loc.T("Opt_ShowCpuTray", "Show CPU temp in taskbar"),
                 Location = new Point(12, 6),
                 Size = new Size(310, 22),
                 Checked = _showCpuTray
@@ -1677,7 +1680,7 @@ namespace MiniFanControl
 
             _showGpuTrayCb = new CheckBox
             {
-                Text = "Show iGPU temp in taskbar",
+                Text = Loc.T("Opt_ShowGpuTray", "Show iGPU temp in taskbar"),
                 Location = new Point(340, 6),
                 Size = new Size(300, 22),
                 Checked = _showGpuTray
@@ -1694,7 +1697,7 @@ namespace MiniFanControl
 
             _showOverlayCb = new CheckBox
             {
-                Text = "Show In-Game OSD overlay",
+                Text = Loc.T("Opt_ShowOsd", "Show In-Game OSD overlay"),
                 Location = new Point(12, 29),
                 Size = new Size(216, 22),
                 Checked = _showOverlay
@@ -1708,7 +1711,7 @@ namespace MiniFanControl
 
             _optCardOsdConfigBtn = new Button
             {
-                Text = "⚙ Config...",
+                Text = Loc.T("Btn_Config", "⚙ Config..."),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold),
                 Location = new Point(232, 28),
@@ -1722,7 +1725,7 @@ namespace MiniFanControl
 
             _lockOverlayCb = new CheckBox
             {
-                Text = "Lock OSD (click-through)",
+                Text = Loc.T("Opt_LockOsd", "Lock OSD (click-through)"),
                 Location = new Point(340, 29),
                 Size = new Size(300, 22),
                 Checked = _lockOverlay
@@ -1732,7 +1735,7 @@ namespace MiniFanControl
 
             _autostartCb = new CheckBox
             {
-                Text = "Start automatically on Windows login",
+                Text = Loc.T("Opt_Autostart", "Start automatically on Windows login"),
                 Location = new Point(12, 52),
                 Size = new Size(310, 22),
                 Checked = IsAutostartEnabled()
@@ -1742,7 +1745,7 @@ namespace MiniFanControl
 
             _alwaysOnTopCb = new CheckBox
             {
-                Text = "Keep app on top",
+                Text = Loc.T("Opt_AlwaysOnTop", "Keep app on top"),
                 Location = new Point(340, 52),
                 Size = new Size(300, 22),
                 Checked = _alwaysOnTop
@@ -1761,7 +1764,7 @@ namespace MiniFanControl
 
             _useFahrenheitCb = new CheckBox
             {
-                Text = "Use Fahrenheit (°F)",
+                Text = Loc.T("Opt_UseFahrenheit", "Use Fahrenheit (°F)"),
                 Location = new Point(660, 29),
                 Size = new Size(396, 22),
                 Checked = _useFahrenheit
@@ -1783,7 +1786,7 @@ namespace MiniFanControl
 
             _trayCb = new CheckBox
             {
-                Text = "Close button minimizes to tray",
+                Text = Loc.T("Opt_CloseToTray", "Close button minimizes to tray"),
                 Location = new Point(660, 52),
                 Size = new Size(396, 22),
                 Checked = _closeToTray
@@ -1836,7 +1839,7 @@ namespace MiniFanControl
 
             _allAutoBtn = new Button
             {
-                Text = "Reset Auto",
+                Text = Loc.T("Btn_ResetAuto", "Reset Auto"),
                 FlatStyle = FlatStyle.Flat,
                 Location = new Point(850, 947),
                 Size = new Size(106, 26),
@@ -1848,7 +1851,7 @@ namespace MiniFanControl
 
             _closeBtn = new Button
             {
-                Text = "Close",
+                Text = Loc.T("Btn_Close", "Close"),
                 FlatStyle = FlatStyle.Flat,
                 Location = new Point(966, 947),
                 Size = new Size(106, 26),
@@ -2018,8 +2021,8 @@ namespace MiniFanControl
             {
                 _modeHeaderLabel.Location = new Point(S(14), vl.ModeHeaderTop);
                 _modeHeaderLabel.Text = _basicDashboardMode
-                    ? "Fan Modes & Curves (Basic Mode)"
-                    : "Modes, Fan Curves & Live Telemetry Graph";
+                    ? Loc.T("Section_CurvesBasic", "Fan Modes & Curves (Basic Mode)")
+                    : Loc.T("Section_Curves", "Modes, Fan Curves & Live Telemetry Graph");
             }
             if (_modeCardPanel.Top != vl.ModeCardTop)
                 _modeCardPanel.Top = vl.ModeCardTop;
@@ -2248,7 +2251,7 @@ namespace MiniFanControl
         {
             if (_viewModeToggleBtn == null) return;
             ThemePalette pal = CurrentPalette;
-            _viewModeToggleBtn.Text = _basicDashboardMode ? "◉ Basic" : "✦ Advanced";
+            _viewModeToggleBtn.Text = _basicDashboardMode ? Loc.T("Btn_Basic", "◉ Basic") : Loc.T("Btn_Advanced", "✦ Advanced");
             Color bg = _basicDashboardMode ? pal.Accent : pal.Surface2;
             Color fg = _basicDashboardMode
                 ? (pal.IsAfterburner ? Color.Black : Color.White)

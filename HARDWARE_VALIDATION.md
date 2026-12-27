@@ -70,7 +70,11 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 - **Generalized N-Channel Architecture (`Core/FanChannelDescriptor.cs`)**: Supports 1–6 logical fan channels with explicit roles (`Apu`, `System`, `Ssd`, `HddBay`, `Pcie`, `Aux`), per-channel thermal sources (`CpuGpu`, `RamAndNvme`, `NvmeMax`, `HddMax`, `StorageMax`, `ChassisAmbient`), and `HasTachometer = false` exemption for PWM-only headers (such as the Minisforum N5 PCIe fan header) so `0 RPM` never triggers false runtime stall escalation.
 - **Multi-Drive Storage Telemetry (`Hardware/SystemStorageMemorySensor.cs`)**: Enumerates `PhysicalDrive0..11` (covering 10–11 bay NAS chassis such as AOOSTAR WTR MAX and Minisforum N5 Max) and queries native Windows `StorageDeviceTemperatureProperty` (`PropertyId = 14`) alongside NVMe SMART Log Page `0x02` so SATA HDD bay temperatures and multi-NVMe hotspots drive NAS exhaust channels safely.
 - **Tier 2 — Standard Super I/O — User-Paired (`VerifiedStandardSuperIo`, *Board Not Bench-Verified*)**: Unlisted boards with datasheet-standard ITE IT86xx/IT87xx chips (programmable `0x55xx` ECs excluded) undergo strictly read-only discovery (`allowConfigWrites = false`) using a **chip-specific capability & register table** (`HardwareBackend.TryGetSuperIoChipSpec`, aligned with upstream Linux `it87.c`):
-  - **5-Tach / 5-PWM (`IT87_REG_PWM_8665`) — `IT8613E`, `IT8622E`:** Control `{0x15, 0x16, 0x17, 0x1E, 0x1F}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3}` (Ch6 disabled).
+  - **5-Tach / 5-PWM (`IT87_REG_PWM_8665`) — `IT8613E`, `IT8622E`:** Control `{0x15, 0x16, 0x17, 0x1E, 0x1F}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3}` (Ch6 disabled). Notable Tier 2 candidates awaiting live bench confirmation include:
+    - **GMKtec** `IT8613E` (`0x0A30`) dual-fan models: **NucBox K8 Plus** (Issue #12 confirmed), **K6**, **K8**, **M6 / M6 Ultra**, **M7 / M7 Pro**, and **EVO-X1**.
+    - **Beelink (AZW)** `IT8613E` Ryzen lineup (`0x2E` / `0x0A20`–`0x0A30`, primary blower commonly on `Ch2`/`fan2`/`pwm2` with active-high/direct PWM auto-detected via `Reg 0x14` Bit 7): **SER8** (`SER8-V13` / `SER8-P01-C`, 1-fan), **SER9 / SER9 Pro / SER9 Max** (`SER8-FP8_V10` / `SER9-FP8_V10`, 1-fan), **SER7** (dual-fan), **SER6 / SER6 Max / Pro** (dual-fan), and **GTR7 / GTR9 Pro** (dual-fan).
+    - **Minisforum Ryzen MoDT Motherboards** (`IT8613E`): **BD770i / BD790i / BD790i SE / BD790i X3D / BD795i SE** (`DRFXI_MB_VB0` Mini-ITX, 4× 4-pin PWM: `CPU_FAN`, `SYS_FAN`, `SYS_FAN2`, `SSD_FAN`) and **BD795M** (`F79X9M_MB` mATX, 5× 4-pin PWM including `AIO_PUMP` — compatible with the `v1.9.1` Header & AIO Pump Protection Wizard), plus older **HX90** (`SIO1` 64-pin QFP).
+    - *(Notes on non-Super I/O Minisforum, GMKtec & BOSGAME models: **GMKtec EVO-X2** / **BOSGAME M5** / **FEVM FA-EX9** Strix Halo `Sixunited AXB35-02` systems use an **`ITE IT5570` EC** with the same `0x31` / `0x33`–`0x38` register family as `gmktec-k12`, and **BOSGAME M4 / M4 Neo** (`ARB19D-03`), **M1 / M2** (`ARB37`), and **VTA-439** (`AKB52-02`) share the Sixunited `IT5570`/`IT5571` EC family; **Minisforum N5 / N5 Pro** use an **`ITE IT5571` EC** tracked for Tier 3 community JSON profiles; **Minisforum MS-A1** has a **firmware-locked EC** with no OS write path and stays Read-Only telemetry only.)*
   - **6-Tach / 6-PWM (`IT87_REG_PWM_8665` + `FAN_8665`) — `IT8625E`, `IT8665E`:** Control `{0x15, 0x16, 0x17, 0x1E, 0x1F, 0x92}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3, 0xAB}`, Ch6 Tach `0x93/0x94`.
   - **6-Tach / 6-PWM (Conventional `IT87_REG_PWM`) — `IT8620E`, `IT8628E`, `IT8686E`, `IT8688E`, `IT8689E`, `IT8696E`:** Control `{0x15, 0x16, 0x17, 0x7F, 0xA7, 0xAF}`, Duty `{0x63, 0x6B, 0x73, 0x7B, 0xA3, 0xAB}`, Ch6 Tach `0x4C/0x4D`.
   - **5-Tach / 3-PWM — `IT8720F`, `IT8721F`, `IT8728F`:** PWM `Ch1–Ch3` (`0x15..0x17`), `Ch4–Ch5` strictly tachometer-only telemetry.
@@ -93,6 +97,22 @@ MiniFanControl enforces four mandatory bench tests before certifying hardware su
 
 ---
 
+## 🌐 Mini PC & MoDT Brand Controller Landscape (Living Reference)
+
+High-level hardware architecture map compiled from motherboard teardowns, HWiNFO64 DMI captures, and `sensors-detect`/`it87` probe cross-checks *(awaiting live bench confirmation unless marked Tier 1 Verified)*:
+
+| Brand | Dominant Controller Architecture | MiniFanControl `v1.9.1` Readiness |
+| :--- | :--- | :--- |
+| **Beelink (AZW)** | Almost all modern Ryzen models = **`ITE IT8613E` Super I/O** (`SER6`–`SER9`, `SER9 Pro`/`Max`, `GTR7`, `GTR9 Pro`; primary `Ch2`/`fan2`/`pwm2`, active-high `Reg 0x14` Bit 7) | 🟢 **Tier 2 Ready** *(live RPM + 1-click Safe Pairing; awaiting bench confirmation)* |
+| **Minisforum** | **MoDT boards** (`BD770i`/`BD790i`/`BD795i SE`/`BD795M`) = **`ITE IT8613E` Super I/O** (4–5 PWM incl. `AIO_PUMP` on `BD795M`); **NAS** (`N5`/`N5 Pro`) = **`ITE IT5571` EC**; **`MS-A1`** = **Firmware-Locked EC** | 🟢 **MoDT = Tier 2 Ready** • 🟡 **N5 = Tier 3 EC** • 🔴 **MS-A1 = Read-Only Only** |
+| **GMKtec** | Split: **`ITE IT8613E` Super I/O** (`K6`, `K8`, `K8 Plus`, `M6`, `M7`/`M7 Pro`, `EVO-X1`) + **Sixunited `ITE IT5570E` EC** (`K12`, `K11`, `EVO-X2` `AXB35-02`) | 🟢 **`K12` Tier 1 Verified** + **Tier 2 on `IT8613E` models** • 🟡 **`EVO-X2` `AXB35-02` EC** |
+| **BOSGAME** | Modern Ryzen M-series (`M1`/`M2` `ARB37`, `M4`/`M4 Neo` `ARB19D-03`, `M5` `AXB35-02`, `VTA-439` `AKB52-02`) = **Sixunited `ITE IT5570`/`IT5571` EC** | 🟡 **Tier 4 Safe Read-Only by default** *(Sixunited `AXB35-02` / EC Diff Scanner & Tier 3 JSON candidates)* |
+| **ACEMAGIC / ACEMAGICIAN** *(CYX / Kamrui / NiPoGi)* | Mostly **Shenzhen CYX** (`M1A Pro+` / `F9A` `P10_F11_JEC`, `Retro X3` `HPTP3_F8_IEC`, `AMR5` `_EC_`) & **HC Technology** (`AM18` `HCAR6000-MI2`) proprietary **`ITE IT5570`/`IT5571` ECs** *(often blank baseboard DMI)*; select CYX boards use **`ITE IT8613E`** (`0x0A30`) | 🟡 **Tier 2 if `IT8613E` detected; Tier 4 Safe Read-Only on CYX / HC EC boards** *(EC Diff Scanner & Tier 3 JSON candidates)* |
+| **GEEKOM** | **A-series** (`A5`/`A6` `NUC_R8022`/`A7`/`A8`/`A8 Max` `EC PN01_0.21`/`A9 Max` `EC 1.03`) = **proprietary Embedded Controller (EC)** with no standard Super I/O; **AS 5 / AS 6** = **ASUS PN52 / PN53 OEM** (ASUS EC) | 🟡 **Tier 4 Safe Read-Only by default** *(EC Diff Scanner & Tier 3 JSON candidates; BIOS lacks custom curves)* |
+| **FIREBAT** *(shared ODM w/ AOOSTAR GOD7, Topton, SZBox, GenMachine)* | **`MN56` / `A8`** (`HCAR6000` / `FP7R2 DDR5`) = **`ITE IT5570`/`IT5571` EC**; budget **`AM02` / `F1` / `F1 P`** = mixed **`IT5570`/`IT5571` EC** or **`IT8613E`** depending on ODM batch | 🟡 **Tier 2 if `IT8613E` detected; Tier 4 Safe Read-Only on `HCAR6000` / `IT5570` EC boards** *(EC Diff Scanner & Tier 3 JSON candidates)* |
+
+---
+
 ## 🛠️ Automated Hardware Matrix Verification
 
 You can execute the hardware validation matrix directly from the command line:
@@ -104,7 +124,7 @@ You can execute the hardware validation matrix directly from the command line:
 # Export supported hardware profiles & probed Super I/O ID prefixes (JSON or table)
 .\minifan-helper.exe export-profiles --json
 
-# Execute the 222-point automated hardware safety & regression test suite
+# Execute the 225-point automated hardware safety & regression test suite
 .\minifan-helper.exe test
 
 # Dump hardware registers & diagnostic report for new Mini PC qualification

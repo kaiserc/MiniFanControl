@@ -735,7 +735,11 @@ namespace MiniFanControl
 
             if (_tabLiveGraphBtn != null)
             {
-                string liveTxt = (_liveCanvas != null && _liveCanvas.IsPoppedOut) ? "⧉ Live Trend" : "● Live Trend";
+                string trendBase = Loc.T("Tab_LiveTrend", "● Live Trend");
+                string trendClean = trendBase.TrimStart('•', '●', ' ');
+                string liveTxt = (_liveCanvas != null && _liveCanvas.IsPoppedOut)
+                    ? ("⧉ " + trendClean)
+                    : (Loc.CurrentLanguageCode == "en" ? "● Live Trend" : trendBase);
                 if (_tabLiveGraphBtn.Text != liveTxt) _tabLiveGraphBtn.Text = liveTxt;
                 Win11VisualStyle.StylePillButton(_tabLiveGraphBtn, pal, liveActive, liveAccent, liveFg);
                 Font f = liveActive ? TabFontBold : TabFontRegular;
@@ -743,7 +747,11 @@ namespace MiniFanControl
             }
             if (_tabPerfGraphBtn != null)
             {
-                string perfTxt = (_perfCanvas != null && _perfCanvas.IsPoppedOut) ? "⧉ Live Perf" : "● Live Perf";
+                string perfBase = Loc.T("Tab_LivePerf", "● Live Perf");
+                string perfClean = perfBase.TrimStart('•', '●', ' ');
+                string perfTxt = (_perfCanvas != null && _perfCanvas.IsPoppedOut)
+                    ? ("⧉ " + perfClean)
+                    : (Loc.CurrentLanguageCode == "en" ? "● Live Perf" : perfBase);
                 if (_tabPerfGraphBtn.Text != perfTxt) _tabPerfGraphBtn.Text = perfTxt;
                 Color perfAcc = isStandby ? pal.Accent
                     : (isXmas ? XmasRed
@@ -759,7 +767,18 @@ namespace MiniFanControl
                 bool sensPopped = (_sensorsTable != null && _sensorsTable.IsPoppedOut);
                 bool showBadge = DashboardSessionPresenter.ShouldShowSensorsNewBadge(
                     _settings != null && _settings.SensorsTabDiscovered, sensPopped, sensorsActive);
-                string sensTxt = DashboardSessionPresenter.FormatSensorsTabLabel(sensPopped, showBadge, false);
+                string sensTxt;
+                if (Loc.CurrentLanguageCode == "en")
+                {
+                    sensTxt = DashboardSessionPresenter.FormatSensorsTabLabel(sensPopped, showBadge, false);
+                }
+                else
+                {
+                    string sensBase = Loc.T("Tab_Sensors", "● Sensors");
+                    string sensClean = sensBase.TrimStart('•', '●', ' ');
+                    sensTxt = sensPopped ? ("⧉ " + sensClean) : sensBase;
+                    if (showBadge) sensTxt += " ★";
+                }
                 if (_tabSensorsBtn.Text != sensTxt) _tabSensorsBtn.Text = sensTxt;
                 Color sensAcc = isStandby ? pal.Accent
                     : (isXmas ? XmasRed
@@ -769,6 +788,11 @@ namespace MiniFanControl
                 Win11VisualStyle.StylePillButton(_tabSensorsBtn, pal, sensorsActive, sensAcc, sensFg);
                 Font f = sensorsActive ? TabFontBold : TabFontRegular;
                 if (_tabSensorsBtn.Font != f) _tabSensorsBtn.Font = f;
+            }
+            if (_tabOsdConfigBtn != null)
+            {
+                string osdTxt = Loc.CurrentLanguageCode == "en" ? "● OSD Studio" : Loc.T("Tab_OsdStudio", "● OSD Studio");
+                if (_tabOsdConfigBtn.Text != osdTxt) _tabOsdConfigBtn.Text = osdTxt;
             }
             Win11VisualStyle.StylePillButton(_tabApuCurveBtn, pal, apuActive, apuAccent, activeFg);
             {
@@ -927,7 +951,9 @@ namespace MiniFanControl
 
             if (_allAutoBtn != null)
             {
-                string autoLbl = biosAuto ? "✓ BIOS Auto" : "Reset Auto";
+                string autoLbl = biosAuto
+                    ? Loc.T("Btn_BiosAuto", "✓ BIOS Auto")
+                    : Loc.T("Btn_ResetAuto", "Reset Auto");
                 if (_allAutoBtn.Text != autoLbl) _allAutoBtn.Text = autoLbl;
                 if (biosAuto)
                 {
