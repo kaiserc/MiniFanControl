@@ -53,6 +53,7 @@ namespace MiniFanControl
         public string SecondaryFanLabel = "Sys Fan";
         public bool HasDualFans = true;
         public bool UseFahrenheit = false;
+        public bool IsDesktopPlatform = false;
         public string[] FanTargetSummaries = new string[6];
     }
 
@@ -427,7 +428,7 @@ namespace MiniFanControl
             }
             if (st.AmbientTemp > 0)
             {
-                bool desk = st.IsDiscreteGpu;
+                bool desk = st.IsDiscreteGpu || ctx.IsDesktopPlatform;
                 AddRow(rows, filter, g, "Chassis Ambient",
                     FmtTemp(st.AmbientTemp, tUnit, useF),
                     s != null ? FmtTemp(s.MinAmbientTemp, tUnit, useF) : "--",
@@ -874,7 +875,7 @@ namespace MiniFanControl
                 }
                 if (st.AmbientTemp > 0)
                 {
-                    bool desk = st.IsDiscreteGpu;
+                    bool desk = st.IsDiscreteGpu || ctx.IsDesktopPlatform;
                     AddRow(rows, filter, "Board", st.IsAmbientEstimated ? "Chassis Ambient [Est]" : "Chassis / Board Ambient",
                         FmtTemp(st.AmbientTemp, tUnit, useF),
                         s != null ? FmtTemp(s.MinAmbientTemp, tUnit, useF) : "--",

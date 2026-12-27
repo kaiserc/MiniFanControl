@@ -7802,6 +7802,84 @@ namespace MiniFanControl
             Check(tier3AndCatalogOk,
                 "Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization",
                 tier3AndCatalogDetail);
+
+            // 226. Review Polish: Desktop iGPU-Only Chassis Thresholds, Translation Placeholder Validation & Unlock Channel Cap (1..11)
+            bool reviewPolish226Ok = false;
+            string reviewPolish226Detail = "";
+            string tempUnlock226 = Path.Combine(Path.GetTempPath(), "mfc_unlock226_" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                // A. LiveSensorsRowBuilder chassis thresholds across 4 platforms (ATX+dGPU, ATX+iGPU-only, Mini PC, NAS)
+                Func<FanStatus, bool, bool, SensorSeverity> evalChassisSev = (statusIn, isDeskCtx, simple) =>
+                {
+                    List<SensorRow> rList = new List<SensorRow>();
+                    SensorsTableContext sCtx = new SensorsTableContext { IsDesktopPlatform = isDeskCtx, HasDualFans = true };
+                    LiveSensorsRowBuilder.PopulateRows(rList, statusIn, null, sCtx, simple, "", null, null, false);
+                    for (int ri = 0; ri < rList.Count; ri++)
+                    {
+                        if (!rList[ri].IsGroupHeader && rList[ri].Name != null && rList[ri].Name.IndexOf("Chassis", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return rList[ri].Severity;
+                    }
+                    return SensorSeverity.Good; // sentinel not found
+                };
+
+                FanStatus atxDgpu58 = new FanStatus { CpuTemp = 55, AmbientTemp = 58, IsDiscreteGpu = true };
+                FanStatus atxIgpuOnly58 = new FanStatus { CpuTemp = 55, AmbientTemp = 58, IsDiscreteGpu = false };
+                FanStatus atxIgpuOnly72 = new FanStatus { CpuTemp = 55, AmbientTemp = 72, IsDiscreteGpu = false };
+                FanStatus atxIgpuOnly82 = new FanStatus { CpuTemp = 55, AmbientTemp = 82, IsDiscreteGpu = false };
+                FanStatus miniPc58 = new FanStatus { CpuTemp = 55, AmbientTemp = 58, IsDiscreteGpu = false };
+                FanStatus miniPc48 = new FanStatus { CpuTemp = 55, AmbientTemp = 48, IsDiscreteGpu = false };
+                FanStatus nas58 = new FanStatus { CpuTemp = 55, AmbientTemp = 58, IsDiscreteGpu = false, HddDriveCount = 4, HddTemp = 36 };
+
+                bool platformSevOk = evalChassisSev(atxDgpu58, true, true) == SensorSeverity.Normal
+                    && evalChassisSev(atxDgpu58, true, false) == SensorSeverity.Normal
+                    && evalChassisSev(atxIgpuOnly58, true, true) == SensorSeverity.Normal
+                    && evalChassisSev(atxIgpuOnly58, true, false) == SensorSeverity.Normal
+                    && evalChassisSev(atxIgpuOnly72, true, false) == SensorSeverity.Warning
+                    && evalChassisSev(atxIgpuOnly82, true, false) == SensorSeverity.Danger
+                    && evalChassisSev(miniPc48, false, false) == SensorSeverity.Warning
+                    && evalChassisSev(miniPc58, false, true) == SensorSeverity.Danger
+                    && evalChassisSev(miniPc58, false, false) == SensorSeverity.Danger
+                    && evalChassisSev(nas58, false, false) == SensorSeverity.Danger;
+
+                // B. Format-placeholder semantic parity validation
+                string phErr;
+                bool phValidOk = Loc.ValidateFormatPlaceholders("Total: {0} W ({1:0.0} V • 0x{2:X2})", "합계: {0} W ({1:0.0} V • 0x{2:X2})", out phErr);
+                bool phDroppedCaught = !Loc.ValidateFormatPlaceholders("Power: {0} W", "Power: W", out phErr);
+                bool phExtraCaught = !Loc.ValidateFormatPlaceholders("Power: {0} W", "Power: {0} {1} W", out phErr);
+                bool phMalformedCaught = !Loc.ValidateFormatPlaceholders("Power: {0} W", "Power: {0 W", out phErr);
+                bool placeholderGateOk = phValidOk && phDroppedCaught && phExtraCaught && phMalformedCaught;
+
+                // C. HardwareUnlockStore channel range strictly capped at 1..11 (rejects 12..16, accepts 11)
+                SystemHardwareInfo chCapSys = new SystemHardwareInfo { Manufacturer = "Micro-Star International Co., Ltd.", ProductName = "MS-7E59", BaseBoard = "MAG X870E TOMAHAWK WIFI" };
+                string dmiFp = HardwareUnlockStore.ComputeDmiFingerprint(chCapSys);
+                File.WriteAllText(tempUnlock226,
+                    string.Format("SIO|{0}|D592|0A20|1,12|2026-12-27|12\r\n", dmiFp),
+                    System.Text.Encoding.UTF8);
+                HardwareUnlockStore.SetStorePathForTest(tempUnlock226);
+                bool ch12Rejected = HardwareUnlockStore.FindAuthorizedSuperIo(chCapSys, 0xD592, 0x0A20) == null;
+
+                File.WriteAllText(tempUnlock226,
+                    string.Format("SIO|{0}|D592|0A20|1,11|2026-12-27|1,11\r\n", dmiFp),
+                    System.Text.Encoding.UTF8);
+                HardwareUnlockStore.SetStorePathForTest(tempUnlock226);
+                SuperIoUnlockRecord ch11Rec = HardwareUnlockStore.FindAuthorizedSuperIo(chCapSys, 0xD592, 0x0A20);
+                bool ch11Accepted = ch11Rec != null && ch11Rec.WritableChannels != null && Array.IndexOf(ch11Rec.WritableChannels, 11) >= 0;
+                bool channelCapOk = ch12Rejected && ch11Accepted;
+
+                reviewPolish226Ok = platformSevOk && placeholderGateOk && channelCapOk;
+                reviewPolish226Detail = string.Format("Platform4={0}, PlaceholderGate={1}, ChCap1..11={2}(Rej12={3},Acc11={4})",
+                    platformSevOk, placeholderGateOk, channelCapOk, ch12Rejected, ch11Accepted);
+            }
+            catch (Exception ex) { reviewPolish226Detail = ex.Message; }
+            finally
+            {
+                HardwareUnlockStore.ResetForTest();
+                try { if (File.Exists(tempUnlock226)) File.Delete(tempUnlock226); } catch { }
+            }
+            Check(reviewPolish226Ok,
+                "Review Polish: Desktop iGPU-Only Chassis Thresholds, Translation Placeholder Validation & Unlock Channel Cap (1..11)",
+                reviewPolish226Detail);
         }
     }
 }

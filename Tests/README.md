@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (225/225 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (226/226 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 225 automated self-tests (standalone Windows build)
+# Run all 226 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 225-Test Catalog
+## Full 226-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -262,3 +262,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 223. **`Sixunited AXB35-02` Shipped Tier 3 Profile, `boundBaseBoardContains` & Blank-`BaseBoard` BIOS-Prefix Matching**: Validates shipped `profiles/sixunited-axb35-strix-halo.json` (`sixunited-axb35-02`) loads cleanly as read-only `CommunityExternal`, matches multi-brand Strix Halo boards (`Bosgame AXB35-02`, `AXB35-02`) while rejecting mismatched boards, verifies `boundBiosVersionPrefix` matching on blank-`BaseBoard` CYX/GEEKOM systems (`P10_F11_20_JEC000`), enforces fail-closed `<4`-char pattern rejection, and verifies `HardwareProfileSubmission.BuildGitHubIssueUrl()` BIOS title fallback.
 224. **First-Class Korean (`AppLanguage.Korean`), Built-In Onboarding/Wizard/Menu Keys & 6-Pack Full Coverage**: Verifies `Loc.SetLanguage(AppLanguage.Korean)` maps `CurrentLanguageCode == "ko"` with built-in Korean onboarding, Setup Assistant, Calibration, Tools menu, and live box tooltip strings (even without external `lang/ko.json`), and validates 100.0% key coverage across all 6 shipped `lang/*.json` packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`).
 225. **Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization**: Validates all 4 shipped Tier 3 Sixunited EC profiles (`sixunited-axb35-02`, `sixunited-arb19d-03`, `sixunited-arb37`, `sixunited-akb52-02`) load strictly read-only (`CommunityExternal`) with `boundBaseBoardContains` matching, verifies `MotherboardSuperIoCatalog` advisory `IT8613E` header/target hints for Beelink SER/GTR, GMKtec NucBox, and Minisforum MoDT (`BD770i`/`BD790i`/`BD795i SE`/`BD795M`) while keeping `IsDesktopMotherboardVendor == false`, and checks built-in Korean keys for `NewModeDialog`, `KernelDriverDialog`, `MqttSettingsDialog`, tray menu, and `OsdStudioControl`.
+226. **Review Polish — Desktop iGPU-Only Chassis Thresholds, Translation Placeholder Validation & Unlock Channel Cap (`1..11`)**: Verifies `LiveSensorsRowBuilder` applies `70°C / 80°C` desktop chassis severity on both ATX+dGPU and ATX+iGPU-only systems (via `SensorsTableContext.IsDesktopPlatform`) while preserving `45°C / 55°C` on compact Mini PCs and NAS systems; verifies `Loc.ValidateFormatPlaceholders()` catches dropped, extra, and malformed format placeholders across all 6 shipped language packs; and verifies `HardwareUnlockStore` caps parsed Super I/O channels to `1..11` (rejecting `12..16` fail-closed while accepting `11` for `NCT6687D-R`).

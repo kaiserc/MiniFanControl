@@ -157,7 +157,7 @@ namespace MiniFanControl
                                 foreach (string tok in parts[4].Split(','))
                                 {
                                     int ch;
-                                    if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ch) && ch >= 1 && ch <= 16)
+                                    if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ch) && ch >= 1 && ch <= 11)
                                     {
                                         if (!chans.Contains(ch)) chans.Add(ch);
                                     }
@@ -173,7 +173,7 @@ namespace MiniFanControl
                                             foreach (string tok in parts[6].Split(','))
                                             {
                                                 int wch;
-                                                if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out wch) && wch >= 1 && wch <= 16)
+                                                if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out wch) && wch >= 1 && wch <= 11)
                                                 {
                                                     if (!wList.Contains(wch)) wList.Add(wch);
                                                 }
@@ -191,7 +191,7 @@ namespace MiniFanControl
                                         foreach (string tok in parts[7].Split(','))
                                         {
                                             int pch;
-                                            if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pch) && pch >= 1 && pch <= 16)
+                                            if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pch) && pch >= 1 && pch <= 11)
                                             {
                                                 if (!pList.Contains(pch)) pList.Add(pch);
                                             }

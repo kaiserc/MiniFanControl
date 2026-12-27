@@ -6,7 +6,7 @@ This roadmap tracks completed foundations and open priorities for upcoming relea
 
 ## Shipped Foundations (`v1.0.0` → `v1.9.2`)
 
-Everything below is already live in code and covered by **225/225 automated self-tests**:
+Everything below is already live in code and covered by **226/226 automated self-tests**:
 
 - **4-Tier Hardware Trust Model, Multi-Fan NAS & Desktop AMD AM4/AM5 Super I/O Control (1–6 Fans):**
   - **Tier 1 (`BuiltInVerified`):** Bench-verified GMKtec NucBox K12 (BIOS 1.07 & 2.07 / EC v2.02), TOPC TS-12C, and KTHIN K8 (`recoreqich-k8`).

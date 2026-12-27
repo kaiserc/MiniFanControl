@@ -305,7 +305,8 @@ namespace MiniFanControl
             string boardTitle,
             string primaryFanLabel,
             string secondaryFanLabel,
-            bool hasDualFans)
+            bool hasDualFans,
+            bool isDesktopPlatform = false)
         {
             _context.SystemTitle = !string.IsNullOrEmpty(systemTitle) ? systemTitle : "System";
             _context.CpuTitle = !string.IsNullOrEmpty(cpuTitle) ? cpuTitle : "CPU";
@@ -313,6 +314,7 @@ namespace MiniFanControl
             _context.PrimaryFanLabel = !string.IsNullOrEmpty(primaryFanLabel) ? primaryFanLabel : "APU Fan";
             _context.SecondaryFanLabel = !string.IsNullOrEmpty(secondaryFanLabel) ? secondaryFanLabel : "Sys Fan";
             _context.HasDualFans = hasDualFans;
+            _context.IsDesktopPlatform = isDesktopPlatform;
         }
 
         public void UpdateData(

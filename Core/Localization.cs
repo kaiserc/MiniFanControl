@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MiniFanControl
 {
@@ -20,7 +21,7 @@ namespace MiniFanControl
 
     /// <summary>
     /// Zero-dependency standalone localization engine for MiniFanControl.
-    /// Provides built-in translations for English, Chinese (Simplified), German, Spanish, French, and Japanese.
+    /// Provides built-in translations for English, Chinese (Simplified), German, Spanish, French, Japanese, and Korean.
     /// Supports drop-in community language JSON files from the 'lang/' directory.
     /// </summary>
     public static class Loc
@@ -149,6 +150,72 @@ namespace MiniFanControl
             _stringsCustom.Clear();
         }
 
+        private static readonly Regex PlaceholderRegex = new Regex(@"(?<!\{)(?:\{\{)*\{([0-9]+)(?:,-?[0-9]+)?(?::[^}]+)?\}", RegexOptions.Compiled);
+
+        public static bool ValidateFormatPlaceholders(string templateValue, string translatedValue, out string error)
+        {
+            error = null;
+            string tmpl = templateValue ?? "";
+            string trans = translatedValue ?? "";
+
+            HashSet<int> tmplIndices = ExtractPlaceholderIndices(tmpl);
+            HashSet<int> transIndices = ExtractPlaceholderIndices(trans);
+
+            int maxIndex = -1;
+            foreach (int idx in tmplIndices)
+            {
+                if (idx > maxIndex) maxIndex = idx;
+                if (!transIndices.Contains(idx))
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "Missing format placeholder '{{{0}}}'", idx);
+                    return false;
+                }
+            }
+            foreach (int idx in transIndices)
+            {
+                if (idx > maxIndex) maxIndex = idx;
+                if (!tmplIndices.Contains(idx))
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "Unexpected extra format placeholder '{{{0}}}'", idx);
+                    return false;
+                }
+            }
+
+            // Exercise string.Format with numeric dummy args (valid for {0}, {0:0.0}, {0:F1}, {0:X2}, {0,4})
+            // to catch stray unescaped '{' or '}' braces and malformed format specifiers.
+            if (maxIndex >= 0 || trans.IndexOf('{') >= 0 || trans.IndexOf('}') >= 0)
+            {
+                object[] dummyArgs = new object[Math.Max(1, maxIndex + 1)];
+                for (int i = 0; i < dummyArgs.Length; i++) dummyArgs[i] = 0;
+                try
+                {
+                    string.Format(CultureInfo.InvariantCulture, trans, dummyArgs);
+                }
+                catch (FormatException ex)
+                {
+                    error = "Invalid format string syntax: " + ex.Message;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static HashSet<int> ExtractPlaceholderIndices(string value)
+        {
+            HashSet<int> indices = new HashSet<int>();
+            if (string.IsNullOrEmpty(value)) return indices;
+            MatchCollection matches = PlaceholderRegex.Matches(value);
+            for (int i = 0; i < matches.Count; i++)
+            {
+                int idx;
+                if (int.TryParse(matches[i].Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out idx))
+                {
+                    indices.Add(idx);
+                }
+            }
+            return indices;
+        }
+
         public static bool ValidateLanguageFiles(string langDir, out List<string> errors)
         {
             List<string> ignoredCoverage;
@@ -209,7 +276,7 @@ namespace MiniFanControl
                     ParseJsonStrings(content, fileDict);
 
                     int present = 0;
-                    // Verify each master key
+                    // Verify each master key exists, is non-empty, and preserves format placeholders
                     foreach (string masterKey in templateKeys.Keys)
                     {
                         if (!fileDict.ContainsKey(masterKey) || string.IsNullOrEmpty(fileDict[masterKey]))
@@ -219,6 +286,11 @@ namespace MiniFanControl
                         else
                         {
                             present++;
+                            string fmtErr;
+                            if (!ValidateFormatPlaceholders(templateKeys[masterKey], fileDict[masterKey], out fmtErr))
+                            {
+                                errors.Add(string.Format("{0}: Key '{1}' placeholder error: {2}", fileName, masterKey, fmtErr));
+                            }
                         }
                     }
                     double pct = (present * 100.0) / templateKeys.Count;

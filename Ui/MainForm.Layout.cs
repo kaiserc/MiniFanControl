@@ -428,7 +428,7 @@ namespace MiniFanControl
             // 6. Chassis / VRM / PCH Ambient Tile (Row 2, Col 1 — dedicated platform thermals, no FPS)
             if (_ambientTile != null)
             {
-                bool desktopChassis = st.IsDiscreteGpu || (!_demoMode && _hw != null && _hw.IsActiveSuperIoNuvoton);
+                bool desktopChassis = IsDesktopThermalPlatform(st) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
                 DashboardTelemetryPresenter.BuildChassisTile(st, _sessionStats, _useFahrenheit, desktopChassis, pal, tempFg).ApplyTo(_ambientTile);
             }
 

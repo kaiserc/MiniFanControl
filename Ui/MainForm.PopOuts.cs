@@ -31,7 +31,8 @@ namespace MiniFanControl
             string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
             string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
             string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
-            _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans);
+            bool isDesktopPlatform = IsDesktopThermalPlatform(_lastStatus) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
+            _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans, isDesktopPlatform);
             _sensorsTable.UpdateData(_lastStatus, _sessionStats, _useFahrenheit, fanTargets);
             _sensorsTable.ForceRefreshNow();
         }
