@@ -7624,6 +7624,8 @@ namespace MiniFanControl
                 bool dmiMatchOk = axb != null
                     && axb.MatchesDmi("Bosgame M5", "Bosgame AXB35-02", "Bosgame")
                     && axb.MatchesDmi("EVO-X2", "AXB35-02", "GMKtec")
+                    && axb.MatchesDmi("H1", "SU_AXB35_FB11", "Morefine")
+                    && axb.MatchesDmi("YO1", "AXB35-02", "PELADN")
                     && !axb.MatchesDmi("Bosgame M4", "Bosgame ARB19D-03", "Bosgame")
                     && !axb.MatchesDmi("Unknown", "", "");
 
@@ -7756,10 +7758,11 @@ namespace MiniFanControl
                     && pVta.MatchesDmi("VTA-439", "AKB52-02", "BOSGAME")
                     && !pM4.MatchesDmi("Unknown", "B650", "Generic");
 
-                // Mini PC & MoDT IT8613E advisory catalog entries (Beelink SER/GTR, GMKtec NucBox, Minisforum BD790i/BD795i)
+                // Mini PC & MoDT IT8613E advisory catalog entries (Beelink SER/GTR, GMKtec NucBox, Minisforum BD790i/BD795i, Topton/CWWK NAS)
                 SystemHardwareInfo beelinkSer9 = new SystemHardwareInfo { Manufacturer = "AZW", ProductName = "SER9", BaseBoard = "SER8-FP8_V10" };
                 SystemHardwareInfo gmkK8Plus = new SystemHardwareInfo { Manufacturer = "GMKtec", ProductName = "NucBox K8 Plus", BaseBoard = "GMKtec" };
                 SystemHardwareInfo mfBd795i = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "BD795i SE", BaseBoard = "BD795i SE" };
+                SystemHardwareInfo cwwkN17 = new SystemHardwareInfo { Manufacturer = "CWWK", ProductName = "N17 NAS", BaseBoard = "NAS Board-AMD" };
                 SuperIoChipSpec it8613Spec;
                 bool spec8613 = HardwareBackend.TryGetSuperIoChipSpec(0x8613, beelinkSer9, out it8613Spec);
 
@@ -7769,18 +7772,23 @@ namespace MiniFanControl
                 SuperIoBoardHeaderHint mfCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 1, 1);
                 SuperIoBoardHeaderHint mfCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 2, 2);
                 SuperIoBoardHeaderHint mfCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 3, 3);
+                SuperIoBoardHeaderHint nasCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, cwwkN17, 1, 1);
+                SuperIoBoardHeaderHint nasCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, cwwkN17, 2, 2);
 
                 bool miniCatalogOk = spec8613
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(beelinkSer9) == MiniPcSuperIoFamily.BeelinkSerGtr
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(gmkK8Plus) == MiniPcSuperIoFamily.GmktecNucBoxIte
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfBd795i) == MiniPcSuperIoFamily.MinisforumModt
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(cwwkN17) == MiniPcSuperIoFamily.ToptonCwwkNas
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(beelinkSer9)
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(gmkK8Plus)
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(mfBd795i)
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(cwwkN17)
                     && beeCh1.Label == "CPU FAN" && beeCh2.Label == "SYS / SSD FAN" && beeCh2.ThermalSource == FanThermalSource.RamAndNvme
                     && gmkCh2.Label == "SYS FAN (RAM/NVMe)" && gmkCh2.ThermalSource == FanThermalSource.RamAndNvme
                     && mfCh1.Label == "CPU_FAN" && mfCh2.Label == "SYS_FAN1" && mfCh2.ThermalSource == FanThermalSource.CpuGpu
-                    && mfCh3.Label == "SSD_FAN" && mfCh3.ThermalSource == FanThermalSource.NvmeMax;
+                    && mfCh3.Label == "SSD_FAN" && mfCh3.ThermalSource == FanThermalSource.NvmeMax
+                    && nasCh1.Label == "CPU_FAN" && nasCh2.Label == "HDD_FAN1" && nasCh2.Role == FanChannelRole.HddBay && nasCh2.ThermalSource == FanThermalSource.StorageMax;
 
                 Loc.SetLanguage(AppLanguage.Korean);
                 Loc.ClearCustomStrings();

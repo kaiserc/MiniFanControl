@@ -17,7 +17,8 @@ namespace MiniFanControl
         Unknown = 0,
         BeelinkSerGtr = 1,
         GmktecNucBoxIte = 2,
-        MinisforumModt = 3
+        MinisforumModt = 3,
+        ToptonCwwkNas = 4
     }
 
     public struct SuperIoBoardHeaderHint
@@ -143,6 +144,16 @@ namespace MiniFanControl
             "SYS_FAN3"
         };
 
+        // Advisory IT8613E header labels for Topton / CWWK / KingNovy AMD Ryzen NAS Mini-ITX boards (e.g. N17 7840HS/8845HS)
+        private static readonly string[] ToptonCwwkNasIteLabels = new string[]
+        {
+            "CPU_FAN",
+            "HDD_FAN1",
+            "HDD_FAN2",
+            "SYS_FAN1",
+            "SYS_FAN2"
+        };
+
         public static MiniPcSuperIoFamily DetectMiniPcFamily(SystemHardwareInfo sysInfo)
         {
             if (sysInfo == null) return MiniPcSuperIoFamily.Unknown;
@@ -177,6 +188,13 @@ namespace MiniFanControl
                 || combined.IndexOf("NUCBOX", StringComparison.Ordinal) >= 0)
             {
                 return MiniPcSuperIoFamily.GmktecNucBoxIte;
+            }
+            if (combined.IndexOf("CWWK", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("TOPTON", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("KINGNOVY", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("NAS BOARD-AMD", StringComparison.Ordinal) >= 0)
+            {
+                return MiniPcSuperIoFamily.ToptonCwwkNas;
             }
             return MiniPcSuperIoFamily.Unknown;
         }
@@ -290,6 +308,8 @@ namespace MiniFanControl
                         return "Beelink SER/GTR IT8613E Advisory Layout (Verify Fan Channels & Polarity)";
                     case MiniPcSuperIoFamily.GmktecNucBoxIte:
                         return "GMKtec NucBox IT8613E Advisory Layout (APU + RAM/NVMe Sys Fan • Confirm Headers)";
+                    case MiniPcSuperIoFamily.ToptonCwwkNas:
+                        return "Topton / CWWK Ryzen NAS IT8613E Advisory Layout (CPU_FAN + HDD/Storage Fans • Confirm Headers)";
                 }
             }
             return "Standard ITE Super I/O Layout (Verify Fan Headers & Targets)";
@@ -408,6 +428,21 @@ namespace MiniFanControl
                         : string.Format(CultureInfo.InvariantCulture, "AUX FAN {0}", physicalChannel);
                     hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
                     hint.ThermalSource = (physicalChannel == 1 || fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.RamAndNvme;
+                    hint.IsBuiltInProtectedPump = false;
+                    hint.IsVendorAdvisoryPump = false;
+                    return hint;
+                }
+                if (miniFam == MiniPcSuperIoFamily.ToptonCwwkNas)
+                {
+                    hint.Label = (idx >= 0 && idx < ToptonCwwkNasIteLabels.Length)
+                        ? ToptonCwwkNasIteLabels[idx]
+                        : string.Format(CultureInfo.InvariantCulture, "SYS_FAN{0}", physicalChannel);
+                    hint.Role = (fanId == 1)
+                        ? FanChannelRole.Apu
+                        : (physicalChannel == 2 || physicalChannel == 3 ? FanChannelRole.HddBay : FanChannelRole.System);
+                    hint.ThermalSource = (physicalChannel == 1 || fanId == 1)
+                        ? FanThermalSource.CpuOnly
+                        : (physicalChannel == 2 || physicalChannel == 3 ? FanThermalSource.StorageMax : FanThermalSource.RamAndNvme);
                     hint.IsBuiltInProtectedPump = false;
                     hint.IsVendorAdvisoryPump = false;
                     return hint;
