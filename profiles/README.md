@@ -22,7 +22,7 @@ For 3–4 fan NAS Mini PCs (such as **AOOSTAR WTR MAX** or **Minisforum N5 / N5 
 
 ## Shipped Tier 3 Community Profiles (Read-Only Until Locally Authorized)
 
-- [sixunited-axb35-strix-halo.json](sixunited-axb35-strix-halo.json) — **Sixunited `AXB35` / `AXB35-02` / `SU_AXB35_FB11` Strix Halo** (`GMKtec EVO-X2`, `BOSGAME M5`, `FEVM FA-EX9`, `Morefine H1`, `PELADN YO1`, `NIMO AI MiniPC`, `Corsair AI Workstation 300`; `ITE IT5570E` EC `0x31`–`0x38`/`0x70`, dual CPU blowers).
+- [sixunited-axb35-strix-halo.json](sixunited-axb35-strix-halo.json) — **Sixunited `AXB35` / `AXB35-02` / `SU_AXB35_FB11` Strix Halo** (`GMKtec EVO-X2` `NucBox_EVO-X2` BIOS `1.05`/EC `1.06` w/ 2× CPU blowers + 3rd underside axial fan, `BOSGAME M5`, `FEVM FA-EX9`, `Morefine H1`, `PELADN YO1`, `NIMO AI MiniPC`, `Corsair AI Workstation 300`; `ITE IT5570E` EC `0x31`–`0x38`/`0x70`).
 - [sixunited-arb19d-bosgame-m4.json](sixunited-arb19d-bosgame-m4.json) — **Sixunited `ARB19D-03`** (`BOSGAME M4` / `M4 Neo`, Ryzen 7040/8040; `ITE IT5570` EC family, dual fan).
 - [sixunited-arb37-bosgame-m1-m2.json](sixunited-arb37-bosgame-m1-m2.json) — **Sixunited `ARB37`** (`BOSGAME M1` / `M2`, Ryzen 7940HS / 8845HS; `ITE IT5570` EC family, dual fan).
 - [sixunited-akb52-vta439.json](sixunited-akb52-vta439.json) — **Sixunited `AKB52-02`** (`BOSGAME VTA-439`, Ryzen AI 300; `ITE IT5571` EC family, dual fan).

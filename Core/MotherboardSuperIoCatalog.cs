@@ -18,7 +18,8 @@ namespace MiniFanControl
         BeelinkSerGtr = 1,
         GmktecNucBoxIte = 2,
         MinisforumModt = 3,
-        ToptonCwwkNas = 4
+        ToptonCwwkNas = 4,
+        MinisforumAiX1 = 5
     }
 
     public struct SuperIoBoardHeaderHint
@@ -134,7 +135,7 @@ namespace MiniFanControl
             "AUX FAN 5"
         };
 
-        // Advisory IT8613E header labels for Minisforum MoDT Mini-ITX/mATX boards (BD770i / BD790i / BD795i SE / BD795M)
+        // Advisory IT8613E header labels for Minisforum MoDT Mini-ITX boards (BD770i / BD790i / BD795i SE)
         private static readonly string[] MinisforumModtIteLabels = new string[]
         {
             "CPU_FAN",
@@ -142,6 +143,26 @@ namespace MiniFanControl
             "SSD_FAN",
             "SYS_FAN2",
             "SYS_FAN3"
+        };
+
+        // Advisory IT8613E header labels for Minisforum BD795M mATX (PCB F1FXM_MB_V1.1 — verified 5x 4-pin PWM incl. AIO_PUMP, no SSD_FAN)
+        private static readonly string[] MinisforumBd795mIteLabels = new string[]
+        {
+            "CPU_FAN",
+            "AIO_PUMP",
+            "SYS_FAN1",
+            "SYS_FAN2",
+            "SYS_FAN3"
+        };
+
+        // Advisory ITE SmartGuardian header labels for Minisforum AI X1 Lite / AI X1 Pro-370 / AI X1 Pro-470
+        private static readonly string[] MinisforumAiX1IteLabels = new string[]
+        {
+            "CPU FAN",
+            "SYS / SSD FAN",
+            "AUX FAN 3",
+            "AUX FAN 4",
+            "AUX FAN 5"
         };
 
         // Advisory IT8613E header labels for Topton / CWWK / KingNovy AMD Ryzen NAS Mini-ITX boards (e.g. N17 7840HS/8845HS)
@@ -167,9 +188,19 @@ namespace MiniFanControl
                 || combined.IndexOf("BD790I", StringComparison.Ordinal) >= 0
                 || combined.IndexOf("BD795I", StringComparison.Ordinal) >= 0
                 || combined.IndexOf("BD795M", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("F1FXM", StringComparison.Ordinal) >= 0
                 || combined.IndexOf("AR900I", StringComparison.Ordinal) >= 0)
             {
                 return MiniPcSuperIoFamily.MinisforumModt;
+            }
+            if (combined.IndexOf("X1 PRO", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("X1 LITE", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("F8BSV", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("F8BSW", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("F8BAC", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("GPBAC", StringComparison.Ordinal) >= 0)
+            {
+                return MiniPcSuperIoFamily.MinisforumAiX1;
             }
             if (combined.IndexOf("SER8-V13", StringComparison.Ordinal) >= 0
                 || combined.IndexOf("SER8-FP8", StringComparison.Ordinal) >= 0
@@ -239,6 +270,14 @@ namespace MiniFanControl
             return DetectVendor(sysInfo) != MotherboardVendorKind.Unknown;
         }
 
+        private static bool IsMinisforumBd795m(SystemHardwareInfo sysInfo)
+        {
+            if (sysInfo == null) return false;
+            string combined = ((sysInfo.BaseBoard ?? "") + " " + (sysInfo.ProductName ?? "")).ToUpperInvariant();
+            return combined.IndexOf("BD795M", StringComparison.Ordinal) >= 0
+                || combined.IndexOf("F1FXM", StringComparison.Ordinal) >= 0;
+        }
+
         private static bool IsAsusCrosshairOrHighEndRog(SystemHardwareInfo sysInfo)
         {
             if (sysInfo == null) return false;
@@ -303,7 +342,11 @@ namespace MiniFanControl
                 switch (DetectMiniPcFamily(sysInfo))
                 {
                     case MiniPcSuperIoFamily.MinisforumModt:
+                        if (IsMinisforumBd795m(sysInfo))
+                            return "Minisforum BD795M (F1FXM) IT8613E Advisory Layout (Ch2 AIO_PUMP Hint • Confirm Headers)";
                         return "Minisforum MoDT IT8613E Advisory Layout (CPU_FAN + SYS_FAN1 + SSD_FAN • Confirm Headers)";
+                    case MiniPcSuperIoFamily.MinisforumAiX1:
+                        return "Minisforum AI X1 ITE Advisory Layout (CPU + SYS/SSD Fan • Confirm Headers)";
                     case MiniPcSuperIoFamily.BeelinkSerGtr:
                         return "Beelink SER/GTR IT8613E Advisory Layout (Verify Fan Channels & Polarity)";
                     case MiniPcSuperIoFamily.GmktecNucBoxIte:
@@ -399,13 +442,26 @@ namespace MiniFanControl
                 int idx = physicalChannel - 1;
                 if (miniFam == MiniPcSuperIoFamily.MinisforumModt)
                 {
-                    hint.Label = (idx >= 0 && idx < MinisforumModtIteLabels.Length)
-                        ? MinisforumModtIteLabels[idx]
+                    bool isBd795m = IsMinisforumBd795m(sysInfo);
+                    string[] mfLabels = isBd795m ? MinisforumBd795mIteLabels : MinisforumModtIteLabels;
+                    hint.Label = (idx >= 0 && idx < mfLabels.Length)
+                        ? mfLabels[idx]
                         : string.Format(CultureInfo.InvariantCulture, "SYS_FAN{0}", physicalChannel);
                     hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
                     hint.ThermalSource = (physicalChannel == 1 || fanId == 1)
                         ? FanThermalSource.CpuOnly
-                        : (physicalChannel == 3 ? FanThermalSource.NvmeMax : FanThermalSource.CpuGpu);
+                        : (!isBd795m && physicalChannel == 3 ? FanThermalSource.NvmeMax : FanThermalSource.CpuGpu);
+                    hint.IsBuiltInProtectedPump = false;
+                    hint.IsVendorAdvisoryPump = (isBd795m && physicalChannel == 2);
+                    return hint;
+                }
+                if (miniFam == MiniPcSuperIoFamily.MinisforumAiX1)
+                {
+                    hint.Label = (idx >= 0 && idx < MinisforumAiX1IteLabels.Length)
+                        ? MinisforumAiX1IteLabels[idx]
+                        : string.Format(CultureInfo.InvariantCulture, "AUX FAN {0}", physicalChannel);
+                    hint.Role = (fanId == 1) ? FanChannelRole.Apu : (fanId == 2 ? FanChannelRole.System : FanChannelRole.Aux);
+                    hint.ThermalSource = (physicalChannel == 1 || fanId == 1) ? FanThermalSource.CpuOnly : FanThermalSource.RamAndNvme;
                     hint.IsBuiltInProtectedPump = false;
                     hint.IsVendorAdvisoryPump = false;
                     return hint;

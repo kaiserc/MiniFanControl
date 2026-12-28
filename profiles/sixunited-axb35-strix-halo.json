@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "sixunited-axb35-02",
   "displayName": "Sixunited AXB35 Strix Halo (EVO-X2 / BOSGAME M5 / FEVM FA-EX9 / Morefine H1 / PELADN YO1)",
-  "chipsetNotes": "ITE IT5570E EC @ 0xFE0B0400 / ACPI 0x62/0x66 • Dual CPU Blowers (0x33/0x34, RPM 0x35..0x38, Temp 0x70, P-Mode 0x31) — Tier 3 Community Profile (Not Bench-Verified)",
+  "chipsetNotes": "ITE IT5570E EC @ 0xFE0B0400 / ACPI 0x62/0x66 • Dual CPU Blowers (0x33/0x34, RPM 0x35..0x38, Temp 0x70, P-Mode 0x31; EVO-X2 PCB SU_AXB35-02_FP11_V21 also has 3rd 4-pin underside axial fan + FAN-MODE switch, BIOS EVO-X2 1.05 / EC 1.06 — Fan 3 mapping pending dump) — Tier 3 Community Profile (Not Bench-Verified)",
   "ecBaseAddress": "0xFE0B0400",
   "ecSize": "0x100",
   "regModeStatus": "0x31",

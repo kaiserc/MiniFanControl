@@ -7758,10 +7758,13 @@ namespace MiniFanControl
                     && pVta.MatchesDmi("VTA-439", "AKB52-02", "BOSGAME")
                     && !pM4.MatchesDmi("Unknown", "B650", "Generic");
 
-                // Mini PC & MoDT IT8613E advisory catalog entries (Beelink SER/GTR, GMKtec NucBox, Minisforum BD790i/BD795i, Topton/CWWK NAS)
+                // Mini PC & MoDT IT8613E advisory catalog entries (Beelink SER/GTR, GMKtec NucBox, Minisforum BD790i/BD795i/BD795M/AI X1, Topton/CWWK NAS)
                 SystemHardwareInfo beelinkSer9 = new SystemHardwareInfo { Manufacturer = "AZW", ProductName = "SER9", BaseBoard = "SER8-FP8_V10" };
                 SystemHardwareInfo gmkK8Plus = new SystemHardwareInfo { Manufacturer = "GMKtec", ProductName = "NucBox K8 Plus", BaseBoard = "GMKtec" };
                 SystemHardwareInfo mfBd795i = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "BD795i SE", BaseBoard = "BD795i SE" };
+                SystemHardwareInfo mfBd795m = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "BD795M", BaseBoard = "F1FXM_MB_V1.1" };
+                SystemHardwareInfo mfAiX1Lite = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "X1 Lite-255", BaseBoard = "F8BSV" };
+                SystemHardwareInfo mfAiX1Pro = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", ProductName = "X1 Pro-470", BaseBoard = "FP_GPBAC001" };
                 SystemHardwareInfo cwwkN17 = new SystemHardwareInfo { Manufacturer = "CWWK", ProductName = "N17 NAS", BaseBoard = "NAS Board-AMD" };
                 SuperIoChipSpec it8613Spec;
                 bool spec8613 = HardwareBackend.TryGetSuperIoChipSpec(0x8613, beelinkSer9, out it8613Spec);
@@ -7772,6 +7775,10 @@ namespace MiniFanControl
                 SuperIoBoardHeaderHint mfCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 1, 1);
                 SuperIoBoardHeaderHint mfCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 2, 2);
                 SuperIoBoardHeaderHint mfCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795i, 3, 3);
+                SuperIoBoardHeaderHint bd795mCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795m, 2, 2);
+                SuperIoBoardHeaderHint bd795mCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfBd795m, 3, 3);
+                SuperIoBoardHeaderHint aiX1Ch1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfAiX1Lite, 1, 1);
+                SuperIoBoardHeaderHint aiX1Ch2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mfAiX1Pro, 2, 2);
                 SuperIoBoardHeaderHint nasCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, cwwkN17, 1, 1);
                 SuperIoBoardHeaderHint nasCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, cwwkN17, 2, 2);
 
@@ -7779,15 +7786,24 @@ namespace MiniFanControl
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(beelinkSer9) == MiniPcSuperIoFamily.BeelinkSerGtr
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(gmkK8Plus) == MiniPcSuperIoFamily.GmktecNucBoxIte
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfBd795i) == MiniPcSuperIoFamily.MinisforumModt
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfBd795m) == MiniPcSuperIoFamily.MinisforumModt
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfAiX1Lite) == MiniPcSuperIoFamily.MinisforumAiX1
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(mfAiX1Pro) == MiniPcSuperIoFamily.MinisforumAiX1
                     && MotherboardSuperIoCatalog.DetectMiniPcFamily(cwwkN17) == MiniPcSuperIoFamily.ToptonCwwkNas
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(beelinkSer9)
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(gmkK8Plus)
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(mfBd795i)
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(mfBd795m)
+                    && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(mfAiX1Lite)
                     && !MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(cwwkN17)
                     && beeCh1.Label == "CPU FAN" && beeCh2.Label == "SYS / SSD FAN" && beeCh2.ThermalSource == FanThermalSource.RamAndNvme
                     && gmkCh2.Label == "SYS FAN (RAM/NVMe)" && gmkCh2.ThermalSource == FanThermalSource.RamAndNvme
-                    && mfCh1.Label == "CPU_FAN" && mfCh2.Label == "SYS_FAN1" && mfCh2.ThermalSource == FanThermalSource.CpuGpu
+                    && mfCh1.Label == "CPU_FAN" && mfCh2.Label == "SYS_FAN1" && mfCh2.ThermalSource == FanThermalSource.CpuGpu && !mfCh2.IsVendorAdvisoryPump
                     && mfCh3.Label == "SSD_FAN" && mfCh3.ThermalSource == FanThermalSource.NvmeMax
+                    && bd795mCh2.Label == "AIO_PUMP" && bd795mCh2.IsVendorAdvisoryPump && bd795mCh2.VendorLayoutSummary.Contains("F1FXM")
+                    && bd795mCh3.Label == "SYS_FAN1" && bd795mCh3.ThermalSource == FanThermalSource.CpuGpu
+                    && aiX1Ch1.Label == "CPU FAN" && aiX1Ch1.ThermalSource == FanThermalSource.CpuOnly
+                    && aiX1Ch2.Label == "SYS / SSD FAN" && aiX1Ch2.ThermalSource == FanThermalSource.RamAndNvme
                     && nasCh1.Label == "CPU_FAN" && nasCh2.Label == "HDD_FAN1" && nasCh2.Role == FanChannelRole.HddBay && nasCh2.ThermalSource == FanThermalSource.StorageMax;
 
                 Loc.SetLanguage(AppLanguage.Korean);
