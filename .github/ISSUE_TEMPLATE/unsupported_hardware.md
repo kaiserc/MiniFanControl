@@ -7,15 +7,18 @@ assignees: ''
 ---
 
 ### System Information
-- **Manufacturer**: (e.g. GMKtec, Minisforum, Beelink, ADREAMER, Morefine)
-- **Model Name / Number**: (e.g. NucBox K12, AriesBox 10, EVO-X1, TS-12C)
-- **Processor (CPU / APU)**: (e.g. AMD Ryzen 7 8845HS, Ryzen AI 9 HX 370, Ryzen 7 7840HS)
+- **Manufacturer**: (e.g. GMKtec, Minisforum, Beelink, Chatreey, GenMachine)
+- **Model Name / Number**: (e.g. NucBox K12, K8 Plus, AN2P, EVO-X3, TS-12C)
+- **Processor (CPU / APU)**: (e.g. AMD Ryzen 7 8845HS, Ryzen AI 9 HX 370, Ryzen 5 5625U)
 - **Integrated GPU**: (e.g. Radeon 780M, Radeon 890M)
-- **Number of Physical Fans**: [ ] 1 Fan  [ ] 2 Fans (Dual Fan)
+- **Number of Physical Fans**: [ ] 1 Fan  [ ] 2 Fans (Dual Fan)  [ ] 3+ Fans (NAS / MoDT)
 - **Operating System**: Windows 10 / 11 64-bit (Build number)
+- **HWiNFO64 / BIOS Clues**:
+  - Does **HWiNFO64** show any Fan RPM reading under load? [ ] Yes  [ ] No  [ ] Haven't checked
+  - Does your **BIOS** have a `Hardware Monitor` / `SmartFan` menu? [ ] Yes  [ ] No  [ ] Haven't checked
 
 ### Embedded Controller (EC) Register Dump
-Please run the following command in PowerShell / Command Prompt as Administrator and paste the output below (or attach `.\minifan-helper.exe dump --json` for structured DMI & chip metadata):
+Run **Tools & Drivers ▾ → Export Hardware & EC Probe Report...** in MiniFanControl (or run `.\minifan-helper.exe dump` in an Administrator PowerShell) and paste the output below:
 
 ```powershell
 .\minifan-helper.exe dump
@@ -30,21 +33,23 @@ Please run the following command in PowerShell / Command Prompt as Administrator
 
 </details>
 
-### Dynamic Register Watch (Optional but Recommended)
-Run the register watcher for 15 seconds while switching performance modes in BIOS or running a brief CPU stress test (e.g. CPU-Z bench):
+### Idle → Load EC Differential Scan *(Important if `superIoChipId` is `none`)*
+If no standard Super I/O chip (`IT86xx`/`NCT6xxx`) was detected, an **Idle → Load** snapshot comparison is required to see whether the Embedded Controller exposes live thermal/fan registers over ACPI `0x62/0x66`:
+- Open **Tools & Drivers ▾ → EC Differential Scanner** in MiniFanControl, **or** run `.\minifan-helper.exe diff-scan` in an Administrator PowerShell.
+- Capture **Idle** (~35–45 °C), run a CPU stress load until **≥ 75 °C** with the fan audibly spinning fast, then capture **Load** and paste the report below.
 
 ```powershell
-.\minifan-helper.exe watch
+.\minifan-helper.exe diff-scan
 ```
 
 <details>
-<summary>Click to expand active changing registers</summary>
+<summary>Click to expand EC Differential Scan output</summary>
 
 ```
-<!-- Paste output of 'minifan-helper.exe watch' here -->
+<!-- Paste output of 'minifan-helper.exe diff-scan' (or GUI EC Differential Scanner) here -->
 ```
 
 </details>
 
 ### Additional Details
-Any additional context (BIOS version, known motherboard DMI strings, fan behavior under heavy load).
+Any additional context (BIOS version, fan behavior under load, or PCB silkscreen / EC chip marking if you have opened the chassis).
