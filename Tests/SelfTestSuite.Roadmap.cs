@@ -8266,6 +8266,125 @@ namespace MiniFanControl
             Check(highDpiClamp230Ok,
                 "High-DPI WorkingArea Clamping, NCT6687D-R Back-to-Back Handshake Guard & Nuvoton CPU Fan Tooltip",
                 highDpiClamp230Detail);
+
+            // 231. Pop-Out Windows Stay Live When MainForm Is Minimized or Hidden to Tray (Live Trend, Live Perf & Live Sensors)
+            bool popOutMin231Ok = false;
+            string popOutMin231Detail = "";
+            try
+            {
+                using (MainForm mf = new MainForm(true, true))
+                {
+                    mf.TestToggleLiveTrendPopOut();
+                    mf.TestToggleLivePerfPopOut();
+                    mf.TestToggleSensorsPopOut();
+
+                    // Simulate MainForm minimized / hidden to tray (Visible == false, WindowState == Minimized)
+                    mf.WindowState = System.Windows.Forms.FormWindowState.Minimized;
+
+                    FanStatus st1 = new FanStatus
+                    {
+                        SampledUtc = DateTime.UtcNow,
+                        CpuTemp = 58,
+                        GpuTemp = 45,
+                        Fan1Rpm = 1080,
+                        Fan2Rpm = 940,
+                        RtssFps = 505,
+                        RtssFrametimeMs = 2.0,
+                        RtssAvgFps = 512,
+                        RtssP1LowFps = 310,
+                        RtssP01LowFps = 291,
+                        RtssProcessName = "heaven.exe",
+                        HasValidCpuTemp = true,
+                        HasValidGpuTemp = true
+                    };
+                    mf.TestApplyStatusToUi(st1);
+
+                    FanStatus st2 = new FanStatus
+                    {
+                        SampledUtc = DateTime.UtcNow.AddSeconds(1),
+                        CpuTemp = 67,
+                        GpuTemp = 49,
+                        Fan1Rpm = 1240,
+                        Fan2Rpm = 1020,
+                        RtssFps = 612,
+                        RtssFrametimeMs = 1.6,
+                        RtssAvgFps = 548,
+                        RtssP1LowFps = 390,
+                        RtssP01LowFps = 340,
+                        RtssProcessName = "heaven.exe",
+                        HasValidCpuTemp = true,
+                        HasValidGpuTemp = true
+                    };
+                    mf.TestApplyStatusToUi(st2);
+
+                    bool perfUpdated = mf.TestPerfCanvas != null && mf.TestPerfCanvas.Status.RtssFps == 612
+                        && Math.Abs(mf.TestPerfCanvas.Status.RtssFrametimeMs - 1.6) < 0.05;
+                    bool trendUpdated = mf.TestLiveCanvas != null && mf.TestLiveCanvas.Status.CpuTemp == 67
+                        && mf.TestLiveCanvas.Status.Fan1Rpm == 1240;
+                    bool sensorsUpdated = false;
+                    if (mf.TestSensorsTable != null && mf.TestSensorsTable.TestRows != null)
+                    {
+                        IList<SensorRow> sRows = mf.TestSensorsTable.TestRows;
+                        for (int ri = 0; ri < sRows.Count; ri++)
+                        {
+                            if (!sRows[ri].IsGroupHeader && sRows[ri].Current != null
+                                && sRows[ri].Current.IndexOf("67", StringComparison.Ordinal) >= 0)
+                            {
+                                sensorsUpdated = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    // Minimizing an individual pop-out skips updates for that pop-out without freezing the others
+                    if (mf.TestPerfPopOutForm != null)
+                        mf.TestPerfPopOutForm.WindowState = System.Windows.Forms.FormWindowState.Minimized;
+                    FanStatus st3 = st2;
+                    st3.SampledUtc = DateTime.UtcNow.AddSeconds(2);
+                    st3.CpuTemp = 71;
+                    st3.RtssFps = 700;
+                    mf.TestApplyStatusToUi(st3);
+                    bool perfPausedWhenMin = mf.TestPerfCanvas != null && mf.TestPerfCanvas.Status.RtssFps == 612;
+                    bool trendStillLive = mf.TestLiveCanvas != null && mf.TestLiveCanvas.Status.CpuTemp == 71;
+
+                    // Discrete-GPU SMU input isolation: RX 9070 GPU current (178A) & board power (256W) never leak into CPU TDC/EDC
+                    int dPwr, dMem, dVolt, dFclk, dGfxC, dSocC;
+                    HardwareBackend.ResolveSmuInputsForPlatform(
+                        true, 0, 42, 256, 831, 1.204, 2728, 3200, 1800, 178, 45,
+                        out dPwr, out dMem, out dVolt, out dFclk, out dGfxC, out dSocC);
+                    AmdSmuTelemetry dSmu = AmdSmuSiliconSensor.Sample(dPwr, 5240, dMem, dVolt, dFclk, dGfxC, dSocC, false, false);
+                    int aPwr, aMem, aVolt, aFclk, aGfxC, aSocC;
+                    HardwareBackend.ResolveSmuInputsForPlatform(
+                        false, 0, 0, 54, 1120, 0.0, 2800, 2800, 1850, 38, 12,
+                        out aPwr, out aMem, out aVolt, out aFclk, out aGfxC, out aSocC);
+                    bool smuIsoOk = dPwr == 42 && dVolt == 1204 && dMem == 3200 && dFclk == 0 && dGfxC == 0 && dSocC == 0
+                        && dSmu.VddTdcCurrentAmps > 15.0 && dSmu.VddTdcCurrentAmps < 45.0
+                        && dSmu.VddEdcCurrentAmps > 25.0 && dSmu.VddEdcCurrentAmps < 80.0
+                        && aPwr == 54 && aVolt == 1120 && aFclk == 1850 && aGfxC == 38 && aSocC == 12;
+
+                    // Live Trend dedicated Power (W) scale: desktop 232-256W animates freely instead of clamping flat at 68/100°C
+                    int[] deskPwrHist = new int[] { 232, 239, 256, 254 };
+                    int[] miniPwrHist = new int[] { 12, 35, 54, 48 };
+                    float pAutoLo, pAutoHi, pFixedLo, pFixedHi, pMiniLo, pMiniHi;
+                    LiveTelemetryCanvas.ResolvePowerPlotRange(deskPwrHist, deskPwrHist.Length, true, 0, 56f, 68f, out pAutoLo, out pAutoHi);
+                    LiveTelemetryCanvas.ResolvePowerPlotRange(deskPwrHist, deskPwrHist.Length, false, 0, 0f, 100f, out pFixedLo, out pFixedHi);
+                    LiveTelemetryCanvas.ResolvePowerPlotRange(miniPwrHist, miniPwrHist.Length, false, 0, 0f, 100f, out pMiniLo, out pMiniHi);
+                    bool pwrScaleOk = (pAutoLo < 232f && pAutoHi > 256f && (pAutoHi - pAutoLo) >= 20f)
+                        && (pFixedLo == 0f && pFixedHi == 300f)
+                        && (pMiniLo == 0f && pMiniHi == 100f);
+
+                    popOutMin231Ok = perfUpdated && trendUpdated && sensorsUpdated && perfPausedWhenMin && trendStillLive && smuIsoOk && pwrScaleOk;
+                    popOutMin231Detail = string.Format("Perf={0}(fps={1}), Trend={2}(cpu={3}), Sensors={4}, PerfMinSkip={5}, TrendStillLive={6}, SmuIso={7}(TDC={8:0.0}A), PwrScale={9}({10:0}-{11:0}/{12:0})",
+                        perfUpdated, mf.TestPerfCanvas != null ? mf.TestPerfCanvas.Status.RtssFps : -1,
+                        trendUpdated, mf.TestLiveCanvas != null ? mf.TestLiveCanvas.Status.CpuTemp : -1,
+                        sensorsUpdated, perfPausedWhenMin, trendStillLive,
+                        smuIsoOk, dSmu.VddTdcCurrentAmps, pwrScaleOk, pAutoLo, pAutoHi, pFixedHi);
+                }
+            }
+            catch (Exception ex) { popOutMin231Detail = ex.Message; }
+            Check(popOutMin231Ok,
+                "Pop-Out Live Updates When Minimized, Desktop CPU TDC/EDC Isolation & Live Trend Desktop Power Scaling",
+                popOutMin231Detail);
         }
     }
 }

@@ -147,7 +147,10 @@ namespace MiniFanControl
             }
 
             if (!_isUnitTest && (!Visible || WindowState == FormWindowState.Minimized))
+            {
+                UpdateMonitorPanelsFromStatus(st, false);
                 return;
+            }
 
             ThemePalette pal = CurrentPalette;
             bool isXmas = (_themePref == ThemePreference.Xmas);
@@ -180,21 +183,7 @@ namespace MiniFanControl
                 if (_curveCanvas.Visible)
                     _curveCanvas.Invalidate();
             }
-            if (_liveCanvas != null)
-            {
-                _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
-                _liveCanvas.UseFahrenheit = _useFahrenheit;
-                _liveCanvas.Status = st;
-                if (_liveCanvas.Visible)
-                    _liveCanvas.Invalidate();
-            }
-            if (_perfCanvas != null)
-            {
-                _perfCanvas.SampleIntervalMs = _refreshIntervalMs;
-                _perfCanvas.UpdateStatus(st);
-                if (_perfCanvas.Visible)
-                    _perfCanvas.Invalidate();
-            }
+            UpdateMonitorPanelsFromStatus(st, true);
         }
 
         internal void SetCalibrationRunningState(bool active)

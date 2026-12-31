@@ -348,7 +348,7 @@ namespace MiniFanControl
                     _context.FanTargetSummaries[i] = fanTargetSummaries[i];
             }
             if (_isPaused) return;
-            if (!Visible) return;
+            if (!Visible && !_isPoppedOut) return;
             RebuildRows(true);
             Invalidate();
         }

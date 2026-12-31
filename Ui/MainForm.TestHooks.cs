@@ -46,6 +46,7 @@ namespace MiniFanControl
         internal void TestToggleSensorsPopOut() { ToggleSensorsPopOut(); }
         internal void TestToggleLiveTrendPopOut() { ToggleLiveTrendPopOut(); }
         internal void TestToggleLivePerfPopOut() { ToggleLivePerfPopOut(); }
+        internal void TestApplyStatusToUi(FanStatus st) { ApplyStatusToUi(st); }
         internal Panel TestModeCardPanel { get { return _modeCardPanel; } }
         internal Panel TestWideRightPanel { get { return _wideRightPanel; } }
         internal Panel TestFanCardPanel { get { return _fanCardPanel; } }

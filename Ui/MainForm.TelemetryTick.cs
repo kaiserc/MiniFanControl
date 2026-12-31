@@ -153,8 +153,32 @@ namespace MiniFanControl
                 }
             }
 
-            if (!Visible || WindowState == FormWindowState.Minimized)
+            bool mainFormVisible = Visible && WindowState != FormWindowState.Minimized;
+
+            // Keep detached pop-out windows (Live Trend, Live Performance, Live Sensors) updating live
+            // even when MainForm is minimized to the taskbar or hidden to the system tray.
+            if (!mainFormVisible)
             {
+                UpdateMonitorPanelsFromStatus(st, false);
+
+                if (!_emergencyThermalActive)
+                {
+                    _wasEmergencyThermalActiveForAlert = false;
+                }
+                else if (!_wasEmergencyThermalActiveForAlert)
+                {
+                    _wasEmergencyThermalActiveForAlert = true;
+                    string minUnit = TelemetrySessionStats.TempUnit(_useFahrenheit);
+                    string minApuSrc;
+                    int minApuTemp = ResolveFanThermalTarget(1, st, Math.Max(st.CpuTemp, st.GpuTemp), out minApuSrc);
+                    NotifySafetyTrayAlertIfMinimized(
+                        "tripwire",
+                        "MiniFanControl — Thermal Tripwire Active",
+                        string.Format("APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
+                            TelemetrySessionStats.ToDisplayTemp(minApuTemp, _useFahrenheit), minUnit),
+                        ToolTipIcon.Warning,
+                        60);
+                }
                 return;
             }
 
@@ -281,37 +305,7 @@ namespace MiniFanControl
                 if (curveChanged && !_showingLiveTelemetry && !_showingPerfGraph && !_showingOsdConfig)
                     _curveCanvas.Invalidate();
             }
-            if (_liveCanvas != null)
-            {
-                _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
-                _liveCanvas.UseFahrenheit = _useFahrenheit;
-                _liveCanvas.Status = st;
-                if (_liveCanvas.Visible || (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed && _trendPopOutForm.Visible))
-                    _liveCanvas.Invalidate();
-            }
-            if (_perfCanvas != null)
-            {
-                _perfCanvas.SampleIntervalMs = _refreshIntervalMs;
-                _perfCanvas.UpdateStatus(st);
-                if (_perfCanvas.Visible || (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed && _perfPopOutForm.Visible))
-                {
-                    _perfCanvas.Invalidate();
-                    if (_showingPerfGraph) UpdateCurveHint();
-                }
-            }
-            UpdatePerCoreClockProbingDemand();
-            if (_sensorsTable != null && (_sensorsTable.Visible || (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.Visible)))
-            {
-                string[] fanTargets = new string[6];
-                for (int fi = 1; fi <= 6; fi++)
-                    fanTargets[fi - 1] = FormatFanThermalTargetCompact(fi, st);
-                string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
-                string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
-                string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
-                bool isDesktopPlatform = IsDesktopThermalPlatform(st) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
-                _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans, isDesktopPlatform);
-                _sensorsTable.UpdateData(st, _sessionStats, _useFahrenheit, fanTargets);
-            }
+            UpdateMonitorPanelsFromStatus(st, true);
 
             ThemePalette pal = CurrentPalette;
             Color tempFg = pal.Text;

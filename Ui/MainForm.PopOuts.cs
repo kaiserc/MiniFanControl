@@ -5,6 +5,62 @@ namespace MiniFanControl
 {
     public sealed partial class MainForm
     {
+        private static bool IsPopOutFormActive(Form popOut)
+        {
+            return popOut != null
+                && !popOut.IsDisposed
+                && popOut.Visible
+                && popOut.WindowState != FormWindowState.Minimized;
+        }
+
+        private void UpdateMonitorPanelsFromStatus(FanStatus st, bool mainFormVisible)
+        {
+            bool trendPopActive = _liveCanvas != null && _liveCanvas.IsPoppedOut
+                && (_isUnitTest
+                    ? (_trendPopOutForm != null && !_trendPopOutForm.IsDisposed && _trendPopOutForm.WindowState != FormWindowState.Minimized)
+                    : IsPopOutFormActive(_trendPopOutForm));
+            bool perfPopActive = _perfCanvas != null && _perfCanvas.IsPoppedOut
+                && (_isUnitTest
+                    ? (_perfPopOutForm != null && !_perfPopOutForm.IsDisposed && _perfPopOutForm.WindowState != FormWindowState.Minimized)
+                    : IsPopOutFormActive(_perfPopOutForm));
+            bool sensorsPopActive = _sensorsTable != null && _sensorsTable.IsPoppedOut
+                && (_isUnitTest
+                    ? (_sensorsPopOutForm != null && !_sensorsPopOutForm.IsDisposed && _sensorsPopOutForm.WindowState != FormWindowState.Minimized)
+                    : IsPopOutFormActive(_sensorsPopOutForm));
+
+            if (_liveCanvas != null && (mainFormVisible || trendPopActive))
+            {
+                _liveCanvas.SampleIntervalMs = _refreshIntervalMs;
+                _liveCanvas.UseFahrenheit = _useFahrenheit;
+                _liveCanvas.Status = st;
+                if ((mainFormVisible && _liveCanvas.Visible) || trendPopActive)
+                    _liveCanvas.Invalidate();
+            }
+            if (_perfCanvas != null && (mainFormVisible || perfPopActive))
+            {
+                _perfCanvas.SampleIntervalMs = _refreshIntervalMs;
+                _perfCanvas.UpdateStatus(st);
+                if ((mainFormVisible && _perfCanvas.Visible) || perfPopActive)
+                {
+                    _perfCanvas.Invalidate();
+                    if (mainFormVisible && _showingPerfGraph) UpdateCurveHint();
+                }
+            }
+            UpdatePerCoreClockProbingDemand();
+            if (_sensorsTable != null && ((mainFormVisible && _sensorsTable.Visible) || sensorsPopActive))
+            {
+                string[] fanTargets = new string[6];
+                for (int fi = 1; fi <= 6; fi++)
+                    fanTargets[fi - 1] = FormatFanThermalTargetCompact(fi, st);
+                string sysTitle = _sysInfo != null ? _sysInfo.GetCompactSummary() : "System";
+                string cpuTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.CpuName) ? _sysInfo.CpuName : "CPU";
+                string boardTitle = _sysInfo != null && !string.IsNullOrEmpty(_sysInfo.BaseBoard) ? _sysInfo.BaseBoard : "Motherboard";
+                bool isDesktopPlatform = IsDesktopThermalPlatform(st) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
+                _sensorsTable.SetHardwareContext(sysTitle, cpuTitle, boardTitle, PrimaryFanDisplayName, SecondaryFanDisplayName, _hasDualFans, isDesktopPlatform);
+                _sensorsTable.UpdateData(st, _sessionStats, _useFahrenheit, fanTargets);
+            }
+        }
+
         private void UpdatePerCoreClockProbingDemand()
         {
             bool dockedVisible = _sensorsTable != null

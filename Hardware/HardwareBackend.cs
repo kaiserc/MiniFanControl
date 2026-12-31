@@ -872,6 +872,51 @@ namespace MiniFanControl
             return 0;
         }
 
+        /// <summary>
+        /// Isolates AMD SMU silicon model inputs on discrete-GPU desktops so dGPU board power,
+        /// GDDR6 clock, dGPU GFX/SoC currents (ADL_PMLOG_GFX_CURRENT / SOC_CURRENT), and dGPU
+        /// voltage never contaminate CPU TDC/EDC current or CPU FCLK telemetry.
+        /// Preserves full APU ADL2 inputs on integrated-GPU Mini PCs.
+        /// </summary>
+        internal static void ResolveSmuInputsForPlatform(
+            bool isDiscreteGpu,
+            int cpuPwr,
+            int cpuPkgRaplWatts,
+            int apuPower,
+            int gfxVoltMv,
+            double vcoreVolts,
+            int memClk,
+            int configuredSmbiosMclk,
+            int adlFclk,
+            int adlGfxCurr,
+            int adlSocCurr,
+            out int smuPowerWatts,
+            out int smuMemClk,
+            out int smuVoltMv,
+            out int smuFclk,
+            out int smuGfxCurr,
+            out int smuSocCurr)
+        {
+            if (isDiscreteGpu)
+            {
+                smuPowerWatts = cpuPkgRaplWatts > 0 ? cpuPkgRaplWatts : (cpuPwr > 0 ? cpuPwr : 15);
+                smuMemClk = configuredSmbiosMclk;
+                smuVoltMv = (vcoreVolts >= 0.6 && vcoreVolts <= 1.6) ? (int)Math.Round(vcoreVolts * 1000.0) : 1150;
+                smuFclk = 0;
+                smuGfxCurr = 0;
+                smuSocCurr = 0;
+            }
+            else
+            {
+                smuPowerWatts = cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15);
+                smuMemClk = memClk > 0 ? memClk : configuredSmbiosMclk;
+                smuVoltMv = gfxVoltMv;
+                smuFclk = adlFclk;
+                smuGfxCurr = adlGfxCurr;
+                smuSocCurr = adlSocCurr;
+            }
+        }
+
         public bool IsDriverAvailable { get { return NativeInpOut.ActiveDriver != HardwareDriverEngine.None; } }
 
         public bool IsEcActive { get { return _isInitialized && AccessMethod != EcAccessMethod.Unknown; } }
@@ -1552,6 +1597,7 @@ namespace MiniFanControl
             int smbiosRamSpeedMt = 0;
             bool smbiosRamSpeedIsRatedOnly = false;
             bool preResolvedDiscreteGpu = false;
+            int cpuPkgRaplWatts = (!_isSimulatedMode && !LeanServiceMode) ? SampleAmdCpuPackagePowerWatts() : 0;
             if (!_isSimulatedMode)
             {
                 if (!LeanServiceMode)
@@ -1587,17 +1633,17 @@ namespace MiniFanControl
                     preResolvedDiscreteGpu = nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(earlyGpuName) ||
                         (Profile != null && Profile.IsReadOnly && (rad.SmartAccessMemory || adlPowerWatts > 95 || gfxClk > 2950));
 
-                    // On discrete-GPU desktops, ADL memClk & adlFclk belong to the discrete GPU (GDDR6/dGPU FCLK),
-                    // not the CPU's system DDR5 or Infinity Fabric — use configured SMBIOS DDR5 MCLK (never rated-only
-                    // capability) so idle GPU downclocking never makes RAM speed / CPU FCLK swing wildly.
+                    // On discrete-GPU desktops, ADL memClk, adlFclk, adlGfxCurr, adlSocCurr, gfxVolt & apuPower belong to
+                    // the discrete GPU (e.g. RX 9070), not the CPU — isolate SMU inputs to RAPL CPU power, Vcore & SMBIOS MCLK.
                     int configuredSmbiosMclk = (smbiosRamSpeedMt > 0 && !smbiosRamSpeedIsRatedOnly) ? (smbiosRamSpeedMt / 2) : 0;
-                    int smuMemClk = preResolvedDiscreteGpu
-                        ? configuredSmbiosMclk
-                        : (memClk > 0 ? memClk : configuredSmbiosMclk);
-                    int smuAdlFclk = preResolvedDiscreteGpu ? 0 : adlFclk;
+                    int smuPowerW, smuMemClk, smuVoltMv, smuAdlFclk, smuAdlGfxCurr, smuAdlSocCurr;
+                    ResolveSmuInputsForPlatform(
+                        preResolvedDiscreteGpu, cpuPwr, cpuPkgRaplWatts, apuPower, gfxVolt, vcoreVolts,
+                        memClk, configuredSmbiosMclk, adlFclk, adlGfxCurr, adlSocCurr,
+                        out smuPowerW, out smuMemClk, out smuVoltMv, out smuAdlFclk, out smuAdlGfxCurr, out smuAdlSocCurr);
                     smu = AmdSmuSiliconSensor.Sample(
-                        cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
-                        cpuClk, smuMemClk, gfxVolt, smuAdlFclk, adlGfxCurr, adlSocCurr,
+                        smuPowerW,
+                        cpuClk, smuMemClk, smuVoltMv, smuAdlFclk, smuAdlGfxCurr, smuAdlSocCurr,
                         false, allowActiveSilicon);
                 }
                 else if (Profile == null || Profile.HasDualFans)
@@ -1685,8 +1731,6 @@ namespace MiniFanControl
                     }
                 }
             }
-
-            int cpuPkgRaplWatts = (!_isSimulatedMode && !LeanServiceMode) ? SampleAmdCpuPackagePowerWatts() : 0;
 
             string resolvedGpuName = !string.IsNullOrEmpty(nvml.GpuName) ? nvml.GpuName : rad.GpuDesc;
             bool isDiscreteGpu = preResolvedDiscreteGpu || nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(resolvedGpuName) ||

@@ -505,6 +505,77 @@ namespace MiniFanControl
             OnMouseDown(e);
         }
 
+        /// <summary>
+        /// Computes the vertical plotting range (Watts) for the Live Trend Power series:
+        /// - When Power is spotlighted (highlightMetric == 3) in Auto-Zoom, reuses leftMin..leftMax.
+        /// - In Auto-Zoom overview, auto-scales to the visible Power range (min 20W span) so desktop
+        ///   total power (e.g. 220-260W) animates cleanly without compressing the temperature axis.
+        /// - In fixed 0-100 mode, preserves exact 0..100 for Mini PCs (&lt;= 100W) and rounds up to a
+        ///   clean 50W desktop ceiling (e.g. 0..300W) whenever visible power exceeds 100W.
+        /// </summary>
+        internal static void ResolvePowerPlotRange(
+            IList<int> powerHistory,
+            int count,
+            bool autoScale,
+            int highlightMetric,
+            float leftMin,
+            float leftMax,
+            out float pwrMin,
+            out float pwrMax)
+        {
+            pwrMin = leftMin;
+            pwrMax = leftMax;
+            if (powerHistory == null || powerHistory.Count == 0 || count <= 0)
+                return;
+
+            int pLo = int.MaxValue;
+            int pHi = int.MinValue;
+            int limit = Math.Min(count, powerHistory.Count);
+            for (int i = 0; i < limit; i++)
+            {
+                int v = powerHistory[i];
+                if (v > 0)
+                {
+                    if (v < pLo) pLo = v;
+                    if (v > pHi) pHi = v;
+                }
+            }
+            if (pLo > pHi)
+                return;
+
+            if (autoScale)
+            {
+                if (highlightMetric == 3)
+                {
+                    pwrMin = leftMin;
+                    pwrMax = leftMax;
+                    return;
+                }
+                float span = Math.Max(16f, (pHi - pLo) * 0.25f);
+                float pad = Math.Max(6f, span * 0.5f);
+                pwrMin = Math.Max(0f, pLo - pad);
+                pwrMax = pHi + pad;
+                if (pwrMax - pwrMin < 20f)
+                {
+                    float mid = (pwrMin + pwrMax) * 0.5f;
+                    pwrMin = Math.Max(0f, mid - 10f);
+                    pwrMax = pwrMin + 20f;
+                }
+            }
+            else
+            {
+                pwrMin = 0f;
+                if (pHi <= 100)
+                {
+                    pwrMax = 100f;
+                }
+                else
+                {
+                    pwrMax = (float)(Math.Ceiling((pHi * 1.15) / 50.0) * 50.0);
+                }
+            }
+        }
+
         private static PointF[] BuildSeriesPoints(List<int> list, int count, Rectangle plot, float scaleMin, float scaleMax, float multiplier = 1.0f)
         {
             PointF[] pts = new PointF[Math.Max(2, count)];
@@ -935,6 +1006,7 @@ namespace MiniFanControl
             float leftMin = 0f, leftMax = 100f;
             float rpmMin = 0f, rpmMax = 3000f;
             float fclkScaleMin = 0f, fclkScaleMax = 3000f;
+            float pwrScaleMin = 0f, pwrScaleMax = 100f;
 
             if (AutoScale && count > 0)
             {
@@ -1172,6 +1244,24 @@ namespace MiniFanControl
                 }
             }
 
+            // Dedicated Power (W) vertical scale so desktop total system power (150-600W+) moves smoothly
+            // across the chart instead of clamping flat to the 68-100°C temperature axis ceiling, while
+            // preserving 1:1 0..100 W scaling on compact Mini PCs in 0-100 mode.
+            ResolvePowerPlotRange(
+                data != null ? data.PowerHistory : null,
+                count,
+                AutoScale,
+                HighlightMetric,
+                leftMin,
+                leftMax,
+                out pwrScaleMin,
+                out pwrScaleMax);
+            if (!AutoScale && HighlightMetric == 3 && pwrScaleMax > leftMax)
+            {
+                leftMin = pwrScaleMin;
+                leftMax = pwrScaleMax;
+            }
+
             // Draw Grid & Dual Y-Axes + Time X-Axis
             using (Brush lblBrush = new SolidBrush(labelColor))
             using (Pen gridPen = new Pen(gridColor, 1f))
@@ -1225,7 +1315,7 @@ namespace MiniFanControl
                 }
                 PointF[] fclkPts = (ShowFabricClock && data != null && data.FabricClockHistory.Count > 0) ? BuildSeriesPoints(data.FabricClockHistory, count, plot, fclkScaleMin, fclkScaleMax) : null;
                 PointF[] nvmePts = (ShowNvme && data != null && data.NvmeHistory.Count > 0) ? BuildSeriesPoints(data.NvmeHistory, count, plot, leftMin, leftMax) : null;
-                PointF[] pwrPts = ShowPower ? BuildSeriesPoints(data.PowerHistory, count, plot, leftMin, leftMax) : null;
+                PointF[] pwrPts = ShowPower ? BuildSeriesPoints(data.PowerHistory, count, plot, pwrScaleMin, pwrScaleMax) : null;
                 PointF[] ambPts = (ShowAmbient && data != null && data.AmbientHistory.Count > 0) ? BuildSeriesPoints(data.AmbientHistory, count, plot, leftMin, leftMax) : null;
                 PointF[] f1Pts  = ShowApuRpm ? BuildSeriesPoints(data.Fan1RpmHistory, count, plot, rpmMin, rpmMax) : null;
                 PointF[] f2Pts  = (HasDualFans && ShowSysRpm) ? BuildSeriesPoints(data.Fan2RpmHistory, count, plot, rpmMin, rpmMax) : null;
