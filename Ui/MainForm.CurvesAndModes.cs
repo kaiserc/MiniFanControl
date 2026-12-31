@@ -489,7 +489,7 @@ namespace MiniFanControl
                 FanThermalSource eff = chosen == FanThermalSource.Auto
                     ? FanControllerService.ResolveDefaultThermalSource(fanId, desc, IsDesktopThermalPlatform(_lastStatus))
                     : chosen;
-                _statusBarLabel.Text = string.Format("✓ {0} temperature target set to {1}", fanName, FanChannelDescriptor.GetThermalSourceLabel(eff));
+                _statusBarLabel.Text = Loc.F("Status_TargetSet", "✓ {0} temperature target set to {1}", fanName, FanChannelDescriptor.GetThermalSourceLabel(eff));
             }
             RefreshStatus();
         }

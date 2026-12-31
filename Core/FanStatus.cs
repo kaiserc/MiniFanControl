@@ -189,6 +189,7 @@ namespace MiniFanControl
         public int VddEdcLimitAmps;      // Motherboard VRM peak electrical design current limit (Amperes)
         public int FabricClockMhz;       // Infinity Fabric Clock (FCLK in MHz, e.g. 2000 MHz)
         public bool IsFabricSynced;      // True if FCLK is synchronized with DDR5 memory fabric
+        public bool IsVrmCurrentEstimated; // True when TDC/EDC currents are Ohm's-law modeled rather than direct SMU/ADL current sensors
         public string SmuTelemetrySource;// Source description (e.g. "AMD SMU PM Table (0xCF8/0xCFC)")
 
         // Storage & Memory Telemetry (NVMe SSD & System RAM)
@@ -434,13 +435,17 @@ namespace MiniFanControl
                 sb.AppendLine(Loc.T("Tip_Pwr_DeepSilicon", "Deep Silicon Telemetry (Tier 3 AMD SMU / SMN 0xCF8/0xCFC):"));
                 if (VddTdcCurrentAmps > 0)
                 {
-                    sb.AppendFormat("  • VDDCR_VDD Core Current (TDC / Peak EDC): {0:0.0} A / {1:0.0} A {2}\r\n",
-                        VddTdcCurrentAmps, VddEdcCurrentAmps, VddTdcLimitAmps > 0 ? string.Format("(VRM Limit: {0}A)", VddTdcLimitAmps) : "");
+                    string estPrefix = IsVrmCurrentEstimated ? "~" : "";
+                    string estTag = IsVrmCurrentEstimated ? " [Est]" : "";
+                    sb.AppendFormat("  • VDDCR_VDD Core Current (TDC / Peak EDC): {0}{1:0.0} A / {0}{2:0.0} A{3} {4}\r\n",
+                        estPrefix, VddTdcCurrentAmps, VddEdcCurrentAmps, estTag, VddTdcLimitAmps > 0 ? string.Format("(VRM Limit: {0}A)", VddTdcLimitAmps) : "");
                 }
                 if (SocTdcCurrentAmps > 0)
                 {
-                    sb.AppendFormat("  • VDDCR_SOC Rail Current (TDC / Peak EDC): {0:0.0} A / {1:0.0} A\r\n",
-                        SocTdcCurrentAmps, SocEdcCurrentAmps);
+                    string socPrefix = IsVrmCurrentEstimated ? "~" : "";
+                    string socTag = IsVrmCurrentEstimated ? " [Est]" : "";
+                    sb.AppendFormat("  • VDDCR_SOC Rail Current (TDC / Peak EDC): {0}{1:0.0} A / {0}{2:0.0} A{3}\r\n",
+                        socPrefix, SocTdcCurrentAmps, SocEdcCurrentAmps, socTag);
                 }
                 if (FabricClockMhz > 0)
                 {

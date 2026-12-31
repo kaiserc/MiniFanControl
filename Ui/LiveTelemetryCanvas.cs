@@ -77,6 +77,8 @@ namespace MiniFanControl
         private int _hoverSampleIdx = -1;
         private int _hoverMouseX = -1;
         private int _hoverPillIdx = -1;
+        private readonly ToolTip _pillToolTip;
+        private string _lastPillTipText = "";
         private readonly Rectangle[] _pillRects = new Rectangle[21]; // 0..8: core metrics, 9: AutoZoom, 10: Reset, 11: Pause, 12: All, 13: Temps, 14: Cool, 15..18: Extra Fans 3..6, 19: Discrete GPU Fan RPM, 20: Pop Out / Dock
         private TelemetrySessionStats _pausedSnapshot;
 
@@ -123,6 +125,7 @@ namespace MiniFanControl
         public LiveTelemetryCanvas()
         {
             DoubleBuffered = true;
+            _pillToolTip = new ToolTip { InitialDelay = 350, AutoPopDelay = 8000, ShowAlways = true };
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = true;
             AccessibleName = "Live Telemetry Trend Graph";
@@ -178,6 +181,15 @@ namespace MiniFanControl
             if (needRepaint) Invalidate();
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _pillToolTip != null)
+            {
+                try { _pillToolTip.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -193,6 +205,19 @@ namespace MiniFanControl
             bool pillChanged = (foundPill != _hoverPillIdx);
             _hoverPillIdx = foundPill;
             Cursor = foundPill >= 0 ? Cursors.Hand : Cursors.Cross;
+            if (pillChanged && _pillToolTip != null)
+            {
+                string wantTip = (foundPill == 20)
+                    ? (_isPoppedOut
+                        ? Loc.T("Tip_Dock_Chart", "Snap this chart back into the main window")
+                        : Loc.T("Tip_PopOut_Chart", "Detach into an always-on-top window (stays live even when main window is minimized or in tray)"))
+                    : "";
+                if (!string.Equals(wantTip, _lastPillTipText, StringComparison.Ordinal))
+                {
+                    _lastPillTipText = wantTip;
+                    _pillToolTip.SetToolTip(this, wantTip);
+                }
+            }
 
             TelemetrySessionStats activeStats = (IsPaused && _pausedSnapshot != null) ? _pausedSnapshot : Stats;
             Rectangle plot = GetPlotRect();

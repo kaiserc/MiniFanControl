@@ -173,8 +173,8 @@ namespace MiniFanControl
                     int minApuTemp = ResolveFanThermalTarget(1, st, Math.Max(st.CpuTemp, st.GpuTemp), out minApuSrc);
                     NotifySafetyTrayAlertIfMinimized(
                         "tripwire",
-                        "MiniFanControl — Thermal Tripwire Active",
-                        string.Format("APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
+                        Loc.T("TrayAlert_TripwireTitle", "MiniFanControl — Thermal Tripwire Active"),
+                        Loc.F("TrayAlert_TripwireMsg", "APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
                             TelemetrySessionStats.ToDisplayTemp(minApuTemp, _useFahrenheit), minUnit),
                         ToolTipIcon.Warning,
                         60);
@@ -404,8 +404,8 @@ namespace MiniFanControl
                 _wasEmergencyThermalActiveForAlert = true;
                 NotifySafetyTrayAlertIfMinimized(
                     "tripwire",
-                    "MiniFanControl — Thermal Tripwire Active",
-                    string.Format("APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
+                    Loc.T("TrayAlert_TripwireTitle", "MiniFanControl — Thermal Tripwire Active"),
+                    Loc.F("TrayAlert_TripwireMsg", "APU reached {0}{1} (>=90°C). Fans forced to 100% until cooled below 75°C.",
                         TelemetrySessionStats.ToDisplayTemp(apuTemp, _useFahrenheit), tUnit),
                     ToolTipIcon.Warning,
                     60);

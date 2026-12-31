@@ -358,7 +358,7 @@ namespace MiniFanControl
         {
             SetButtonsEnabled(false);
             _progressBar.Visible = true;
-            _statusLabel.Text = string.Format("Sampling {0} across multiple passes to filter bus noise...", label);
+            _statusLabel.Text = Loc.F("EcScan_Sampling", "Sampling {0} across multiple passes to filter bus noise...", label);
 
             ThreadPool.QueueUserWorkItem(state =>
             {
@@ -370,14 +370,14 @@ namespace MiniFanControl
                         if (isIdle)
                         {
                             _idleSnapshot = snap;
-                            _idleSummaryLabel.Text = string.Format("Idle: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
+                            _idleSummaryLabel.Text = Loc.F("EcScan_IdleSummary", "Idle: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
                                 snap.CpuTemp, snap.GpuTemp, snap.Fan1Rpm, snap.Fan2Rpm, snap.ApuPowerWatts);
                             _statusLabel.Text = Loc.T("EcScan_IdleDone", "✓ Idle baseline captured! Step 2: Run a thermal benchmark or game, then click 'Capture Thermal Load'.");
                         }
                         else
                         {
                             _loadSnapshot = snap;
-                            _loadSummaryLabel.Text = string.Format("Load: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
+                            _loadSummaryLabel.Text = Loc.F("EcScan_LoadSummary", "Load: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
                                 snap.CpuTemp, snap.GpuTemp, snap.Fan1Rpm, snap.Fan2Rpm, snap.ApuPowerWatts);
                             _statusLabel.Text = Loc.T("EcScan_LoadDone", "✓ Thermal load captured! Step 3: Click 'Analyze Differential' to isolate motherboard sensors.");
                         }
@@ -444,7 +444,7 @@ namespace MiniFanControl
             }
             else
             {
-                _statusLabel.Text = string.Format("✓ Analysis complete: Discovered {0} thermal zones, {1} fan channels, and {2} voltage ADC candidates.",
+                _statusLabel.Text = Loc.F("EcScan_AnalyzeComplete", "✓ Analysis complete: Discovered {0} thermal zones, {1} fan channels, and {2} voltage ADC candidates.",
                     _activeReport.ThermalCandidates.Count,
                     _activeReport.FanPwmCandidates.Count + _activeReport.TachometerCandidates.Count,
                     _activeReport.VoltageCandidates.Count);

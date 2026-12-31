@@ -35,6 +35,12 @@ namespace MiniFanControl
         /// <summary>Super I/O hardware duty drift threshold (%) triggering self-healing register correction (e.g. after S0ix dark wake).</summary>
         public const int SuperIoDutyDriftThresholdPct = 5;
 
+        /// <summary>Maximum consecutive ACPI EC manual-bit drops re-asserted before backing off so firmware protection policies never enter a write tug-of-war.</summary>
+        public const int EcManualDropMaxConsecutiveReasserts = 5;
+
+        /// <summary>Cooldown duration after repeated consecutive ACPI EC manual-bit drops before resuming self-heal re-assertions.</summary>
+        public static readonly TimeSpan EcManualDropBackoffCooldown = TimeSpan.FromSeconds(30);
+
         /// <summary>Consecutive hardware write verification failures before latching read-only failsafe and restoring BIOS Auto.</summary>
         public const int MaxConsecutiveWriteFailuresBeforeLatch = 10;
 

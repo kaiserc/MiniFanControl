@@ -346,7 +346,9 @@ namespace MiniFanControl
                             ? string.Format("CPU {0}W • GPU {1}W • RAM+SSD ~{2:0.0}W", effCpuW, effGpuW, auxW)
                             : string.Format("CPU {0}W • GPU {1}W", effCpuW, effGpuW);
                     else if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
-                        pwrDetail1 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps);
+                        pwrDetail1 = st.IsVrmCurrentEstimated
+                            ? string.Format("TDC ~{0:0.#}A • EDC ~{1:0.#}A [Est]", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps)
+                            : string.Format("TDC {0:0.#}A • EDC {1:0.#}A", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps);
                     else
                         pwrDetail1 = "Estimated Component Power";
                 }
@@ -391,7 +393,9 @@ namespace MiniFanControl
                 if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
                 {
                     string vrmPart = st.VrmTemp > 0 ? string.Format(" • VRM {0}°", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, useFahrenheit)) : "";
-                    pwrDetail2 = string.Format("TDC {0:0.#}A • EDC {1:0.#}A{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart);
+                    pwrDetail2 = st.IsVrmCurrentEstimated
+                        ? string.Format("TDC ~{0:0.#}A • EDC ~{1:0.#}A [Est]{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart)
+                        : string.Format("TDC {0:0.#}A • EDC {1:0.#}A{2}", st.VddTdcCurrentAmps, st.VddEdcCurrentAmps, vrmPart);
                 }
                 else if (st.VrmTemp > 0)
                 {

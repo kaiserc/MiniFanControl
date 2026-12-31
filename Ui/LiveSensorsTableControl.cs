@@ -45,6 +45,7 @@ namespace MiniFanControl
         private readonly Button _resetBtn;
         private readonly Button _copyBtn;
         private readonly Button _popOutBtn;
+        private readonly ToolTip _toolTip;
 
         private FanStatus _lastStatus;
         private TelemetrySessionStats _lastStats;
@@ -233,6 +234,9 @@ namespace MiniFanControl
             };
             Controls.Add(_popOutBtn);
 
+            _toolTip = new ToolTip { InitialDelay = 350, AutoPopDelay = 8000, ShowAlways = true };
+            UpdatePopOutButtonText();
+
             _vScroll = new VScrollBar
             {
                 Minimum = 0,
@@ -304,7 +308,24 @@ namespace MiniFanControl
         private void UpdatePopOutButtonText()
         {
             if (_popOutBtn != null)
+            {
                 _popOutBtn.Text = _isPoppedOut ? Loc.T("Sensors_Dock", "↙ Dock") : Loc.T("Sensors_PopOut", "⧉ Pop Out");
+                if (_toolTip != null)
+                {
+                    _toolTip.SetToolTip(_popOutBtn, _isPoppedOut
+                        ? Loc.T("Tip_Dock_Sensors", "Snap the Sensors table back into the main window")
+                        : Loc.T("Tip_PopOut_Sensors", "Detach into an always-on-top window (stays live even when main window is minimized or in tray)"));
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _toolTip != null)
+            {
+                try { _toolTip.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
         }
 
         private void UpdateColsButtonText()

@@ -174,7 +174,7 @@ namespace MiniFanControl
             if (res != DialogResult.Yes) return;
             int removed = SessionTelemetryLogger.ClearLogDirectory(dir, _sessionLogger.IsLogging ? _sessionLogger.ActiveFilePath : null);
             if (_statusBarLabel != null)
-                _statusBarLabel.Text = string.Format("✓ Cleared {0} saved session log file(s)", removed);
+                _statusBarLabel.Text = Loc.F("Status_ClearedLogs", "✓ Cleared {0} saved session log file(s)", removed);
         }
 
         private void ToggleContinuousSessionLogging(SessionLogFormat format)
@@ -186,7 +186,7 @@ namespace MiniFanControl
                 _sessionLogger.Stop();
                 RebuildDriversMenu();
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = string.Format("⏹ Stopped live disk log ({0} samples saved to {1})", count, Path.GetFileName(prevPath ?? ""));
+                    _statusBarLabel.Text = Loc.F("Status_StoppedDiskLog", "⏹ Stopped live disk log ({0} samples saved to {1})", count, Path.GetFileName(prevPath ?? ""));
                 return;
             }
 
@@ -196,7 +196,7 @@ namespace MiniFanControl
             {
                 RebuildDriversMenu();
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = string.Format("● Live {0} disk logging active → {1}",
+                    _statusBarLabel.Text = Loc.F("Status_LiveDiskLogActive", "● Live {0} disk logging active → {1}",
                         format == SessionLogFormat.Jsonl ? "JSONL" : "CSV", Path.GetFileName(targetPath));
             }
             else if (!_isUnitTest)
@@ -548,7 +548,7 @@ namespace MiniFanControl
             }
             SaveSettings();
             RebuildDriversMenu();
-            _statusBarLabel.Text = string.Format("✓ Active Profile: {0} (Unlocked)", customProf.DisplayName);
+            _statusBarLabel.Text = Loc.F("Status_ActiveProfileUnlocked", "✓ Active Profile: {0} (Unlocked)", customProf.DisplayName);
             RefreshStatus();
         }
 

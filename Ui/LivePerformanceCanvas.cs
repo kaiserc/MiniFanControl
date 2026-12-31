@@ -59,6 +59,8 @@ namespace MiniFanControl
         private int _hoverMouseY = -1;
         private int _hoverSampleIdx = -1;
         private int _hoverPillIdx = -1;
+        private readonly ToolTip _pillToolTip;
+        private string _lastPillTipText = "";
 
         private readonly Rectangle[] _pillRects = new Rectangle[4]; // 0: View Toggle, 1: Reset Peaks, 2: Save PNG, 3: Pop Out / Dock
 
@@ -89,6 +91,16 @@ namespace MiniFanControl
             DfCornerInset = false;
             SampleIntervalMs = 1000;
             Cursor = Cursors.Cross;
+            _pillToolTip = new ToolTip { InitialDelay = 350, AutoPopDelay = 8000, ShowAlways = true };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _pillToolTip != null)
+            {
+                try { _pillToolTip.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
         }
 
         private string FormatTimeAgo(int samplesAgo)
@@ -183,8 +195,22 @@ namespace MiniFanControl
                     break;
                 }
             }
+            bool pillChanged = (foundPill != _hoverPillIdx);
             _hoverPillIdx = foundPill;
             Cursor = foundPill >= 0 ? Cursors.Hand : Cursors.Cross;
+            if (pillChanged && _pillToolTip != null)
+            {
+                string wantTip = (foundPill == 3)
+                    ? (_isPoppedOut
+                        ? Loc.T("Tip_Dock_Chart", "Snap this chart back into the main window")
+                        : Loc.T("Tip_PopOut_Chart", "Detach into an always-on-top window (stays live even when main window is minimized or in tray)"))
+                    : "";
+                if (!string.Equals(wantTip, _lastPillTipText, StringComparison.Ordinal))
+                {
+                    _lastPillTipText = wantTip;
+                    _pillToolTip.SetToolTip(this, wantTip);
+                }
+            }
 
             _hoverMouseX = e.X;
             _hoverMouseY = e.Y;

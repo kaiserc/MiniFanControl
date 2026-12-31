@@ -290,10 +290,10 @@ namespace MiniFanControl
             RebuildDriversMenu();
             NotifySafetyTrayAlertIfMinimized(
                 "calibration",
-                "MiniFanControl — Calibration Complete",
-                string.Format("Calibrated spin floors: APU {0}%{1}.",
-                    FanCurveProfile.ApuMinSpinPct,
-                    _hasDualFans ? string.Format(", Sys {0}%", FanCurveProfile.SysMinSpinPct) : ""),
+                Loc.T("TrayAlert_CalibTitle", "MiniFanControl — Calibration Complete"),
+                _hasDualFans
+                    ? Loc.F("TrayAlert_CalibMsgDual", "Calibrated spin floors: APU {0}%, Sys {1}%.", FanCurveProfile.ApuMinSpinPct, FanCurveProfile.SysMinSpinPct)
+                    : Loc.F("TrayAlert_CalibMsgSingle", "Calibrated spin floor: APU {0}%.", FanCurveProfile.ApuMinSpinPct),
                 ToolTipIcon.Info,
                 5);
 

@@ -569,8 +569,10 @@ namespace MiniFanControl
                 }
                 if (st.VddTdcCurrentAmps > 0.1)
                 {
-                    AddRow(rows, filter, "CPU", "CPU TDC Current",
-                        string.Format(CultureInfo.InvariantCulture, "{0:0.0} A", st.VddTdcCurrentAmps),
+                    string tdcLabel = st.IsVrmCurrentEstimated ? "CPU TDC Current (Est)" : "CPU TDC Current";
+                    string tdcPrefix = st.IsVrmCurrentEstimated ? "~" : "";
+                    AddRow(rows, filter, "CPU", tdcLabel,
+                        string.Format(CultureInfo.InvariantCulture, "{0}{1:0.0} A", tdcPrefix, st.VddTdcCurrentAmps),
                         s != null ? FmtAvg(s.MinVrmCurrentAmps, "0.0", " A") : "--",
                         s != null ? FmtAvg(s.MaxVrmCurrentAmps, "0.0", " A") : "--",
                         s != null ? FmtAvg(s.AvgVrmCurrentAmps, "0.0", " A") : "--",
@@ -578,8 +580,10 @@ namespace MiniFanControl
                 }
                 if (st.VddEdcCurrentAmps > 0.1)
                 {
-                    AddRow(rows, filter, "CPU", "CPU EDC Current",
-                        string.Format(CultureInfo.InvariantCulture, "{0:0.0} A", st.VddEdcCurrentAmps),
+                    string edcLabel = st.IsVrmCurrentEstimated ? "CPU EDC Current (Est)" : "CPU EDC Current";
+                    string edcPrefix = st.IsVrmCurrentEstimated ? "~" : "";
+                    AddRow(rows, filter, "CPU", edcLabel,
+                        string.Format(CultureInfo.InvariantCulture, "{0}{1:0.0} A", edcPrefix, st.VddEdcCurrentAmps),
                         s != null ? FmtAvg(s.MinVddEdcAmps, "0.0", " A") : "--",
                         s != null ? FmtAvg(s.MaxVddEdcAmps, "0.0", " A") : "--",
                         s != null ? FmtAvg(s.AvgVddEdcAmps, "0.0", " A") : "--",

@@ -26,7 +26,7 @@ namespace MiniFanControl
                         if (_resourcesCleanedUp || IsDisposed) return;
                         if (_errorBanner != null)
                         {
-                            _errorBanner.Text = string.Format("⚠️ Safety Watchdog process stopped (ExitCode: {0}). Restarting supervisor...", exitCode);
+                            _errorBanner.Text = Loc.F("Banner_WatchdogStopped", "⚠️ Safety Watchdog process stopped (ExitCode: {0}). Restarting supervisor...", exitCode);
                             _errorBanner.Visible = true;
                         }
                         StartWatchdogSupervisor();
@@ -375,12 +375,12 @@ namespace MiniFanControl
             }
             if (_errorBanner != null)
             {
-                _errorBanner.Text = string.Format("🛡️ Anti-Cheat Safe Pause ({0}) — BIOS Auto restored & legacy kernel driver unloaded until game exits.", antiCheatName);
+                _errorBanner.Text = Loc.F("Banner_AntiCheatPause", "🛡️ Anti-Cheat Safe Pause ({0}) — BIOS Auto restored & legacy kernel driver unloaded until game exits.", antiCheatName);
                 _errorBanner.Visible = true;
             }
             if (_statusBarLabel != null)
             {
-                _statusBarLabel.Text = string.Format("🛡️ Paused for {0} (BIOS Auto active)", antiCheatName);
+                _statusBarLabel.Text = Loc.F("Status_PausedForAntiCheat", "🛡️ Paused for {0} (BIOS Auto active)", antiCheatName);
             }
         }
 

@@ -297,19 +297,19 @@ namespace MiniFanControl
                 (_sensorsTable != null && _sensorsTable.IsPoppedOut)
                     ? Loc.T("Menu_DockSensors", "↙ Dock Live Sensors Table Back Into Main Window")
                     : Loc.T("Menu_PopOutSensors", "⧉ Pop Out Live Sensors Table (HWiNFO64 Style)..."),
-                Loc.T("MenuTip_PopOutSensors", "Detaches the live Current / Min / Max / Avg hardware sensors table into its own resizable window (ideal for a 2nd monitor)."),
+                Loc.T("MenuTip_PopOutSensors", "Detaches the live Current / Min / Max / Avg hardware sensors table into its own resizable window (stays live even when main window is minimized or in tray)."),
                 (s, e) => ToggleSensorsPopOut());
             AddToolMenuItem(menu,
                 (_liveCanvas != null && _liveCanvas.IsPoppedOut)
                     ? Loc.T("Menu_DockTrend", "↙ Dock Live Trend Graph Back Into Main Window")
                     : Loc.T("Menu_PopOutTrend", "⧉ Pop Out Live Trend Graph..."),
-                Loc.T("MenuTip_PopOutTrend", "Detaches the multi-sensor historical Live Trend chart into its own resizable floating window."),
+                Loc.T("MenuTip_PopOutTrend", "Detaches the multi-sensor historical Live Trend chart into its own resizable floating window (stays live even when main window is minimized or in tray)."),
                 (s, e) => ToggleLiveTrendPopOut());
             AddToolMenuItem(menu,
                 (_perfCanvas != null && _perfCanvas.IsPoppedOut)
                     ? Loc.T("Menu_DockPerf", "↙ Dock Live Performance Graph Back Into Main Window")
                     : Loc.T("Menu_PopOutPerf", "⧉ Pop Out Live Performance Graph..."),
-                Loc.T("MenuTip_PopOutPerf", "Detaches the real-time FPS & frametime Live Performance chart into its own resizable floating window."),
+                Loc.T("MenuTip_PopOutPerf", "Detaches the real-time FPS & frametime Live Performance chart into its own resizable floating window (stays live even when main window is minimized or in tray)."),
                 (s, e) => ToggleLivePerfPopOut());
             menu.Items.Add(new ToolStripSeparator());
 
@@ -862,7 +862,7 @@ namespace MiniFanControl
                 RebuildDriversMenu();
                 if (_statusBarLabel != null)
                 {
-                    _statusBarLabel.Text = string.Format("✓ Language: {0}", lang.ToString());
+                    _statusBarLabel.Text = Loc.F("Status_LanguageSet", "✓ Language: {0}", lang.ToString());
                 }
             });
             if (Loc.CurrentLanguage == lang) item.Checked = true;
@@ -1016,7 +1016,7 @@ namespace MiniFanControl
                         if (result.UpdateAvailable)
                         {
                             if (_statusBarLabel != null)
-                                _statusBarLabel.Text = string.Format("✓ Update available: v{0} (installed: v{1})", result.LatestVersion, APP_VERSION);
+                                _statusBarLabel.Text = Loc.F("Status_UpdateAvailable", "✓ Update available: v{0} (installed: v{1})", result.LatestVersion, APP_VERSION);
                             string body = string.Format(
                                 "Installed Version: v{0}\n" +
                                 "Latest Release:    v{1} ({2})\n" +
@@ -1047,7 +1047,7 @@ namespace MiniFanControl
                         else
                         {
                             if (_statusBarLabel != null)
-                                _statusBarLabel.Text = string.Format("✓ MiniFanControl v{0} is up to date", APP_VERSION);
+                                _statusBarLabel.Text = Loc.F("Status_UpToDate", "✓ MiniFanControl v{0} is up to date", APP_VERSION);
                             string body = string.Format(
                                 "Installed Version: v{0}\n" +
                                 "Latest Release:    v{1}\n" +
@@ -1242,7 +1242,7 @@ namespace MiniFanControl
                     if (_curveCanvas != null) _curveCanvas.Invalidate();
                     if (_statusBarLabel != null)
                     {
-                        _statusBarLabel.Text = string.Format("✓ Acoustic limits updated (APU max {0}%, Sys max {1}%)", _settings.ApuSoftMaxPct, _settings.SysSoftMaxPct);
+                        _statusBarLabel.Text = Loc.F("Status_AcousticUpdated", "✓ Acoustic limits updated (APU max {0}%, Sys max {1}%)", _settings.ApuSoftMaxPct, _settings.SysSoftMaxPct);
                     }
                 }
             }

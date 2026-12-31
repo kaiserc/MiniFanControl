@@ -57,11 +57,11 @@ namespace MiniFanControl
             sb.AppendFormat("Welcome to MiniFanControl v{0} — here are the biggest new features to try:\r\n", appVersion ?? CurrentWhatsNewKey);
             sb.AppendLine();
             sb.AppendLine("1. ● Sensors Tab (HWiNFO64-Style Live Hardware Table)");
-            sb.AppendLine("   • Click the '● Sensors' tab (or '• Sensors' in Wide 2-Column Mode) for live Current / Min / Max / Avg readings across CPU, live per-core boost clocks, GPU/VRAM, DDR5, NVMe/SATA, AMD XDNA NPU, ATX power rails, and all fans.");
+            sb.AppendLine("   • Click the '● Sensors' tab (or '• Sensors' in Wide 2-Column Mode) for live Current / Min / Max / Avg readings across CPU, bracketed per-core boost clocks, Strix Point RAPL power reconciliation, GPU/VRAM, DDR5 MT/s, NVMe/SATA, AMD XDNA NPU, ATX power rails, and all fans.");
             sb.AppendLine("   • Switch between Simple and Full views right on the table header, filter sensors instantly, collapse groups, or Copy TSV to clipboard.");
             sb.AppendLine();
             sb.AppendLine("2. ⧉ Detachable Always-On-Top Pop-Out Windows");
-            sb.AppendLine("   • Click '⧉ Pop Out' on the Sensors table, Live Trend graph, or Live Perf chart (or via Tools & Drivers) to float any monitor onto a second screen while tuning curves in the main window.");
+            sb.AppendLine("   • Click '⧉ Pop Out' on the Sensors table, Live Trend graph, or Live Perf chart (or via Tools & Drivers) to float any monitor onto a second screen — popped-out monitors stay live even while the main window is minimized or in the system tray.");
             sb.AppendLine("   • Close a popped-out window or click '↙ Dock' to snap it straight back in.");
             sb.AppendLine();
             sb.AppendLine("3. Per-Fan Temperature 'Target:' Selector");

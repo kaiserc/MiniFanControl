@@ -76,6 +76,13 @@ namespace MiniFanControl
         private DateTime _lastSysStallAlertUtc = DateTime.MinValue;
         private long _lastApuWriteStopwatchTicks = 0;
         private long _lastSysWriteStopwatchTicks = 0;
+        private int _apuConsecutiveEcManualDrops = 0;
+        private int _sysConsecutiveEcManualDrops = 0;
+        private DateTime _apuEcDropBackoffUntilUtc = DateTime.MinValue;
+        private DateTime _sysEcDropBackoffUntilUtc = DateTime.MinValue;
+
+        internal bool IsApuEcDropBackoffActive { get { lock (_stateLock) return DateTime.UtcNow < _apuEcDropBackoffUntilUtc; } }
+        internal bool IsSysEcDropBackoffActive { get { lock (_stateLock) return DateTime.UtcNow < _sysEcDropBackoffUntilUtc; } }
 
         // Generalized per-channel state for extra fan channels (FanId 3..6 on NAS Mini PCs)
         private readonly System.Collections.Generic.Dictionary<int, bool> _extraManualOverride = new System.Collections.Generic.Dictionary<int, bool>();
@@ -864,6 +871,66 @@ namespace MiniFanControl
             }
         }
 
+        /// <summary>
+        /// Evaluates whether an ACPI EC fan channel whose manual bit 7 dropped to 0 should self-heal
+        /// immediately, or back off temporarily after repeated consecutive drops so firmware thermal
+        /// protection policies never trigger an endless write tug-of-war.
+        /// </summary>
+        internal static bool EvaluateEcManualDropReassert(
+            bool fanManualActive,
+            DateTime nowUtc,
+            ref int consecutiveDrops,
+            ref DateTime backoffUntilUtc,
+            out bool enteredBackoff)
+        {
+            enteredBackoff = false;
+            if (fanManualActive)
+            {
+                consecutiveDrops = 0;
+                backoffUntilUtc = DateTime.MinValue;
+                return false;
+            }
+            if (nowUtc < backoffUntilUtc)
+            {
+                return false;
+            }
+            consecutiveDrops++;
+            if (consecutiveDrops > SafetyPolicy.EcManualDropMaxConsecutiveReasserts)
+            {
+                consecutiveDrops = 0;
+                backoffUntilUtc = nowUtc + SafetyPolicy.EcManualDropBackoffCooldown;
+                enteredBackoff = true;
+                return false;
+            }
+            return true;
+        }
+
+        private bool ShouldReassertEcManualMode(int fanId, bool isSuperIo, bool demo, bool ecReadSucceeded, int lastAppliedPct, bool fanManualActive, DateTime nowUtc)
+        {
+            if (isSuperIo || demo || !ecReadSucceeded || lastAppliedPct <= 0)
+                return false;
+            bool enteredBackoff;
+            bool shouldReassert;
+            lock (_stateLock)
+            {
+                if (fanId == 1)
+                {
+                    shouldReassert = EvaluateEcManualDropReassert(fanManualActive, nowUtc, ref _apuConsecutiveEcManualDrops, ref _apuEcDropBackoffUntilUtc, out enteredBackoff);
+                }
+                else
+                {
+                    shouldReassert = EvaluateEcManualDropReassert(fanManualActive, nowUtc, ref _sysConsecutiveEcManualDrops, ref _sysEcDropBackoffUntilUtc, out enteredBackoff);
+                }
+            }
+            if (enteredBackoff)
+            {
+                WatchdogSupervisor.LogWatchdogEvent(string.Format(
+                    "EC Fan {0} firmware repeatedly cleared manual control ({1} consecutive drops); backing off self-heal re-assertions for {2:0}s to respect EC firmware control.",
+                    fanId, SafetyPolicy.EcManualDropMaxConsecutiveReasserts, SafetyPolicy.EcManualDropBackoffCooldown.TotalSeconds));
+            }
+            return shouldReassert;
+        }
+
         public void InvalidateAppliedCache()
         {
             lock (_stateLock)
@@ -871,6 +938,10 @@ namespace MiniFanControl
                 _lastAppliedApuPct = -1;
                 _lastAppliedSysPct = -1;
                 _lastAppliedEcMode = -1;
+                _apuConsecutiveEcManualDrops = 0;
+                _sysConsecutiveEcManualDrops = 0;
+                _apuEcDropBackoffUntilUtc = DateTime.MinValue;
+                _sysEcDropBackoffUntilUtc = DateTime.MinValue;
                 _extraLastAppliedPct.Clear();
             }
         }
@@ -1836,7 +1907,8 @@ namespace MiniFanControl
                         // Self-heal BIOS/EC register overwrites:
                         // - Super I/O: BIOS writes duty after S0ix dark wake (e.g. 0x6B=0x3C / 76% vs cached 26%)
                         // - ACPI EC: EC firmware clears manual bit 7 (Fan1Manual == 0) mid-load while target stays within deadband
-                        bool apuEcManualDropped = !isSuperIo && !demo && snapshot.EcReadSucceeded && lastApuPct > 0 && snapshot.Fan1Manual == 0;
+                        //   (with tug-of-war backoff if firmware repeatedly force-drops manual control every tick)
+                        bool apuEcManualDropped = ShouldReassertEcManualMode(1, isSuperIo, demo, snapshot.EcReadSucceeded, lastApuPct, snapshot.Fan1Manual != 0, nowUtc);
                         bool apuHwDrifted = apuEcManualDropped || (isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct);
                         bool apuStallOverride = (apuStalled || (hasDual && sysStalled)) && lastApuPct != regPct;
                         if (lastApuPct < 0 || apuHwDrifted || apuStallOverride || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastApuPct != 100))
@@ -1912,8 +1984,8 @@ namespace MiniFanControl
                             int sysSlewElapsedMs = ComputeSlewElapsedMs(lastSysWriteTicks, pollMs);
                             regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, sysSlewElapsedMs, FanCurveProfile.SysMinSpinPct, isSuperIo, sysAvoidBands);
                         }
-                        // Self-heal BIOS/EC register overwrites on Sys Fan (Super I/O 0x73 or EC manual bit 7 drop)
-                        bool sysEcManualDropped = !isSuperIo && !demo && snapshot.EcReadSucceeded && lastSysPct > 0 && snapshot.Fan2Manual == 0;
+                        // Self-heal BIOS/EC register overwrites on Sys Fan (Super I/O 0x73 or EC manual bit 7 drop w/ tug-of-war backoff)
+                        bool sysEcManualDropped = ShouldReassertEcManualMode(2, isSuperIo, demo, snapshot.EcReadSucceeded, lastSysPct, snapshot.Fan2Manual != 0, nowUtc);
                         bool sysHwDrifted = sysEcManualDropped || (isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct);
                         bool sysStallOverride = (sysStalled || apuStalled) && lastSysPct != regPct;
                         if (lastSysPct < 0 || sysHwDrifted || sysStallOverride || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastSysPct != 100))

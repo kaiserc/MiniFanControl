@@ -55,11 +55,12 @@ if ($missingKeys.Count -gt 0) {
 
 # 2. Scan Ui/*.cs and Telemetry/*.cs for remaining hardcoded UI literals
 $uiFiles = @()
-$uiFiles += Get-ChildItem -Path (Join-Path $root "Ui") -Filter "*.cs" -File
+$uiFiles += Get-ChildItem -Path (Join-Path $root "Ui") -Filter "*.cs" -File | Where-Object { $_.Name -ne "MainForm.TestHooks.cs" }
 $uiFiles += Get-ChildItem -Path (Join-Path $root "Telemetry") -Filter "*.cs" -File
 
 $remaining = @()
 foreach ($f in $uiFiles) {
+    $rawText = Get-Content $f.FullName -Raw -Encoding UTF8
     $lines = Get-Content $f.FullName -Encoding UTF8
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
@@ -71,10 +72,31 @@ foreach ($f in $uiFiles) {
             $remaining += [PSCustomObject]@{ File = $f.Name; Line = ($i + 1); Text = $Matches[1] }
             continue
         }
-        if ($line -match '(\.Text\s*=\s*|ToolTipText\s*=\s*|SetToolTip\([^,]+,\s*|new\s+ToolStripMenuItem\(|AddHeaderLabel\(\s*|Text\s*=\s*)"([^"]{3,})"') {
+        if ($line -match '(\.Text\s*=\s*(?:string\.Format\()?|ToolTipText\s*=\s*|BalloonTip(?:Title|Text)\s*=\s*|SetToolTip\([^,]+,\s*|ShowBalloonTip\([^,]+,\s*(?:[^,]*\?\?\s*)?|new\s+ToolStripMenuItem\(|AddHeaderLabel\(\s*|Text\s*=\s*)"([^"]{3,})"') {
             $str = $Matches[2]
             if ($str -match '[A-Za-z]{3,}' -and $str -notmatch '^(Segoe UI|Consolas|Arial|Tahoma|Microsoft|http|https|UTF-8|v\d|0x[0-9A-Fa-f]+|N/A|RPM|MHz|MT/s|PWM|FPS|CPU|GPU|iGPU|RAM|DDR|NVMe|HDD|SATA|OSD|MQTT|BIOS|EC|SMU|RTSS|ETW|FSR|DLSS|XeSS|Auto|Standby|MiniFanControl|Digital Foundry|🌐 Language / 언어 / 语言 / Sprache|json|Avg:)$') {
                 $remaining += [PSCustomObject]@{ File = $f.Name; Line = ($i + 1); Text = $str }
+            }
+        }
+    }
+
+    # Catch multi-line or single-line NotifySafetyTrayAlertIfMinimized(category, title, message, ...) calls
+    # where title or message is a bare string literal (not routed through Loc.T / Loc.F).
+    $notifyMatches = [regex]::Matches($rawText, 'NotifySafetyTrayAlertIfMinimized\s*\(([^;]*?)\);', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+    foreach ($nm in $notifyMatches) {
+        $argsBlock = $nm.Groups[1].Value
+        $lineNum = ($rawText.Substring(0, $nm.Index) -split "`n").Count
+        # Skip the first argument (internal category key like "tripwire"); flag any later raw literal not inside Loc.T/Loc.F
+        $firstComma = $argsBlock.IndexOf(',')
+        if ($firstComma -lt 0) { continue }
+        $rest = $argsBlock.Substring($firstComma + 1)
+        # Strip Loc.T(...) and Loc.F(...) calls so only unlocalized bare string literals remain
+        $stripped = [regex]::Replace($rest, 'Loc\.(?:T|F)\s*\(\s*"[^"]*"\s*,\s*"(?:\\.|[^"\\])*"', '')
+        $litMatches = [regex]::Matches($stripped, '"([^"]{3,})"')
+        foreach ($lm in $litMatches) {
+            $s = $lm.Groups[1].Value
+            if ($s -match '[A-Za-z]{3,}') {
+                $remaining += [PSCustomObject]@{ File = $f.Name; Line = $lineNum; Text = "NotifySafetyTrayAlertIfMinimized: $s" }
             }
         }
     }

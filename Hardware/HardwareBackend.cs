@@ -1874,6 +1874,7 @@ namespace MiniFanControl
                 VddEdcLimitAmps = smu.VddEdcLimitAmps,
                 FabricClockMhz = smu.FabricClockMhz,
                 IsFabricSynced = smu.IsFabricSynced,
+                IsVrmCurrentEstimated = smu.IsCurrentEstimated,
                 SmuTelemetrySource = smu.TelemetrySource,
                 NvmeTemp = nvme.IsAvailable ? nvme.CompositeTemp : 0,
                 NvmeHealthPct = nvme.IsAvailable ? nvme.HealthPct : 0,

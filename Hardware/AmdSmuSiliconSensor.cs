@@ -14,6 +14,7 @@ namespace MiniFanControl
         public int VddEdcLimitAmps;      // VRM peak current limit (Amperes)
         public int FabricClockMhz;       // Infinity Fabric Clock (FCLK in MHz)
         public bool IsFabricSynced;      // True if FCLK is tracking synchronized 1:1 memory fabric
+        public bool IsCurrentEstimated;  // True when TDC/EDC currents come from Ohm's-law SVI3 model rather than direct SMU PM Table / ADL2 current sensors
         public string TelemetrySource;   // Telemetry source description
     }
 
@@ -331,6 +332,7 @@ namespace MiniFanControl
                     tel.VddEdcLimitAmps = (int)Math.Round(edcLimVdd > 0f ? edcLimVdd : 110f);
                     tel.FabricClockMhz = (int)Math.Round(fclkVal > 100f ? fclkVal : 2000f);
                     tel.IsFabricSynced = (tel.FabricClockMhz >= 1600 && tel.FabricClockMhz <= 2400);
+                    tel.IsCurrentEstimated = false;
                     tel.TelemetrySource = "AMD SMU PM Table (0xCF8/0xCFC Direct Silicon Telemetry)";
                     return true;
                 }
@@ -392,6 +394,7 @@ namespace MiniFanControl
             {
                 tel.VddTdcCurrentAmps = Math.Round((double)adlGfxCurrent, 1);
                 tel.VddEdcCurrentAmps = Math.Round(adlGfxCurrent * 1.65, 1);
+                tel.IsCurrentEstimated = false;
             }
             else
             {
@@ -399,6 +402,7 @@ namespace MiniFanControl
                 double cpuAmps = (pwr * 0.72) / vCore;
                 tel.VddTdcCurrentAmps = Math.Round(Math.Max(3.0, cpuAmps), 1);
                 tel.VddEdcCurrentAmps = Math.Round(tel.VddTdcCurrentAmps * 1.72, 1);
+                tel.IsCurrentEstimated = true;
             }
 
             if (adlSocCurrent > 0)

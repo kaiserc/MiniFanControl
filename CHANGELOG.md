@@ -4,6 +4,21 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [1.9.6] - 2026-12-31
+
+### 🛡️ Estimated TDC/EDC Provenance, 717-Key Tray/Banner Localization & Widened CI Audit, EC Drop-Storm Backoff & Pop-Out Discoverability
+- **Model-Derived vs. Hardware-Measured `TDC`/`EDC` Provenance (`Hardware/AmdSmuSiliconSensor.cs`, `Core/FanStatus.cs`, `Hardware/HardwareBackend.cs`, `Ui/DashboardTelemetryPresenter.cs`, `Ui/LiveSensorsRowBuilder.cs`, Test #233)**:
+  - Added `AmdSmuTelemetry.IsCurrentEstimated` / `FanStatus.IsVrmCurrentEstimated` distinguishing direct SMU PM Table & ADL2 current readings (`false`) from Ohm's-law SVI3 model fallback (`true`).
+  - Explicitly tags model-derived currents across the `POWER` tile (`TDC ~47A • EDC ~80.8A [Est]`), hover tooltip (`~47.0 A / ~80.8 A [Est]`), and HWiNFO64-style `Live Sensors` table (`CPU TDC Current (Est)` / `CPU EDC Current (Est)` with `~` prefix) while keeping direct hardware readings untagged.
+- **Localized Safety Tray Alerts, Banners & Widened CI Localization Audit (`Ui/MainForm*.cs`, `Ui/EcDifferentialScannerForm.cs`, `scripts/audit-loc-strings.ps1`, `lang/*.json`, Test #233)**:
+  - Localized all minimized safety tray alerts (`tripwire`, `safety_alert`, `failsafe`, `calibration`, default balloon title) plus 20 newly surfaced `string.Format(...)` safety banners, anti-cheat pause notices, EC scanner status lines, and confirmation messages across `lang/template.json` and all **6 shipped language packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`)** — reaching **717/717 keys (100.0% parity)**.
+  - Widened `scripts/audit-loc-strings.ps1` to scan `NotifySafetyTrayAlertIfMinimized(...)` (single- and multi-line), `ShowBalloonTip(...)`, `BalloonTipTitle`/`BalloonTipText`, and `.Text = string.Format("...", ...)` assignments so notification/banner literals can no longer slip past CI.
+- **ACPI EC Manual-Drop Tug-of-War Backoff (`Core/SafetyPolicy.cs`, `Core/FanControllerService.cs`, Test #233)**:
+  - Added `SafetyPolicy.EcManualDropMaxConsecutiveReasserts` (`5`) and `EcManualDropBackoffCooldown` (`30 s`) with `FanControllerService.EvaluateEcManualDropReassert()`: sporadic EC manual-bit drops still self-heal immediately on tick 1, while persistent EC firmware force-drops back off cleanly for 30 s after 5 consecutive re-asserts instead of creating an endless write tug-of-war (with the ≥90 °C emergency tripwire unaffected).
+- **`Pop Out` Tooltips & `What's New` Discoverability Polish (`Ui/LiveSensorsTableControl.cs`, `Ui/LiveTelemetryCanvas.cs`, `Ui/LivePerformanceCanvas.cs`, `Ui/MainForm.MenusAndTray.cs`, `Ui/DashboardSessionPresenter.cs`, Test #233)**:
+  - Added localized hover tooltips on all `Pop Out` / `Dock` buttons, chart pills, and `Tools & Drivers` menu items noting that detached monitors stay live even while the main window is minimized or in the system tray, and refreshed `What's New` copy with minimized pop-outs, bracketed per-core boost clocks, and Strix Point RAPL reconciliation.
+  - Expanded automated self-tests from 232 to **233/233 passing** (`0 warnings, 0 errors` across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`).
+
 ## [1.9.5] - 2026-12-31
 
 ### 🛡️ Strix Point Telemetry & EC Reliability, Live Pop-Outs When Minimized, 4K High-DPI Clamping, Read-Only SMN Tctl Priority & 681-Key CI-Gated Localization

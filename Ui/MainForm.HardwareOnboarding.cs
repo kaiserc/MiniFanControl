@@ -39,7 +39,7 @@ namespace MiniFanControl
             UpdateReadOnlyUiState();
             SaveSettings();
             RebuildDriversMenu();
-            _statusBarLabel.Text = string.Format("✓ Profile: {0}", _sysInfo.MatchedProfile.DisplayName);
+            _statusBarLabel.Text = Loc.F("Status_ActiveProfile", "✓ Profile: {0}", _sysInfo.MatchedProfile.DisplayName);
             RefreshStatus();
         }
 
@@ -323,7 +323,7 @@ namespace MiniFanControl
                 UpdateReadOnlyUiState();
                 ApplyFanLayoutMode();
                 RebuildDriversMenu();
-                _statusBarLabel.Text = string.Format("✓ Authorized Profile: {0} (SHA-256 + DMI bound)", authed.DisplayName);
+                _statusBarLabel.Text = Loc.F("Status_AuthorizedProfile", "✓ Authorized Profile: {0} (SHA-256 + DMI bound)", authed.DisplayName);
                 RefreshStatus();
             }
         }

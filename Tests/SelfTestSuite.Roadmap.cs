@@ -8561,6 +8561,120 @@ namespace MiniFanControl
             Check(strixRel232Ok,
                 "Strix Point Bracketed APERF/MPERF Spike Guard, APU RAPL/TDC Reconciliation & EC Manual-Drop Self-Healing",
                 strixRel232Detail);
+
+            // 233. v1.9.5 Review Polish: Estimated TDC/EDC Provenance, EC Manual-Drop Tug-of-War Backoff, Localized Tray Alerts & Pop-Out Tooltips
+            bool rev233Ok = false;
+            string rev233Detail = "";
+            try
+            {
+                // A. Model-derived vs direct SMU/ADL TDC & EDC provenance across AmdSmuSiliconSensor, Power tile, tooltip & Sensors table
+                AmdSmuTelemetry modeledSmu = AmdSmuSiliconSensor.Sample(75, 4520, 2800, 1150, 1850, 0, 0, true, false);
+                AmdSmuTelemetry measuredSmu = AmdSmuSiliconSensor.Sample(54, 4200, 2800, 1120, 1850, 38, 12, true, false);
+
+                FanStatus estSt = new FanStatus
+                {
+                    IsDiscreteGpu = false,
+                    ApuPowerWatts = 74,
+                    CpuPackagePowerWatts = 75,
+                    GfxPowerWatts = 4,
+                    VddTdcCurrentAmps = modeledSmu.VddTdcCurrentAmps,
+                    VddEdcCurrentAmps = modeledSmu.VddEdcCurrentAmps,
+                    SocTdcCurrentAmps = modeledSmu.SocTdcCurrentAmps,
+                    SocEdcCurrentAmps = modeledSmu.SocEdcCurrentAmps,
+                    VddTdcLimitAmps = 65,
+                    IsVrmCurrentEstimated = modeledSmu.IsCurrentEstimated,
+                    VrmTemp = 76
+                };
+                FanStatus measSt = estSt;
+                measSt.VddTdcCurrentAmps = measuredSmu.VddTdcCurrentAmps;
+                measSt.VddEdcCurrentAmps = measuredSmu.VddEdcCurrentAmps;
+                measSt.IsVrmCurrentEstimated = measuredSmu.IsCurrentEstimated;
+
+                ThemePalette pal233 = ThemePalette.Resolve(ThemePreference.StandbyOled, false);
+                TelemetryTileViewModel estTile = DashboardTelemetryPresenter.BuildPowerTile(estSt, null, false, false, pal233.Text);
+                TelemetryTileViewModel measTile = DashboardTelemetryPresenter.BuildPowerTile(measSt, null, false, false, pal233.Text);
+                string estTip = estSt.FormatPowerTooltip(null);
+                string measTip = measSt.FormatPowerTooltip(null);
+
+                SensorsTableContext ctx233 = new SensorsTableContext { CpuTitle = "Ryzen AI 9 HX PRO 370" };
+                List<SensorRow> estRows = new List<SensorRow>();
+                List<SensorRow> measRows = new List<SensorRow>();
+                LiveSensorsRowBuilder.PopulateRows(estRows, estSt, null, ctx233, false, "TDC", null, null, false);
+                LiveSensorsRowBuilder.PopulateRows(measRows, measSt, null, ctx233, false, "TDC", null, null, false);
+                bool estRowTagged = false;
+                for (int r = 0; r < estRows.Count; r++)
+                    if (estRows[r].Name == "CPU TDC Current (Est)" && estRows[r].Current.StartsWith("~")) estRowTagged = true;
+                bool measRowClean = false;
+                for (int r = 0; r < measRows.Count; r++)
+                    if (measRows[r].Name == "CPU TDC Current" && !measRows[r].Current.StartsWith("~")) measRowClean = true;
+
+                bool estCurrentOk = modeledSmu.IsCurrentEstimated && !measuredSmu.IsCurrentEstimated
+                    && estTile.Detail2.Contains("[Est]") && estTile.Detail2.Contains("TDC ~")
+                    && !measTile.Detail2.Contains("[Est]") && measTile.Detail2.Contains("TDC 38")
+                    && estTip.Contains("[Est]") && !measTip.Contains("[Est]")
+                    && estRowTagged && measRowClean;
+
+                // B. EC manual-drop self-heal tug-of-war backoff (pure state machine + end-to-end FanControllerService)
+                int dropCnt = 0;
+                DateTime backoffUntil = DateTime.MinValue;
+                DateTime t0 = new DateTime(2026, 12, 31, 22, 0, 0, DateTimeKind.Utc);
+                bool reasserts1To5Ok = true;
+                for (int k = 0; k < SafetyPolicy.EcManualDropMaxConsecutiveReasserts; k++)
+                {
+                    bool eb;
+                    if (!FanControllerService.EvaluateEcManualDropReassert(false, t0.AddSeconds(k), ref dropCnt, ref backoffUntil, out eb) || eb)
+                        reasserts1To5Ok = false;
+                }
+                bool enteredBackoffOn6;
+                bool reassert6 = FanControllerService.EvaluateEcManualDropReassert(false, t0.AddSeconds(5), ref dropCnt, ref backoffUntil, out enteredBackoffOn6);
+                bool ebDuring;
+                bool reassertDuring = FanControllerService.EvaluateEcManualDropReassert(false, t0.AddSeconds(15), ref dropCnt, ref backoffUntil, out ebDuring);
+                bool ebAfter;
+                bool reassertAfter = FanControllerService.EvaluateEcManualDropReassert(false, t0.AddSeconds(40), ref dropCnt, ref backoffUntil, out ebAfter);
+                bool ebHonored;
+                FanControllerService.EvaluateEcManualDropReassert(true, t0.AddSeconds(41), ref dropCnt, ref backoffUntil, out ebHonored);
+                bool backoffMathOk = reasserts1To5Ok && !reassert6 && enteredBackoffOn6 && !reassertDuring && reassertAfter && dropCnt == 0 && backoffUntil == DateTime.MinValue;
+
+                bool svcBackoffOk = false;
+                DeviceProfile k8p233 = DeviceProfile.FindProfile("ryzen-hx370-ec");
+                HardwareBackend ecFightHw = new HardwareBackend(k8p233);
+                ecFightHw.EnableSimulationMode();
+                ecFightHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                CurvePoint[] pts233 = new CurvePoint[] { new CurvePoint(40, 25), new CurvePoint(76, 75), new CurvePoint(90, 100) };
+                FanCurveProfile curve233 = new FanCurveProfile("FightTest", false, -1, pts233, pts233);
+                FanCurveProfile[] builtIns233 = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts233, pts233) };
+                using (FanControllerService svc233 = new FanControllerService(ecFightHw, null, builtIns233, false))
+                {
+                    svc233.ApuProfile = curve233;
+                    svc233.SysProfile = curve233;
+                    svc233.EvaluateAndApplyFanProfiles(76);
+                    int healedCount = 0;
+                    for (int k = 0; k < SafetyPolicy.EcManualDropMaxConsecutiveReasserts; k++)
+                    {
+                        ecFightHw.SetFan(1, 0);
+                        svc233.SetInitialStatus(ecFightHw.GetStatus());
+                        if (svc233.EvaluateAndApplyFanProfiles(76)) healedCount++;
+                    }
+                    // 6th consecutive forced drop enters backoff and stops fighting EC firmware
+                    ecFightHw.SetFan(1, 0);
+                    svc233.SetInitialStatus(ecFightHw.GetStatus());
+                    bool wroteOn6th = svc233.EvaluateAndApplyFanProfiles(76);
+                    svcBackoffOk = (healedCount == SafetyPolicy.EcManualDropMaxConsecutiveReasserts)
+                        && !wroteOn6th && svc233.IsApuEcDropBackoffActive;
+                }
+
+                // C. What's New pop-out minimized + Strix Point discoverability polish
+                string wnBody = DashboardSessionPresenter.BuildWhatsNewBody("1.9.5", false);
+                bool discover233Ok = wnBody.Contains("minimized") && wnBody.Contains("Strix Point RAPL") && wnBody.Contains("bracketed");
+
+                rev233Ok = estCurrentOk && backoffMathOk && svcBackoffOk && discover233Ok;
+                rev233Detail = string.Format("EstCurr={0}(tile={1}), BackoffMath={2}, SvcBackoff={3}, Discover={4}",
+                    estCurrentOk, estTile.Detail2, backoffMathOk, svcBackoffOk, discover233Ok);
+            }
+            catch (Exception ex) { rev233Detail = ex.Message; }
+            Check(rev233Ok,
+                "v1.9.5 Review Polish: Estimated TDC/EDC Provenance, EC Drop-Storm Backoff & Pop-Out Discoverability",
+                rev233Detail);
         }
     }
 }

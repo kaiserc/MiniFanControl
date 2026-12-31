@@ -88,7 +88,7 @@ namespace MiniFanControl
         private const int HOTKEY_LOCK_OSD   = 9003;
         private const int HOTKEY_RESET_AUTO = 9004;
 
-        public const string APP_VERSION         = "1.9.5";
+        public const string APP_VERSION         = "1.9.6";
         public const string SCHTASK_NAME        = "MiniFanControl_Autostart";
         public const string URL_GMKTEC_DRIVERS  = "https://www.gmktec.com/pages/drivers-and-software";
         public const string URL_AMD_DRIVERS     = "https://www.amd.com/en/support/download/drivers.html";
@@ -262,7 +262,7 @@ namespace MiniFanControl
                     : ((_gpuTrayIcon != null && _gpuTrayIcon.Visible) ? _gpuTrayIcon : null);
                 if (targetIcon != null)
                 {
-                    targetIcon.ShowBalloonTip(5000, title ?? "MiniFanControl Safety Alert", message ?? "", icon);
+                    targetIcon.ShowBalloonTip(5000, title ?? Loc.T("TrayAlert_DefaultTitle", "MiniFanControl Safety Alert"), message ?? "", icon);
                 }
             }
             catch { }
@@ -758,7 +758,7 @@ namespace MiniFanControl
                     if (_emergencyThermalActive)
                     {
                         _statusBarLabel.ForeColor = CurrentPalette.Warning;
-                        _statusBarLabel.Text = string.Format("⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
+                        _statusBarLabel.Text = Loc.F("Status_ThermalThrottling", "⚠ Thermal Throttling (CPU {0}{1}) — Fans at 100%",
                             TelemetrySessionStats.ToDisplayTemp(_lastStatus.CpuTemp, _useFahrenheit),
                             TelemetrySessionStats.TempUnit(_useFahrenheit));
                     }
@@ -905,7 +905,7 @@ namespace MiniFanControl
                             _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
                             _statusBarLabel.Text = "⚠️ " + alertMsg;
                         }
-                        NotifySafetyTrayAlertIfMinimized("safety_alert", "MiniFanControl — Safety Alert", alertMsg, ToolTipIcon.Warning, 60);
+                        NotifySafetyTrayAlertIfMinimized("safety_alert", Loc.T("TrayAlert_SafetyTitle", "MiniFanControl — Safety Alert"), alertMsg, ToolTipIcon.Warning, 60);
                     }));
                 }
                 catch { }
@@ -929,13 +929,13 @@ namespace MiniFanControl
                         {
                             if (_errorBanner != null)
                             {
-                                _errorBanner.Text = string.Format("⚠️ Hardware Write Failure: {0} (Attempt {1})", detail, fails);
+                                _errorBanner.Text = Loc.F("Banner_HwWriteFailure", "⚠️ Hardware Write Failure: {0} (Attempt {1})", detail, fails);
                                 _errorBanner.Visible = true;
                             }
                             if (_statusBarLabel != null)
                             {
                                 _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-                                _statusBarLabel.Text = string.Format("⚠️ Hardware write rejected ({0} retries)", fails);
+                                _statusBarLabel.Text = Loc.F("Status_HwWriteRejected", "⚠️ Hardware write rejected ({0} retries)", fails);
                             }
                         }
                     }));
@@ -954,7 +954,7 @@ namespace MiniFanControl
                     {
                         if (_errorBanner != null)
                         {
-                            _errorBanner.Text = string.Format("CRITICAL: {0} consecutive hardware write failures. Safety failsafe engaged: BIOS Auto restored and manual writes latched read-only.", fails);
+                            _errorBanner.Text = Loc.F("Banner_CriticalFailsafe", "CRITICAL: {0} consecutive hardware write failures. Safety failsafe engaged: BIOS Auto restored and manual writes latched read-only.", fails);
                             _errorBanner.Visible = true;
                         }
                         if (_statusBarLabel != null)
@@ -964,8 +964,8 @@ namespace MiniFanControl
                         }
                         NotifySafetyTrayAlertIfMinimized(
                             "failsafe",
-                            "MiniFanControl — Failsafe Engaged",
-                            string.Format("{0} consecutive hardware write failures. BIOS Auto restored and fan control latched read-only.", fails),
+                            Loc.T("TrayAlert_FailsafeTitle", "MiniFanControl — Failsafe Engaged"),
+                            Loc.F("TrayAlert_FailsafeMsg", "{0} consecutive hardware write failures. BIOS Auto restored and fan control latched read-only.", fails),
                             ToolTipIcon.Error,
                             120);
                     }));
@@ -1049,7 +1049,7 @@ namespace MiniFanControl
             if (_statusBarLabel != null)
             {
                 double hz = 1000.0 / ms;
-                _statusBarLabel.Text = string.Format("✓ Data sampling rate set to {0} ms ({1:0.0} Hz / {2:0.00}s)", ms, hz, ms / 1000.0);
+                _statusBarLabel.Text = Loc.F("Status_SamplingRateSet", "✓ Data sampling rate set to {0} ms ({1:0.0} Hz / {2:0.00}s)", ms, hz, ms / 1000.0);
             }
         }
 
