@@ -906,7 +906,7 @@ namespace MiniFanControl
                     {
                         if (_errorBanner != null && !string.IsNullOrEmpty(alertMsg))
                         {
-                            _errorBanner.Text = "⚠️ Safety Alert: " + alertMsg;
+                            _errorBanner.Text = Loc.F("Banner_SafetyAlert", "⚠️ Safety Alert: {0}", alertMsg);
                             _errorBanner.Visible = true;
                         }
                         if (_statusBarLabel != null && !string.IsNullOrEmpty(alertMsg))
@@ -1145,12 +1145,12 @@ namespace MiniFanControl
             {
                 if (_errorBanner != null)
                 {
-                    _errorBanner.Text = "⚠ Settings save failed: " + saveErr;
+                    _errorBanner.Text = Loc.F("Banner_SettingsSaveFailed", "⚠ Settings save failed: {0}", saveErr);
                     _errorBanner.Visible = true;
                 }
                 if (_statusBarLabel != null)
                 {
-                    _statusBarLabel.Text = "⚠ Settings could not be saved securely";
+                    _statusBarLabel.Text = Loc.T("Status_SettingsSaveFailed", "⚠ Settings could not be saved securely");
                 }
             }
             if (!_isUnitTest && (_servicePausedByGui || _serviceResumeOnExit || WindowsServiceHost.IsServiceInstalled()))
@@ -1388,7 +1388,7 @@ namespace MiniFanControl
                     bool removed = AutostartTaskManager.DisableAllAutostart(SCHTASK_NAME, path, legacyPath, out disableErr);
                     if (!removed && AutostartTaskManager.IsTaskRegistered(SCHTASK_NAME))
                     {
-                        _errorBanner.Text = "⚠ Run MiniFanControl as Administrator to remove the elevated Scheduled Task (" + (disableErr ?? "Access denied") + ")";
+                        _errorBanner.Text = Loc.F("Banner_AutostartAdminRemove", "⚠ Run MiniFanControl as Administrator to remove the elevated Scheduled Task ({0})", disableErr ?? "Access denied");
                         _errorBanner.Visible = true;
                     }
                     else
@@ -1399,7 +1399,7 @@ namespace MiniFanControl
             }
             catch (Exception ex)
             {
-                _errorBanner.Text = "⚠ Autostart error: " + ex.Message;
+                _errorBanner.Text = Loc.F("Banner_AutostartError", "⚠ Autostart error: {0}", ex.Message);
                 _errorBanner.Visible = true;
             }
         }

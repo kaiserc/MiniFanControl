@@ -42,7 +42,7 @@ namespace MiniFanControl
                 {
                     sfd.Filter = "CSV Files (*.csv)|*.csv|JSON Lines (*.jsonl)|*.jsonl|All Files (*.*)|*.*";
                     sfd.FileName = string.Format("MiniFanControl-Telemetry-{0:yyyyMMdd-HHmmss}.csv", DateTime.Now);
-                    sfd.Title = "Export Session Telemetry (CSV / JSONL)";
+                    sfd.Title = Loc.T("Dlg_ExportTelemetryTitle", "Export Session Telemetry (CSV / JSONL)");
                     if (sfd.ShowDialog(this) == DialogResult.OK)
                     {
                         bool isJsonl = sfd.FileName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase);
@@ -105,13 +105,13 @@ namespace MiniFanControl
                         {
                             sfd.Filter = "Text Report (*.txt)|*.txt|JSON Summary (*.json)|*.json|Markdown (*.md)|*.md|All Files (*.*)|*.*";
                             sfd.FileName = string.Format("MiniFanControl-SessionSummary-{0:yyyyMMdd-HHmmss}.txt", DateTime.Now);
-                            sfd.Title = "Save Gaming & Thermal Session Summary";
+                            sfd.Title = Loc.T("Dlg_SaveSessionSummaryTitle", "Save Gaming & Thermal Session Summary");
                             if (sfd.ShowDialog(this) == DialogResult.OK)
                             {
                                 if (_sessionStats.ExportSessionSummary(sfd.FileName, sysSummary, _useFahrenheit))
                                 {
                                     if (_statusBarLabel != null)
-                                        _statusBarLabel.Text = "✓ Saved session summary: " + Path.GetFileName(sfd.FileName);
+                                        _statusBarLabel.Text = Loc.F("Status_SavedSessionSummary", "✓ Saved session summary: {0}", Path.GetFileName(sfd.FileName));
                                 }
                                 else
                                 {
@@ -259,7 +259,7 @@ namespace MiniFanControl
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not open browser link:\n" + url + "\n\n" + ex.Message,
+                MessageBox.Show(Loc.F("Msg_OpenLinkFailed", "Could not open browser link:\n{0}\n\n{1}", url, ex.Message),
                     "MiniFanControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -344,7 +344,7 @@ namespace MiniFanControl
 
                 using (SaveFileDialog sfd = new SaveFileDialog())
                 {
-                    sfd.Title = "Export Fan Curve to Versioned JSON";
+                    sfd.Title = Loc.T("Dlg_ExportCurveJsonTitle", "Export Fan Curve to Versioned JSON");
                     sfd.Filter = "MiniFanControl Curve JSON (*.json)|*.json|All Files (*.*)|*.*";
                     sfd.DefaultExt = "json";
                     sfd.FileName = CurvePresetSerializer.BuildSuggestedFileName(cur.Name);
@@ -356,7 +356,7 @@ namespace MiniFanControl
                         return;
 
                     File.WriteAllText(sfd.FileName, json, Encoding.UTF8);
-                    _statusBarLabel.Text = "✓ Exported curve '" + cur.Name + "' -> " + Path.GetFileName(sfd.FileName);
+                    _statusBarLabel.Text = Loc.F("Status_ExportedCurveJson", "✓ Exported curve '{0}' -> {1}", cur.Name, Path.GetFileName(sfd.FileName));
                     MessageBox.Show(this,
                         "Exported versioned fan curve JSON (schemaVersion 1):\n\n" + sfd.FileName +
                         "\n\nYou can share this file in profiles/curves/ or GitHub Discussions — importing on another Mini PC automatically clamps points to that machine's calibrated anti-stall floor.",
@@ -375,7 +375,7 @@ namespace MiniFanControl
             {
                 using (OpenFileDialog ofd = new OpenFileDialog())
                 {
-                    ofd.Title = "Import Fan Curve from Versioned JSON";
+                    ofd.Title = Loc.T("Dlg_ImportCurveJsonTitle", "Import Fan Curve from Versioned JSON");
                     ofd.Filter = "MiniFanControl Curve JSON (*.json)|*.json|All Files (*.*)|*.*";
                     string curvesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profiles", "curves");
                     if (Directory.Exists(curvesDir))
@@ -426,7 +426,7 @@ namespace MiniFanControl
                         PopulateCustomCombo();
                     SaveSettings();
                     RebuildDriversMenu();
-                    _statusBarLabel.Text = "✓ Imported curve '" + imported.Name + "' from JSON!";
+                    _statusBarLabel.Text = Loc.F("Status_ImportedCurveJson", "✓ Imported curve '{0}' from JSON!", imported.Name);
                 }
             }
             catch (Exception ex)
@@ -442,7 +442,7 @@ namespace MiniFanControl
                 FanCurveProfile cur = GetSelectedTabProfile();
                 string curveStr = cur.Name + "|" + FormatPointList(cur.ApuPoints) + "|" + FormatPointList(cur.SysPoints);
                 Clipboard.SetText(curveStr);
-                _statusBarLabel.Text = "✓ Copied curve profile '" + cur.Name + "' to clipboard!";
+                _statusBarLabel.Text = Loc.F("Status_CopiedCurveProfile", "✓ Copied curve profile '{0}' to clipboard!", cur.Name);
                 MessageBox.Show(this,
                     "Active curve snippet copied to clipboard:\n\n" + curveStr +
                     "\n\nYou can share this snippet in GitHub Discussions or Discord with other Mini PC owners!",
@@ -506,7 +506,7 @@ namespace MiniFanControl
                 }
                 SaveSettings();
                 RebuildDriversMenu();
-                _statusBarLabel.Text = "✓ Imported custom curve '" + imported.Name + "'!";
+                _statusBarLabel.Text = Loc.F("Status_ImportedCustomCurve", "✓ Imported custom curve '{0}'!", imported.Name);
                 MessageBox.Show(this, "Successfully imported and applied custom curve:\n" + imported.Name, "Curve Imported", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)

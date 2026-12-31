@@ -509,7 +509,7 @@ namespace MiniFanControl
             if (_activeReport == null) return;
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
-                sfd.Title = "Save EC Motherboard Differential Report";
+                sfd.Title = Loc.T("EcScan_DlgSaveReportTitle", "Save EC Motherboard Differential Report");
                 sfd.Filter = "Text Files (*.txt)|*.txt|All Files (*.*)|*.*";
                 sfd.FileName = string.Format("MiniFanControl-EC-Diff-{0:yyyyMMdd-HHmmss}.txt", DateTime.Now);
                 if (sfd.ShowDialog(this) == DialogResult.OK)
@@ -627,7 +627,7 @@ namespace MiniFanControl
                 DeviceProfile custom = DeviceProfile.CreateFromDiffReport(_activeReport, _sysInfo);
                 using (SaveFileDialog sfd = new SaveFileDialog())
                 {
-                    sfd.Title = "Export Device Profile JSON";
+                    sfd.Title = Loc.T("EcScan_DlgExportJsonTitle", "Export Device Profile JSON");
                     sfd.Filter = "JSON Profile (*.json)|*.json|All Files (*.*)|*.*";
                     sfd.FileName = "custom-profile.json";
                     if (sfd.ShowDialog(this) == DialogResult.OK)

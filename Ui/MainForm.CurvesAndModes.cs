@@ -612,7 +612,7 @@ namespace MiniFanControl
                 RefreshStatus();
                 if (_statusBarLabel != null)
                 {
-                    _statusBarLabel.Text = "✓ Reset protected example curve to factory defaults: " + selected.Name;
+                    _statusBarLabel.Text = Loc.F("Status_ResetExampleCurve", "✓ Reset protected example curve to factory defaults: {0}", selected.Name);
                 }
                 return;
             }

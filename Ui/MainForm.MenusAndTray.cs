@@ -1261,7 +1261,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Stop fan calibration before modifying kernel drivers";
+                    _statusBarLabel.Text = Loc.T("Status_CalibStopDrivers", "↻ Stop fan calibration before modifying kernel drivers");
                 return;
             }
             using (KernelDriverDialog dlg = new KernelDriverDialog(
@@ -1354,7 +1354,7 @@ namespace MiniFanControl
                 RebuildDriversMenu();
                 if (_statusBarLabel != null)
                 {
-                    _statusBarLabel.Text = "✓ Background Service installed — close GUI whenever you're ready to hand control to the service";
+                    _statusBarLabel.Text = Loc.T("Status_ServiceInstalled", "✓ Background Service installed — close GUI whenever you're ready to hand control to the service");
                 }
 
                 DialogResult closeNow = MessageBox.Show(this,
@@ -1394,7 +1394,7 @@ namespace MiniFanControl
                     RebuildDriversMenu();
                     if (_statusBarLabel != null)
                     {
-                        _statusBarLabel.Text = "✓ Background Service uninstalled (interactive GUI mode active)";
+                        _statusBarLabel.Text = Loc.T("Status_ServiceUninstalled", "✓ Background Service uninstalled (interactive GUI mode active)");
                     }
                     MessageBox.Show(this, msg, "Background Service Mode", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }

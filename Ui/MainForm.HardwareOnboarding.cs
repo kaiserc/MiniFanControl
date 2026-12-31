@@ -139,7 +139,7 @@ namespace MiniFanControl
                     ThemePalette pal = CurrentPalette;
                     using (Form progDlg = new Form())
                     {
-                        progDlg.Text = "Safe Super I/O Pairing";
+                        progDlg.Text = Loc.T("Dlg_SafeSuperIoPairingTitle", "Safe Super I/O Pairing");
                         progDlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                         progDlg.ControlBox = false;
                         progDlg.MaximizeBox = false;
