@@ -666,7 +666,7 @@ namespace MiniFanControl
         {
             Font f = highlighted ? PillFontBold : PillFontReg;
             Size sz = TextRenderer.MeasureText(g, text ?? "", f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-            return sz.Width + DpiScaler.Scale(12, sc);
+            return sz.Width + DpiScaler.Scale(9, sc);
         }
 
         private void DrawLegendPillAt(Graphics g, int idx, int x, int y, int w, int h, float sc, string text, Color seriesColor, bool active, bool highlighted)
@@ -705,7 +705,7 @@ namespace MiniFanControl
                 text = "○" + text.Substring(1);
             int w = MeasurePillWidth(g, text, highlighted, sc);
             int padEdge = DpiScaler.Scale(6, sc);
-            int pillGap = DpiScaler.Scale(5, sc);
+            int pillGap = DpiScaler.Scale(3, sc);
 
             // If pill exceeds row boundary (action buttons on row 1, or right edge on row 2), wrap to row 2
             int limit = (curY == row1Y) ? actionRightLimit : (Width - DpiScaler.Scale(10, sc));
@@ -826,8 +826,8 @@ namespace MiniFanControl
             int pillH = MeasurePillHeight(g, sc);
             int row1Y = DpiScaler.Scale(5, sc);
             int row2Y = row1Y + pillH + DpiScaler.Scale(4, sc);
-            int pillGap = DpiScaler.Scale(4, sc);
-            int groupGap = DpiScaler.Scale(8, sc);
+            int pillGap = DpiScaler.Scale(3, sc);
+            int groupGap = DpiScaler.Scale(6, sc);
 
             bool isAllPreset = ShowCpu && ShowGpu && ShowRam && ShowNvme && ShowPower && ShowApuRpm && (!HasDualFans || ShowSysRpm);
             bool isTempsPreset = ShowCpu && ShowGpu && ShowRam && ShowNvme && !ShowPower && !ShowApuRpm && !ShowSysRpm;
@@ -1489,6 +1489,26 @@ namespace MiniFanControl
                 string suffix = s.Substring(8).Trim();
                 if (!string.IsNullOrEmpty(suffix)) return "Aux " + suffix;
             }
+            if (s.StartsWith("SYS FAN ", StringComparison.OrdinalIgnoreCase))
+            {
+                string suffix = s.Substring(8).Trim();
+                if (!string.IsNullOrEmpty(suffix)) return ShortenChannelTag("Sys", suffix);
+            }
+            if (s.StartsWith("SYS_FAN", StringComparison.OrdinalIgnoreCase) && s.Length > 7)
+            {
+                string suffix = s.Substring(7).Trim('_', ' ');
+                if (!string.IsNullOrEmpty(suffix)) return ShortenChannelTag("Sys", suffix);
+            }
+            if (s.StartsWith("CHA FAN ", StringComparison.OrdinalIgnoreCase))
+            {
+                string suffix = s.Substring(8).Trim();
+                if (!string.IsNullOrEmpty(suffix)) return ShortenChannelTag("Cha", suffix);
+            }
+            if (s.StartsWith("CHA_FAN", StringComparison.OrdinalIgnoreCase) && s.Length > 7)
+            {
+                string suffix = s.Substring(7).Trim('_', ' ');
+                if (!string.IsNullOrEmpty(suffix)) return ShortenChannelTag("Cha", suffix);
+            }
             if (s.EndsWith(" FAN", StringComparison.OrdinalIgnoreCase) && s.Length > 4)
             {
                 s = s.Substring(0, s.Length - 4).TrimEnd();
@@ -1498,6 +1518,19 @@ namespace MiniFanControl
                 s = s.Substring(0, 8).TrimEnd(' ', '/', '-', '•');
             }
             return string.IsNullOrEmpty(s) ? ("F" + fanId) : s;
+        }
+
+        private static string ShortenChannelTag(string prefix, string suffix)
+        {
+            string combined = prefix + " " + suffix;
+            if (combined.Length <= 8) return combined;
+            int idx = suffix.IndexOf('_');
+            if (idx > 0)
+            {
+                string head = prefix + " " + suffix.Substring(0, idx);
+                if (head.Length <= 8) return head;
+            }
+            return combined.Substring(0, 8).TrimEnd(' ', '_', '/', '-', '•');
         }
     }
 

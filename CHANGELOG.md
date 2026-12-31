@@ -4,6 +4,21 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [1.9.3] - 2026-12-31
+
+### 🖥️ Nuvoton `NCT6687D-R` eSIO 1-RPM & Multi-Sensor Fix, Zero-WMI SMBIOS DDR5 Speed Isolation, Desktop Polish & 116-Model / 33-Brand Hardware Matrix
+- **Nuvoton `NCT6687D` / `NCT6687D-R` eSIO Page-Latching Fix (`Hardware/HardwareBackend.Nuvoton.cs`, Test #227)**:
+  - Fixed `ReadNuvotonEsioPortWord()` and `ReadNuvotonTemperatures()` holding `PagePort` open across consecutive `idxPort` reads without releasing `0xFF`, restoring independent **`CHASSIS` (`0x102`) / `VRM MOS` (`0x104`) / `PCH` (`0x106`) / `CPU Socket` (`0x108`)** temperatures, true **1-RPM fan tachometers** (eliminating `257`-RPM / `0x0101` stair-stepping), and true **12-bit ATX `+12V`/`+5V`/`+3.3V`/`Vcore`** voltage rail precision (live-verified on MSI MAG X870E TOMAHAWK WIFI + Ryzen 7 9800X3D + Radeon RX 9070).
+- **Zero-WMI SMBIOS Type 17 DDR5 Speed & FCLK Isolation (`Hardware/Ddr5SpdSensor.cs`, `Core/FanStatus.cs`, `Hardware/HardwareBackend.cs`, `Ui/LiveTelemetryCanvas.cs`, Test #227)**:
+  - Parses SMBIOS Type 17 `Configured Memory Speed` (`0x20`, fallback rated `Speed` `0x15`) directly via `GetSystemFirmwareTable('RSMB', 0)` and isolates `RAM (DDR5)` speed and Ryzen `FCLK` from discrete-GPU `ADL_PMLOG_CLK_MEMCLK` VRAM clocks while preserving APU fallback.
+- **Desktop Auto-Tune Labels, APU-Only ATX Chassis Thresholds & Compact Live Trend Pills (`Curves/CurvePoint.cs`, `Ui/MainForm.CurvesAndModes.cs`, `Ui/LiveSensorsRowBuilder.cs`, `Ui/LiveTelemetryCanvas.cs`, Tests #226–#227)**:
+  - Labels desktop Auto-Tune curves as **`Desktop`** instead of Mini PC `35W`/`48W`/`120W` TDP tags; uses explicit `IsDesktopPlatform` for `70°C / 80°C` chassis thresholds (covering APU-only ATX desktops alongside dGPU desktops while preserving `45°C / 55°C` on compact Mini PCs & NAS); shortens numbered desktop fan pills cleanly (`SYS FAN 2 → Sys 2`, `SYS FAN 4 → Sys 4`, `CHA_FAN1 → Cha 1`) and tightens Live Trend pill spacing so `Auto-Zoom` fits cleanly on one row.
+- **Translation Placeholder Gate & Unlock Channel Cap (`Core/Localization.cs`, `Core/HardwareUnlockStore.cs`, Test #226)**:
+  - Added semantic `{0}`/`{1}` format-placeholder validation (`Loc.ValidateFormatPlaceholders`) to `minifan-helper.exe validate-lang` across all 6 shipped language packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`), and capped `HardwareUnlockStore` channel tokens strictly to `1..11`.
+- **Expanded Catalog, Tier 3 Profiles, 116-Model / 33-Brand Forensics Log & CI (`Core/MotherboardSuperIoCatalog.cs`, `profiles/sixunited-axb35-strix-halo.json`, `docs/INSPECTED_HARDWARE_LOG.md`, `HARDWARE_VALIDATION.md`, `.github/workflows/ci.yml`)**:
+  - Expanded `MotherboardSuperIoCatalog` (`Topton`/`CWWK N17` NAS, `Minisforum BD795M`/`AI X1`/`MS-A1/A2`, `BOSGAME`, `MagicNuc`) and `sixunited-axb35-strix-halo.json` (`Morefine H1`, `PELADN YO1`); logged **116 models across 33 brands** (`58/58` Robtech AMD Mini PC teardowns) with observed PCB/fan/IC/BIOS evidence; added `AGENTS.md` and bumped `softprops/action-gh-release` (`3.1.0 → 3.1.1`, PR #15).
+  - Expanded automated regression suite from 225 to **227/227 passing tests** (`0 warnings, 0 errors` across `.NET 4.8`, `.NET 10.0-windows`, and standalone C# 5 `csc.exe`).
+
 ## [1.9.2] - 2026-12-27
 
 ### 🌐 First-Class Korean & 508-Key Full 6-Pack Localization, Sixunited Tier 3 EC Family, Mini PC / MoDT Catalog & Desktop Chassis Thresholds

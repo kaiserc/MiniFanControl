@@ -7986,10 +7986,16 @@ namespace MiniFanControl
                 bool nctChannelsOk = (rCpu == 54 && rAmb == 34 && rVrm == 41 && rPch == 47 && rSock == 49)
                     && (rFan1 == 946 && rFan2 == 620);
 
-                deskTelem227Ok = smbiosSpeedOk && ramIsolationOk && autoLabelOk && nctChannelsOk;
-                deskTelem227Detail = string.Format("Smbios={0}({1}/{2}), RamIso={3}, AutoLbl={4}, Nct={5}(T={6}/{7}/{8}/{9}/{10},RPM={11}/{12})",
+                // E. Desktop Live Trend fan pill shortening preserves channel numbers ("SYS FAN 2" -> "Sys 2", "SYS FAN 4" -> "Sys 4")
+                bool pillLabelsOk = LiveTelemetryCanvas.FormatShortFanPillLabel("SYS FAN 2", 2) == "Sys 2"
+                    && LiveTelemetryCanvas.FormatShortFanPillLabel("SYS FAN 4", 3) == "Sys 4"
+                    && LiveTelemetryCanvas.FormatShortFanPillLabel("CHA_FAN1", 2) == "Cha 1"
+                    && LiveTelemetryCanvas.FormatShortFanPillLabel("SYS_FAN3_PUMP", 4) == "Sys 3";
+
+                deskTelem227Ok = smbiosSpeedOk && ramIsolationOk && autoLabelOk && nctChannelsOk && pillLabelsOk;
+                deskTelem227Detail = string.Format("Smbios={0}({1}/{2}), RamIso={3}, AutoLbl={4}, Nct={5}(T={6}/{7}/{8}/{9}/{10},RPM={11}/{12}), Pills={13}",
                     smbiosSpeedOk, expoMt, fallbackMt, ramIsolationOk, autoLabelOk, nctChannelsOk,
-                    rCpu, rAmb, rVrm, rPch, rSock, rFan1, rFan2);
+                    rCpu, rAmb, rVrm, rPch, rSock, rFan1, rFan2, pillLabelsOk);
             }
             catch (Exception ex) { deskTelem227Detail = ex.Message; }
             Check(deskTelem227Ok,
