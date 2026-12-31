@@ -29,8 +29,10 @@ namespace MiniFanControl
         private static bool _smbusBaseProbed = false;
         private static int _cachedDdrStickCount = 0;
         private static bool? _cachedSmbiosHasDdr4 = null;
+        private static int? _cachedSmbiosRamSpeedMt = null;
         private static bool _ddr4Page0RecoveryAttempted = false;
         internal static bool? SimulatedSmbiosHasDdr4ForTest = null;
+        internal static int? SimulatedSmbiosRamSpeedMtForTest = null;
 
         private static readonly RefreshThrottle _spdDiscoveryThrottle = new RefreshThrottle(TimeSpan.FromSeconds(30), TimeSpan.Zero);
         private static readonly RefreshThrottle _spdThrottleStick0 = new RefreshThrottle(TimeSpan.FromMilliseconds(1500), TimeSpan.Zero);
@@ -59,8 +61,10 @@ namespace MiniFanControl
                 _amdSmbusBase = 0;
                 _discoveredAddrs = null;
                 _cachedSmbiosHasDdr4 = null;
+                _cachedSmbiosRamSpeedMt = null;
                 _ddr4Page0RecoveryAttempted = false;
                 SimulatedSmbiosHasDdr4ForTest = null;
+                SimulatedSmbiosRamSpeedMtForTest = null;
                 _cachedSpd1 = 0;
                 _cachedSpd2 = 0;
                 _cachedSpd1Ok = false;
@@ -832,10 +836,18 @@ namespace MiniFanControl
 
         internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4)
         {
+            int unusedSpeed;
+            ParseSmbiosType17Info(buf, read, out populatedStickCount, out hasDdr4, out unusedSpeed);
+        }
+
+        internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4, out int configuredSpeedMt)
+        {
             populatedStickCount = 0;
             hasDdr4 = false;
+            configuredSpeedMt = 0;
             if (buf == null || read < 8 || buf.Length < read) return;
 
+            int ratedFallbackMt = 0;
             int offset = 8;
             while (offset + 4 < read)
             {
@@ -854,6 +866,20 @@ namespace MiniFanControl
                         {
                             hasDdr4 = true;
                         }
+                        // SMBIOS 2.7+ Configured Memory Speed at offset 0x20 (actual running MT/s, e.g. 6000 for DDR5-6000 EXPO)
+                        if (len >= 0x22 && offset + 0x22 <= read)
+                        {
+                            ushort cfgSpd = (ushort)(buf[offset + 0x20] | (buf[offset + 0x21] << 8));
+                            if (cfgSpd >= 1600 && cfgSpd <= 12800 && cfgSpd > configuredSpeedMt)
+                                configuredSpeedMt = cfgSpd;
+                        }
+                        // SMBIOS 2.3+ rated Speed at offset 0x15 as fallback when Configured Speed is unset
+                        if (len >= 0x17 && offset + 0x17 <= read)
+                        {
+                            ushort ratedSpd = (ushort)(buf[offset + 0x15] | (buf[offset + 0x16] << 8));
+                            if (ratedSpd >= 1600 && ratedSpd <= 12800 && ratedSpd > ratedFallbackMt)
+                                ratedFallbackMt = ratedSpd;
+                        }
                     }
                 }
 
@@ -862,6 +888,9 @@ namespace MiniFanControl
                     offset++;
                 offset += 2;
             }
+
+            if (configuredSpeedMt <= 0 && ratedFallbackMt > 0)
+                configuredSpeedMt = ratedFallbackMt;
         }
 
         internal static bool DetectSmbiosHasDdr4()
@@ -875,6 +904,21 @@ namespace MiniFanControl
             return _cachedSmbiosHasDdr4 ?? false;
         }
 
+        /// <summary>
+        /// Returns the system DRAM transfer rate in MT/s from SMBIOS Type 17 (Configured Memory Speed,
+        /// falling back to rated Speed). Cached after first probe; returns 0 if unavailable.
+        /// </summary>
+        public static int GetConfiguredRamSpeedMt()
+        {
+            if (SimulatedSmbiosRamSpeedMtForTest.HasValue)
+                return SimulatedSmbiosRamSpeedMtForTest.Value;
+            if (_cachedSmbiosRamSpeedMt.HasValue)
+                return _cachedSmbiosRamSpeedMt.Value;
+
+            DetectPhysicalMemoryStickCountFromSmbios();
+            return _cachedSmbiosRamSpeedMt ?? 0;
+        }
+
         private static int DetectPhysicalMemoryStickCountFromSmbios()
         {
             try
@@ -884,6 +928,7 @@ namespace MiniFanControl
                 if (size == 0 || size > 65536)
                 {
                     _cachedSmbiosHasDdr4 = false;
+                    _cachedSmbiosRamSpeedMt = 0;
                     return 0;
                 }
 
@@ -894,8 +939,10 @@ namespace MiniFanControl
                     uint read = GetSystemFirmwareTable(sig, 0, h.AddrOfPinnedObject(), size);
                     int count;
                     bool hasDdr4;
-                    ParseSmbiosType17Info(buf, (int)read, out count, out hasDdr4);
+                    int speedMt;
+                    ParseSmbiosType17Info(buf, (int)read, out count, out hasDdr4, out speedMt);
                     _cachedSmbiosHasDdr4 = hasDdr4;
+                    _cachedSmbiosRamSpeedMt = speedMt;
                     return count;
                 }
                 finally
@@ -906,6 +953,7 @@ namespace MiniFanControl
             catch
             {
                 _cachedSmbiosHasDdr4 = false;
+                _cachedSmbiosRamSpeedMt = 0;
                 return 0;
             }
         }

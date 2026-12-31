@@ -148,9 +148,15 @@ namespace MiniFanControl
                 return 0;
             }
         }
-        public int RamSpeedMhz       // Dual Data Rate (DDR) effective transfer speed (e.g. 5600 MHz / MT/s)
+        public int SystemRamSpeedMt; // Actual system DRAM MT/s from SMBIOS Type 17 (prevents dGPU VRAM clock leakage on desktops)
+        public int RamSpeedMhz       // Dual Data Rate (DDR) effective transfer speed (e.g. 5600 / 6000 MT/s)
         {
-            get { return MemClockMhz * 2; }
+            get
+            {
+                if (SystemRamSpeedMt > 0) return SystemRamSpeedMt;
+                if (IsDiscreteGpu) return 0; // On discrete-GPU desktops, MemClockMhz is dGPU GDDR VRAM clock, not system RAM
+                return MemClockMhz * 2;
+            }
         }
         public double DcInputVolts;  // DC Barrel Jack Input Rail (e.g. 19.0V)
         public bool IsThermalThrottling; // True if AMD HTC or PROCHOT thermal throttle is asserted
@@ -692,13 +698,18 @@ namespace MiniFanControl
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat(Loc.T("Tip_Ram_Title", "System Physical Memory: {0:F1} GB Used / {1:F1} GB Total ({2}% Load)") + "\r\n", RamUsedGb, RamTotalGb, RamLoadPct);
             sb.AppendFormat(Loc.T("Tip_Ram_Avail", "• Available Physical RAM: {0:F1} GB") + "\r\n", Math.Max(0.0, RamTotalGb - RamUsedGb));
-            if (MemClockMhz > 0)
+            int effRamMt = RamSpeedMhz;
+            if (effRamMt > 0)
             {
-                string standard = MemClockMhz >= 3200
-                    ? string.Format("LPDDR5X-{0}", MemClockMhz * 2)
-                    : (MemClockMhz >= 2400 ? string.Format("DDR5-{0}", MemClockMhz * 2) : string.Format("DDR4-{0}", MemClockMhz * 2));
-                sb.AppendFormat(Loc.T("Tip_Ram_Speed", "• Memory Speed (Dual Data Rate): {0} MT/s ({1})") + "\r\n", MemClockMhz * 2, standard);
-                sb.AppendFormat(Loc.T("Tip_Ram_BaseClk", "  - Base Memory Clock (PMLOG_CLK_MEMCLK): {0} MHz (Real MCLK • {1} MT/s Dual Data Rate)") + "\r\n", MemClockMhz, MemClockMhz * 2);
+                int baseMclk = effRamMt / 2;
+                string standard = baseMclk >= 3200
+                    ? string.Format("LPDDR5X-{0}", effRamMt)
+                    : (baseMclk >= 2400 ? string.Format("DDR5-{0}", effRamMt) : string.Format("DDR4-{0}", effRamMt));
+                sb.AppendFormat(Loc.T("Tip_Ram_Speed", "• Memory Speed (Dual Data Rate): {0} MT/s ({1})") + "\r\n", effRamMt, standard);
+                if (!IsDiscreteGpu || SystemRamSpeedMt <= 0)
+                {
+                    sb.AppendFormat(Loc.T("Tip_Ram_BaseClk", "  - Base Memory Clock (PMLOG_CLK_MEMCLK): {0} MHz (Real MCLK • {1} MT/s Dual Data Rate)") + "\r\n", baseMclk, effRamMt);
+                }
             }
             if (DdrStickCount == 2 && DdrTemp1 > 0 && DdrTemp2 > 0)
             {

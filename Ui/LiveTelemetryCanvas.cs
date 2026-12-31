@@ -799,7 +799,7 @@ namespace MiniFanControl
             int lastAmb = (data != null && data.AmbientHistory.Count > 0 && data.AmbientHistory[data.AmbientHistory.Count - 1] > 0) ? data.AmbientHistory[data.AmbientHistory.Count - 1] : (Status.AmbientTemp > 0 ? Status.AmbientTemp : 0);
             int lastF1  = (data != null && data.Fan1RpmHistory.Count > 0) ? data.Fan1RpmHistory[data.Fan1RpmHistory.Count - 1] : 0;
             int lastF2  = (data != null && data.Fan2RpmHistory.Count > 0) ? data.Fan2RpmHistory[data.Fan2RpmHistory.Count - 1] : 0;
-            int memClock = Status.RamSpeedMhz > 0 ? Status.RamSpeedMhz : (Status.MemClockMhz * 2);
+            int memClock = Status.RamSpeedMhz;
             string tUnit = TelemetrySessionStats.TempUnit(UseFahrenheit);
             string ramTempPart = (Status.DdrStickCount == 2 && Status.DdrTemp1 > 0 && Status.DdrTemp2 > 0 && Status.DdrTemp1 != Status.DdrTemp2)
                 ? string.Format("{0}/{1}{2}", TelemetrySessionStats.ToDisplayTemp(Status.DdrTemp1, UseFahrenheit), TelemetrySessionStats.ToDisplayTemp(Status.DdrTemp2, UseFahrenheit), tUnit)

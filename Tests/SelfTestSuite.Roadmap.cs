@@ -7904,6 +7904,97 @@ namespace MiniFanControl
             Check(reviewPolish226Ok,
                 "Review Polish: Desktop iGPU-Only Chassis Thresholds, Translation Placeholder Validation & Unlock Channel Cap (1..11)",
                 reviewPolish226Detail);
+
+            // 227. Desktop Telemetry Integrity: SMBIOS DDR5 Speed (No dGPU VRAM Leak), NCT6687D-R Independent Channels & Desktop Auto-Tune Label
+            bool deskTelem227Ok = false;
+            string deskTelem227Detail = "";
+            try
+            {
+                // A. SMBIOS Type 17 ConfiguredMemorySpeed (0x20) & Rated Speed (0x15) fallback parsing
+                // Build a minimal RSMB buffer: 8-byte header + 2 Type 17 entries (one populated DDR5-6000 EXPO, one empty slot)
+                byte[] rsmbExpo = new byte[8 + 40 + 2 + 40 + 2];
+                // Entry 1 at offset 8: Type=17, Length=40
+                rsmbExpo[8 + 0] = 17;
+                rsmbExpo[8 + 1] = 40;
+                rsmbExpo[8 + 0x0C] = 0x00; rsmbExpo[8 + 0x0D] = 0x80; // Size = 32768 MB (populated)
+                rsmbExpo[8 + 0x12] = 0x22; // DDR5
+                rsmbExpo[8 + 0x15] = (byte)(4800 & 0xFF); rsmbExpo[8 + 0x16] = (byte)((4800 >> 8) & 0xFF); // Rated 4800
+                rsmbExpo[8 + 0x20] = (byte)(6000 & 0xFF); rsmbExpo[8 + 0x21] = (byte)((6000 >> 8) & 0xFF); // Configured 6000
+                // Entry 2 at offset 50: Type=17, Length=40, Size=0 (empty slot with bogus speed 9999 ignored)
+                rsmbExpo[50 + 0] = 17;
+                rsmbExpo[50 + 1] = 40;
+                rsmbExpo[50 + 0x0C] = 0x00; rsmbExpo[50 + 0x0D] = 0x00;
+                rsmbExpo[50 + 0x20] = (byte)(9999 & 0xFF); rsmbExpo[50 + 0x21] = (byte)((9999 >> 8) & 0xFF);
+
+                int expoMt, stickCountA;
+                bool hasDdr4A;
+                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbExpo, rsmbExpo.Length, out stickCountA, out hasDdr4A, out expoMt);
+
+                // Fallback entry where ConfiguredMemorySpeed == 0 -> uses rated Speed (5600)
+                byte[] rsmbFallback = new byte[8 + 40 + 2];
+                rsmbFallback[8 + 0] = 17;
+                rsmbFallback[8 + 1] = 40;
+                rsmbFallback[8 + 0x0C] = 0x00; rsmbFallback[8 + 0x0D] = 0x40; // Size = 16384 MB
+                rsmbFallback[8 + 0x12] = 0x22; // DDR5
+                rsmbFallback[8 + 0x15] = (byte)(5600 & 0xFF); rsmbFallback[8 + 0x16] = (byte)((5600 >> 8) & 0xFF);
+                rsmbFallback[8 + 0x20] = 0; rsmbFallback[8 + 0x21] = 0;
+                int fallbackMt, stickCountB;
+                bool hasDdr4B;
+                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbFallback, rsmbFallback.Length, out stickCountB, out hasDdr4B, out fallbackMt);
+                bool smbiosSpeedOk = stickCountA == 1 && !hasDdr4A && expoMt == 6000 && stickCountB == 1 && !hasDdr4B && fallbackMt == 5600;
+
+                // B. FanStatus.RamSpeedMhz & FormatRamTooltip: dGPU VRAM clock never leaks into DDR5 speed
+                FanStatus dgpuWithSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 6000, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
+                FanStatus dgpuNoSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 1973, SystemRamSpeedMt = 0, DdrTemp = 44 };
+                FanStatus apuFallback = new FanStatus { IsDiscreteGpu = false, MemClockMhz = 2800, SystemRamSpeedMt = 0, DdrTemp = 44 };
+                string dgpuTip = dgpuWithSmbios.FormatRamTooltip(null);
+                bool ramIsolationOk = dgpuWithSmbios.RamSpeedMhz == 6000
+                    && dgpuNoSmbios.RamSpeedMhz == 0
+                    && apuFallback.RamSpeedMhz == 5600
+                    && dgpuTip.IndexOf("6000 MT/s", StringComparison.Ordinal) >= 0
+                    && dgpuTip.IndexOf("5456", StringComparison.Ordinal) < 0
+                    && dgpuTip.IndexOf("PMLOG_CLK_MEMCLK", StringComparison.Ordinal) < 0;
+
+                // C. Desktop Auto-Tune curve label avoids Mini PC "35W" TDP tag while Mini PC preserves it
+                string deskSum, miniSum;
+                FanStatus deskSt = new FanStatus { CpuTemp = 54, IsDiscreteGpu = true, ApuPowerLimitWatts = 0 };
+                FanCurveProfile deskAuto = FanCurveProfile.SynthesizeAutoTunedCurve(deskSt, null, out deskSum, 2, true);
+                FanCurveProfile miniAuto = FanCurveProfile.SynthesizeAutoTunedCurve(deskSt, null, out miniSum, 2, false);
+                bool autoLabelOk = deskAuto != null && deskAuto.Name != null
+                    && deskAuto.Name.IndexOf("Silent Desktop", StringComparison.Ordinal) >= 0
+                    && deskAuto.Name.IndexOf("35W", StringComparison.Ordinal) < 0
+                    && deskSum.IndexOf("Silent Desktop", StringComparison.Ordinal) >= 0
+                    && miniAuto != null && miniAuto.Name != null
+                    && miniAuto.Name.IndexOf("35W", StringComparison.Ordinal) >= 0;
+
+                // D. NCT6687D-R independent multi-channel temperatures & non-quantized 16-bit fan tachometers
+                HardwareBackend nctHw = new HardwareBackend();
+                nctHw.EnableSimulationMode();
+                nctHw.SuperIoChipId = 0xD592;
+                nctHw.SuperIoBaseAddr = 0x0A20;
+                nctHw.SetSimulatedNuvotonRegForTest(0x100, 54); // CPU
+                nctHw.SetSimulatedNuvotonRegForTest(0x102, 34); // System/Chassis
+                nctHw.SetSimulatedNuvotonRegForTest(0x104, 41); // VRM MOS
+                nctHw.SetSimulatedNuvotonRegForTest(0x106, 47); // PCH
+                nctHw.SetSimulatedNuvotonRegForTest(0x108, 49); // CPU Socket
+                nctHw.SetSimulatedNuvotonRegForTest(0x140, 0x03); nctHw.SetSimulatedNuvotonRegForTest(0x141, 0xB2); // Fan1 = 946 RPM
+                nctHw.SetSimulatedNuvotonRegForTest(0x142, 0x02); nctHw.SetSimulatedNuvotonRegForTest(0x143, 0x6C); // Fan2 = 620 RPM
+                int rCpu, rVrm, rAmb, rPch, rSock;
+                nctHw.ReadNuvotonTemperatures(out rCpu, out rVrm, out rAmb, out rPch, out rSock);
+                int rFan1 = nctHw.ReadNuvotonDirectChannelRpm(1);
+                int rFan2 = nctHw.ReadNuvotonDirectChannelRpm(2);
+                bool nctChannelsOk = (rCpu == 54 && rAmb == 34 && rVrm == 41 && rPch == 47 && rSock == 49)
+                    && (rFan1 == 946 && rFan2 == 620);
+
+                deskTelem227Ok = smbiosSpeedOk && ramIsolationOk && autoLabelOk && nctChannelsOk;
+                deskTelem227Detail = string.Format("Smbios={0}({1}/{2}), RamIso={3}, AutoLbl={4}, Nct={5}(T={6}/{7}/{8}/{9}/{10},RPM={11}/{12})",
+                    smbiosSpeedOk, expoMt, fallbackMt, ramIsolationOk, autoLabelOk, nctChannelsOk,
+                    rCpu, rAmb, rVrm, rPch, rSock, rFan1, rFan2);
+            }
+            catch (Exception ex) { deskTelem227Detail = ex.Message; }
+            Check(deskTelem227Ok,
+                "Desktop Telemetry Integrity: SMBIOS DDR5 Speed (No dGPU VRAM Leak), NCT6687D-R Independent Channels & Desktop Auto-Tune Label",
+                deskTelem227Detail);
         }
     }
 }

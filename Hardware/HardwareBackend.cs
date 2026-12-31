@@ -1513,11 +1513,14 @@ namespace MiniFanControl
             string activeGameProc = null;
             int activeGamePid = 0;
 
+            int smbiosRamSpeedMt = 0;
+            bool preResolvedDiscreteGpu = false;
             if (!_isSimulatedMode)
             {
                 if (!LeanServiceMode)
                 {
                     SystemStorageMemorySensor.Sample(out nvme, out mem);
+                    smbiosRamSpeedMt = Ddr5SpdSensor.GetConfiguredRamSpeedMt();
                     // Read-only architectural APERF/MPERF MSRs (0xC00000E7/0xC00000E8) are safe on all AMD CPUs
                     // including read-only/unverified desktop motherboards (e.g. AM5 X870E + 9800X3D);
                     // zero-driver native Windows PDH % Processor Performance provides automatic fallback.
@@ -1535,10 +1538,6 @@ namespace MiniFanControl
                     {
                         cpuClk = _lastValidCpuClockMhz;
                     }
-                    smu = AmdSmuSiliconSensor.Sample(
-                        cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
-                        cpuClk, memClk, gfxVolt, adlFclk, adlGfxCurr, adlSocCurr,
-                        false, allowActiveSilicon);
                     rtss = FpsMonitor.GetTelemetry();
                     etw = EtwLatencyMonitor.GetTelemetry(AllowEtwAutoStart);
                     activeGameProc = !string.IsNullOrEmpty(rtss.ProcessName) ? rtss.ProcessName : etw.ProcessName;
@@ -1546,6 +1545,22 @@ namespace MiniFanControl
                     rad = RadeonSettingsSensor.Sample(activeGameProc);
                     if (activeGamePid > 0)
                         cfxFg = CapFrameXFrameGenReader.SampleForProcess(activeGamePid);
+
+                    string earlyGpuName = !string.IsNullOrEmpty(nvml.GpuName) ? nvml.GpuName : rad.GpuDesc;
+                    preResolvedDiscreteGpu = nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(earlyGpuName) ||
+                        (Profile != null && Profile.IsReadOnly && (rad.SmartAccessMemory || adlPowerWatts > 95 || gfxClk > 2950));
+
+                    // On discrete-GPU desktops, ADL memClk & adlFclk belong to the discrete GPU (GDDR6/dGPU FCLK),
+                    // not the CPU's system DDR5 or Infinity Fabric — use SMBIOS DDR5 MCLK instead so idle GPU downclocking
+                    // never makes RAM speed / CPU FCLK swing wildly.
+                    int smuMemClk = preResolvedDiscreteGpu
+                        ? (smbiosRamSpeedMt > 0 ? smbiosRamSpeedMt / 2 : 0)
+                        : (memClk > 0 ? memClk : (smbiosRamSpeedMt > 0 ? smbiosRamSpeedMt / 2 : 0));
+                    int smuAdlFclk = preResolvedDiscreteGpu ? 0 : adlFclk;
+                    smu = AmdSmuSiliconSensor.Sample(
+                        cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
+                        cpuClk, smuMemClk, gfxVolt, smuAdlFclk, adlGfxCurr, adlSocCurr,
+                        false, allowActiveSilicon);
                 }
                 else if (Profile == null || Profile.HasDualFans)
                 {
@@ -1636,7 +1651,7 @@ namespace MiniFanControl
             int cpuPkgRaplWatts = (!_isSimulatedMode && !LeanServiceMode) ? SampleAmdCpuPackagePowerWatts() : 0;
 
             string resolvedGpuName = !string.IsNullOrEmpty(nvml.GpuName) ? nvml.GpuName : rad.GpuDesc;
-            bool isDiscreteGpu = nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(resolvedGpuName) ||
+            bool isDiscreteGpu = preResolvedDiscreteGpu || nvml.IsAvailable || RadeonSettingsSensor.IsDiscreteGpuDescription(resolvedGpuName) ||
                 (Profile != null && Profile.IsReadOnly && (rad.SmartAccessMemory || adlPowerWatts > 95 || gfxClk > 2950));
 
             FanStatus st = new FanStatus
@@ -1670,6 +1685,7 @@ namespace MiniFanControl
                 GfxActivityPct = gfxAct,
                 GfxVoltageMv = gfxVolt,
                 MemClockMhz = memClk,
+                SystemRamSpeedMt = smbiosRamSpeedMt,
                 GpuHotspotTemp = hotspot,
                 GpuMemTemp = gpuMemTemp,
                 GpuFanRpm = gpuFanRpm,

@@ -252,7 +252,7 @@ namespace MiniFanControl
             return list;
         }
 
-        public static FanCurveProfile SynthesizeAutoTunedCurve(FanStatus status, TelemetrySessionStats stats, out string summary, int biosPowerModeCode = -1)
+        public static FanCurveProfile SynthesizeAutoTunedCurve(FanStatus status, TelemetrySessionStats stats, out string summary, int biosPowerModeCode = -1, bool isDesktopPlatform = false)
         {
             // 1. Calibrated Anti-Stall Floor
             int apuFloor = Math.Max(MIN_CALIBRATED_FLOOR_PCT, Math.Min(45, ApuMinSpinPct));
@@ -369,9 +369,14 @@ namespace MiniFanControl
                 new CurvePoint(maxTemp, sysP4)
             };
 
-            string curveName = string.Format("✨ Auto-Tuned ({0}{1}W • Min {2}%)", modeTag, tdpWatts, apuFloor);
-            summary = string.Format("✓ Auto-Tuned for {0}{1}W TDP (Idle ≤{2}°C @ {3}%, Knee {4}% @ {5}°C, 100% @ {6}°C)",
-                modeTag, tdpWatts, idleTemp, apuFloor, kneePct, kneeTemp, maxTemp);
+            string curveName = isDesktopPlatform
+                ? string.Format("✨ Auto-Tuned ({0}Desktop • Min {1}%)", modeTag, apuFloor)
+                : string.Format("✨ Auto-Tuned ({0}{1}W • Min {2}%)", modeTag, tdpWatts, apuFloor);
+            summary = isDesktopPlatform
+                ? string.Format("✓ Auto-Tuned for {0}Desktop (Idle ≤{1}°C @ {2}%, Knee {3}% @ {4}°C, 100% @ {5}°C)",
+                    modeTag, idleTemp, apuFloor, kneePct, kneeTemp, maxTemp)
+                : string.Format("✓ Auto-Tuned for {0}{1}W TDP (Idle ≤{2}°C @ {3}%, Knee {4}% @ {5}°C, 100% @ {6}°C)",
+                    modeTag, tdpWatts, idleTemp, apuFloor, kneePct, kneeTemp, maxTemp);
 
             return new FanCurveProfile(curveName, false, -1, apuPts, sysPts, false, "AutoTune");
         }

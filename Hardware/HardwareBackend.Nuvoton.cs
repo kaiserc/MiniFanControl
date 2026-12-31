@@ -549,33 +549,12 @@ namespace MiniFanControl
 
         private static void ReadNuvotonEsioPortWord(ushort baseAddr, ushort address, out byte hi, out byte lo)
         {
-            ushort nextAddr = (ushort)(address + 1);
-            if ((address >> 8) != (nextAddr >> 8))
-            {
-                hi = ReadNuvotonEsioPortReg(baseAddr, address);
-                lo = ReadNuvotonEsioPortReg(baseAddr, nextAddr);
-                return;
-            }
-
-            ushort pagePort = (ushort)(baseAddr + 0x04);
-            ushort idxPort = (ushort)(baseAddr + 0x05);
-            ushort datPort = (ushort)(baseAddr + 0x06);
-            byte page = (byte)(address >> 8);
-            byte index = (byte)(address & 0xFF);
-
-            WaitForNuvotonEsioPageRelease(baseAddr);
-            WritePortByte(pagePort, page);
-            try
-            {
-                WritePortByte(idxPort, index);
-                hi = ReadPortByte(datPort);
-                WritePortByte(idxPort, (byte)(index + 1));
-                lo = ReadPortByte(datPort);
-            }
-            finally
-            {
-                WritePortByte(pagePort, NUVOTON_ESIO_PAGE_RELEASED);
-            }
+            // NCT6687D / NCT6687D-R eSIO latches the first page+index mailbox fetch until PagePort is released
+            // back to 0xFF; writing idxPort a second time within the same page transaction returns the latched
+            // high byte again (causing lo == hi, e.g. fan RPMs quantized to 0x0101=257 / 0x0202=514 multiples).
+            // Always perform a full release-and-reselect cycle for each byte.
+            hi = ReadNuvotonEsioPortReg(baseAddr, address);
+            lo = ReadNuvotonEsioPortReg(baseAddr, (ushort)(address + 1));
         }
 
         private static byte ReadNuvotonEsioPortReg(ushort baseAddr, ushort address)
@@ -948,44 +927,14 @@ namespace MiniFanControl
             {
                 if (IsNuvotonEsioVendor(spec.Vendor))
                 {
-                    // NCT6687D / NCT6687D-R: 0x100=CPU, 0x102=System, 0x104=MOS(VRM), 0x106=PCH, 0x108=CPU Socket (all on Page 0x01)
-                    int tCpu, tSys, tMos, tPch, tSock;
-                    if (!_isSimulatedMode)
-                    {
-                        ushort pagePort = (ushort)(SuperIoBaseAddr + 0x04);
-                        ushort idxPort = (ushort)(SuperIoBaseAddr + 0x05);
-                        ushort datPort = (ushort)(SuperIoBaseAddr + 0x06);
-                        WaitForNuvotonEsioPageRelease(SuperIoBaseAddr);
-                        WritePortByte(pagePort, 0x01);
-                        try
-                        {
-                            WritePortByte(idxPort, 0x00); tCpu = (sbyte)ReadPortByte(datPort);
-                            WritePortByte(idxPort, 0x02); tSys = (sbyte)ReadPortByte(datPort);
-                            WritePortByte(idxPort, 0x04); tMos = (sbyte)ReadPortByte(datPort);
-                            if (!LeanServiceMode)
-                            {
-                                WritePortByte(idxPort, 0x06); tPch = (sbyte)ReadPortByte(datPort);
-                                WritePortByte(idxPort, 0x08); tSock = (sbyte)ReadPortByte(datPort);
-                            }
-                            else
-                            {
-                                tPch = 0;
-                                tSock = 0;
-                            }
-                        }
-                        finally
-                        {
-                            WritePortByte(pagePort, NUVOTON_ESIO_PAGE_RELEASED);
-                        }
-                    }
-                    else
-                    {
-                        tCpu = (sbyte)ReadNuvotonReg(0x100);
-                        tSys = (sbyte)ReadNuvotonReg(0x102);
-                        tMos = (sbyte)ReadNuvotonReg(0x104);
-                        tPch = (sbyte)ReadNuvotonReg(0x106);
-                        tSock = (sbyte)ReadNuvotonReg(0x108);
-                    }
+                    // NCT6687D / NCT6687D-R: 0x100=CPU, 0x102=System, 0x104=MOS(VRM), 0x106=PCH, 0x108=CPU Socket (Page 0x01).
+                    // Each eSIO register MUST be read via its own PagePort release/select cycle (ReadNuvotonReg);
+                    // holding PagePort=0x01 open across multiple idxPort writes returns the latched 0x100 byte on NCT6687D-R.
+                    int tCpu = (sbyte)ReadNuvotonReg(0x100);
+                    int tSys = (sbyte)ReadNuvotonReg(0x102);
+                    int tMos = (sbyte)ReadNuvotonReg(0x104);
+                    int tPch = LeanServiceMode ? 0 : (sbyte)ReadNuvotonReg(0x106);
+                    int tSock = LeanServiceMode ? 0 : (sbyte)ReadNuvotonReg(0x108);
 
                     if (tSock >= MIN_VALID_SENSOR_TEMP_C && tSock <= MAX_VALID_SENSOR_TEMP_C) cpuSocketTemp = tSock;
                     if (tPch >= MIN_VALID_SENSOR_TEMP_C && tPch <= 110) pchTemp = tPch;
@@ -1448,9 +1397,21 @@ namespace MiniFanControl
                 }
             }
 
-            int cpuT, vrmT, ambT;
-            ReadNuvotonTemperatures(out cpuT, out vrmT, out ambT);
-            sb.AppendFormat("Temps: CPU={0}C, VRM/MOS={1}C, System/Amb={2}C\r\n", cpuT, vrmT, ambT);
+            int cpuT, vrmT, ambT, pchT, sockT;
+            ReadNuvotonTemperatures(out cpuT, out vrmT, out ambT, out pchT, out sockT);
+            sb.AppendFormat("Temps: CPU={0}C, VRM/MOS={1}C, System/Amb={2}C, PCH={3}C, Socket={4}C\r\n", cpuT, vrmT, ambT, pchT, sockT);
+
+            if (IsNuvotonEsioVendor(spec.Vendor))
+            {
+                sb.Append("eSIO Page 0x01 Temps (0x100..0x11E):");
+                for (ushort r = 0x100; r <= 0x11E; r += 2)
+                {
+                    sbyte v = (sbyte)ReadNuvotonReg(r);
+                    byte cfg = ReadNuvotonReg((ushort)(0x1A0 + ((r - 0x100) / 2)));
+                    sb.AppendFormat(" 0x{0:X3}={1}C(cfg=0x{2:X2})", r, v, cfg);
+                }
+                sb.AppendLine();
+            }
         }
 
         private string BuildNuvotonChannelSummary()

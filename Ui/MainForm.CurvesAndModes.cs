@@ -174,7 +174,8 @@ namespace MiniFanControl
         {
             string summary;
             int biosCode = GetActiveBiosPowerModeCode();
-            FanCurveProfile tuned = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, biosCode);
+            bool isDesk = IsDesktopThermalPlatform(_lastStatus) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
+            FanCurveProfile tuned = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, biosCode, isDesk);
             int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
 
             FanCurveProfile target = FindAutoTunedProfile();
@@ -303,7 +304,8 @@ namespace MiniFanControl
 
             string summary;
             int biosCode = GetActiveBiosPowerModeCode();
-            FanCurveProfile tuned = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, biosCode);
+            bool isDesk = IsDesktopThermalPlatform(_lastStatus) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
+            FanCurveProfile tuned = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, biosCode, isDesk);
             target.Name = tuned.Name;
             target.ApuPoints = FanCurveProfile.ClonePoints(tuned.ApuPoints);
             target.SysPoints = FanCurveProfile.ClonePoints(tuned.SysPoints);
@@ -1078,7 +1080,8 @@ namespace MiniFanControl
                 if (autoTuned != null && (_apuProfile == autoTuned || _sysProfile == autoTuned || IsAnyExtraFanUsingProfile(autoTuned)))
                 {
                     string summary;
-                    FanCurveProfile adapted = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, code);
+                    bool isDesk = IsDesktopThermalPlatform(_lastStatus) || (!_demoMode && MotherboardSuperIoCatalog.IsDesktopMotherboardVendor(_sysInfo));
+                    FanCurveProfile adapted = FanCurveProfile.SynthesizeAutoTunedCurve(_lastStatus, _sessionStats, out summary, code, isDesk);
                     autoTuned.Name = adapted.Name;
                     autoTuned.ApuPoints = FanCurveProfile.ClonePoints(adapted.ApuPoints);
                     autoTuned.SysPoints = FanCurveProfile.ClonePoints(adapted.SysPoints);
