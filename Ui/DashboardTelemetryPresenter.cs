@@ -366,11 +366,28 @@ namespace MiniFanControl
                 pwrSubTxt = st.ApuPowerLimitWatts > 0
                     ? string.Format("/ {0}W Limit", st.ApuPowerLimitWatts)
                     : (st.VrmTemp > 0 ? string.Format("VRM {0}{1}", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, useFahrenheit), tUnit) : "Package");
-                pwrDetail1 = (st.CpuPowerWatts > 0 || st.GfxPowerWatts > 0 || st.SocPowerWatts > 0)
-                    ? string.Format("CPU {0}W • GFX {1}W • SoC {2}W", st.CpuPowerWatts, st.GfxPowerWatts, st.SocPowerWatts)
-                    : (st.ApuPowerWatts > 0 && st.ApuPowerLimitWatts > 0
+                if (st.HasCoherentApuRailPowerBreakdown)
+                {
+                    pwrDetail1 = string.Format("CPU {0}W • GFX {1}W • SoC {2}W", st.CpuPowerWatts, st.GfxPowerWatts, st.SocPowerWatts);
+                }
+                else if (st.CpuPackagePowerWatts > 0 && st.GfxPowerWatts > 0)
+                {
+                    pwrDetail1 = string.Format("Pkg {0}W (RAPL) • GFX {1}W", st.CpuPackagePowerWatts, st.GfxPowerWatts);
+                }
+                else if (st.CpuPackagePowerWatts > 0)
+                {
+                    pwrDetail1 = string.Format("Pkg {0}W (RAPL)", st.CpuPackagePowerWatts);
+                }
+                else if (st.GfxPowerWatts > 0 && st.ApuPowerWatts > 0)
+                {
+                    pwrDetail1 = string.Format("Pkg {0}W • GFX {1}W", st.ApuPowerWatts, st.GfxPowerWatts);
+                }
+                else
+                {
+                    pwrDetail1 = (st.ApuPowerWatts > 0 && st.ApuPowerLimitWatts > 0
                         ? string.Format("{0}% of {1}W TDP Budget", Math.Min(999, (int)Math.Round(st.ApuPowerWatts * 100.0 / st.ApuPowerLimitWatts)), st.ApuPowerLimitWatts)
                         : (st.IsApuPowerEstimated ? "Estimated TDP Envelope" : (readOnlyMonitor ? "Package / Board Rail" : "APU Package Rail")));
+                }
                 if (st.VddTdcCurrentAmps > 0.1 || st.VddEdcCurrentAmps > 0.1)
                 {
                     string vrmPart = st.VrmTemp > 0 ? string.Format(" • VRM {0}°", TelemetrySessionStats.ToDisplayTemp(st.VrmTemp, useFahrenheit)) : "";

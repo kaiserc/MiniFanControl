@@ -1833,9 +1833,11 @@ namespace MiniFanControl
                             int apuSlewElapsedMs = ComputeSlewElapsedMs(lastApuWriteTicks, pollMs);
                             regPct = ApplySlewRateLimit(lastApuPct, regPct, slewUp, slewDown, apuSlewElapsedMs, FanCurveProfile.ApuMinSpinPct, isSuperIo, apuAvoidBands);
                         }
-                        // Self-heal BIOS/EC Super I/O register overwrites (e.g. after S0ix dark wake where
-                        // BIOS writes 0x6B=0x3C / 76% while our software cache still assumes 26%).
-                        bool apuHwDrifted = isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
+                        // Self-heal BIOS/EC register overwrites:
+                        // - Super I/O: BIOS writes duty after S0ix dark wake (e.g. 0x6B=0x3C / 76% vs cached 26%)
+                        // - ACPI EC: EC firmware clears manual bit 7 (Fan1Manual == 0) mid-load while target stays within deadband
+                        bool apuEcManualDropped = !isSuperIo && !demo && snapshot.EcReadSucceeded && lastApuPct > 0 && snapshot.Fan1Manual == 0;
+                        bool apuHwDrifted = apuEcManualDropped || (isSuperIo && !demo && lastApuPct >= 0 && Math.Abs(snapshot.Fan1Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct);
                         bool apuStallOverride = (apuStalled || (hasDual && sysStalled)) && lastApuPct != regPct;
                         if (lastApuPct < 0 || apuHwDrifted || apuStallOverride || (!withinApuCooldownHysteresis && Math.Abs(regPct - lastApuPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastApuPct != 100))
                         {
@@ -1910,8 +1912,9 @@ namespace MiniFanControl
                             int sysSlewElapsedMs = ComputeSlewElapsedMs(lastSysWriteTicks, pollMs);
                             regPct = ApplySlewRateLimit(lastSysPct, regPct, slewUp, slewDown, sysSlewElapsedMs, FanCurveProfile.SysMinSpinPct, isSuperIo, sysAvoidBands);
                         }
-                        // Self-heal BIOS/EC Super I/O register overwrites on Sys Fan (0x73) after S0ix wake
-                        bool sysHwDrifted = isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct;
+                        // Self-heal BIOS/EC register overwrites on Sys Fan (Super I/O 0x73 or EC manual bit 7 drop)
+                        bool sysEcManualDropped = !isSuperIo && !demo && snapshot.EcReadSucceeded && lastSysPct > 0 && snapshot.Fan2Manual == 0;
+                        bool sysHwDrifted = sysEcManualDropped || (isSuperIo && !demo && lastSysPct >= 0 && Math.Abs(snapshot.Fan2Pct - regPct) >= SafetyPolicy.SuperIoDutyDriftThresholdPct);
                         bool sysStallOverride = (sysStalled || apuStalled) && lastSysPct != regPct;
                         if (lastSysPct < 0 || sysHwDrifted || sysStallOverride || (!withinSysCooldownHysteresis && Math.Abs(regPct - lastSysPct) >= SafetyPolicy.DutyChangeDeadbandPct) || (regPct == 100 && lastSysPct != 100))
                         {

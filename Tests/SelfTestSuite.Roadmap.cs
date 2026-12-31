@@ -8385,6 +8385,182 @@ namespace MiniFanControl
             Check(popOutMin231Ok,
                 "Pop-Out Live Updates When Minimized, Desktop CPU TDC/EDC Isolation & Live Trend Desktop Power Scaling",
                 popOutMin231Detail);
+
+            // 232. Strix Point Telemetry & EC Reliability: Bracketed APERF/MPERF, APU RAPL/TDC Reconciliation & EC Drift Healing
+            bool strixRel232Ok = false;
+            string strixRel232Detail = "";
+            try
+            {
+                // A. Bracketed APERF/MPERF clock math rejects short C6 deltas, preemption skew, counter reset & 7.49 GHz spikes
+                int ok4520 = CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf(
+                    10000000UL, 10000000UL + 22600000UL, 5000000UL, 5000000UL + 10000000UL, 20000UL, 20000UL, 2000);
+                int rejTinyDelta = CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf(
+                    1000000UL, 1000000UL + 5000UL, 500000UL, 500000UL + 2000UL, 0UL, 0UL, 2000);
+                int rejSkewedBracket = CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf(
+                    1000000UL, 1000000UL + 285900UL, 500000UL, 500000UL + 100000UL, 10000UL, 20000UL, 2000);
+                int rejHuge7494 = CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf(
+                    10000000UL, 10000000UL + 37470000UL, 5000000UL, 5000000UL + 10000000UL, 0UL, 0UL, 2000);
+                int rejUnderflow = CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf(
+                    20000000UL, 10000000UL, 20000000UL, 10000000UL, 0UL, 0UL, 2000);
+                bool bracketMathOk = (ok4520 == 4520) && (rejTinyDelta == 0) && (rejSkewedBracket == 0)
+                    && (rejHuge7494 == 0) && (rejUnderflow == 0);
+
+                // B. Simulated Core 0 preemption between MPERF1 and MPERF2 discards skewed read instead of spiking to 5718/7494 MHz
+                bool origSimAvail232 = PawnIoDriver.SimulatedAvailable;
+                Func<string, ulong[], ulong[]> origHook232 = PawnIoDriver.SimulatedExecuteHook;
+                bool origSensorsFlag232 = CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable;
+                bool origOsdFlag232 = CpuCoreSensor.EnablePerCoreClockProbing;
+                bool origThreadFlag232 = CpuCoreSensor.ProbePerThreadClocks;
+                bool simPreemptRejected = false;
+                try
+                {
+                    CpuCoreSensor.ResetState();
+                    NativeInpOut.Shutdown();
+                    PawnIoDriver.Shutdown();
+                    int phase = 0;
+                    int mperfReadIdx = 0;
+                    PawnIoDriver.SimulatedAvailable = true;
+                    PawnIoDriver.SimulatedExecuteHook = delegate(string fn, ulong[] inp)
+                    {
+                        if (fn == "ioctl_read_msr" && inp.Length >= 1)
+                        {
+                            uint msr = (uint)inp[0];
+                            if (phase == 0)
+                            {
+                                if (msr == 0xC00000E7U) return new ulong[] { 10000000UL };
+                                if (msr == 0xC00000E8U) return new ulong[] { 10000000UL };
+                            }
+                            else if (phase == 1)
+                            {
+                                // Clean 1.50x boost sample (3000 MHz at 2000 MHz nominal)
+                                if (msr == 0xC00000E7U) return new ulong[] { 20000000UL };
+                                if (msr == 0xC00000E8U) return new ulong[] { 25000000UL };
+                            }
+                            else
+                            {
+                                // Simulate heavy Core 0 preemption gap (2,000,000 MPERF cycles between MPERF1 and MPERF2)
+                                if (msr == 0xC00000E7U)
+                                {
+                                    bool isFirst = ((mperfReadIdx++ % 2) == 0);
+                                    return new ulong[] { isFirst ? 30000000UL : 32000000UL };
+                                }
+                                if (msr == 0xC00000E8U) return new ulong[] { 60000000UL };
+                            }
+                        }
+                        return null;
+                    };
+                    NativeInpOut.PreloadDriverDll();
+                    CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = true;
+                    CpuCoreSensor.ProbePerThreadClocks = false;
+
+                    CpuCoreSensor.Sample(0, true, false); // Seed phase 0
+                    phase = 1;
+                    CpuCoreTelemetry cleanCt = CpuCoreSensor.Sample(0, true, false);
+                    int cleanClk0 = (cleanCt.CoreClocksMhz != null && cleanCt.CoreClocksMhz.Length > 0) ? cleanCt.CoreClocksMhz[0] : 0;
+                    phase = 2;
+                    CpuCoreTelemetry preemptCt = CpuCoreSensor.Sample(0, true, false);
+                    int afterPreemptClk0 = (preemptCt.CoreClocksMhz != null && preemptCt.CoreClocksMhz.Length > 0) ? preemptCt.CoreClocksMhz[0] : 0;
+                    simPreemptRejected = (cleanClk0 > 0 && cleanClk0 <= 6500 && afterPreemptClk0 == cleanClk0);
+                }
+                finally
+                {
+                    PawnIoDriver.SimulatedAvailable = origSimAvail232;
+                    PawnIoDriver.SimulatedExecuteHook = origHook232;
+                    CpuCoreSensor.EnablePerCoreClockProbingForSensorsTable = origSensorsFlag232;
+                    CpuCoreSensor.EnablePerCoreClockProbing = origOsdFlag232;
+                    CpuCoreSensor.ProbePerThreadClocks = origThreadFlag232;
+                    CpuCoreSensor.ResetState();
+                    PawnIoDriver.Shutdown();
+                }
+
+                // C. Strix Point bogus ADL PMLOG_CPU_POWER (5W at 75W RAPL / 74W Board): SMU TDC/EDC & POWER tile reconciliation
+                int strixPwr, strixMem, strixVolt, strixFclk, strixGfxC, strixSocC;
+                HardwareBackend.ResolveSmuInputsForPlatform(
+                    false, 5, 75, 74, 1150, 0.0, 2800, 2800, 1850, 0, 0,
+                    out strixPwr, out strixMem, out strixVolt, out strixFclk, out strixGfxC, out strixSocC);
+                AmdSmuTelemetry strixSmu = AmdSmuSiliconSensor.Sample(strixPwr, 4520, strixMem, strixVolt, strixFclk, strixGfxC, strixSocC, true, false);
+
+                int noRaplPwr, noRaplMem, noRaplVolt, noRaplFclk, noRaplGfxC, noRaplSocC;
+                HardwareBackend.ResolveSmuInputsForPlatform(
+                    false, 5, 0, 74, 1150, 0.0, 2800, 2800, 1850, 0, 0,
+                    out noRaplPwr, out noRaplMem, out noRaplVolt, out noRaplFclk, out noRaplGfxC, out noRaplSocC);
+
+                int healthyPwr, healthyMem, healthyVolt, healthyFclk, healthyGfxC, healthySocC;
+                HardwareBackend.ResolveSmuInputsForPlatform(
+                    false, 35, 0, 54, 1120, 0.0, 2800, 2800, 1850, 0, 0,
+                    out healthyPwr, out healthyMem, out healthyVolt, out healthyFclk, out healthyGfxC, out healthySocC);
+
+                FanStatus strixSt = new FanStatus
+                {
+                    IsDiscreteGpu = false,
+                    ApuPowerWatts = 74,
+                    CpuPackagePowerWatts = 75,
+                    CpuPowerWatts = 5,
+                    GfxPowerWatts = 4,
+                    SocPowerWatts = 0,
+                    VddTdcCurrentAmps = strixSmu.VddTdcCurrentAmps,
+                    VddEdcCurrentAmps = strixSmu.VddEdcCurrentAmps,
+                    VrmTemp = 76
+                };
+                FanStatus coherentApuSt = new FanStatus
+                {
+                    IsDiscreteGpu = false,
+                    ApuPowerWatts = 54,
+                    CpuPowerWatts = 32,
+                    GfxPowerWatts = 14,
+                    SocPowerWatts = 8
+                };
+                ThemePalette pal232 = ThemePalette.Resolve(ThemePreference.Light, false);
+                TelemetryTileViewModel strixPwrVm = DashboardTelemetryPresenter.BuildPowerTile(strixSt, null, false, false, pal232.Text);
+                TelemetryTileViewModel coherentPwrVm = DashboardTelemetryPresenter.BuildPowerTile(coherentApuSt, null, false, false, pal232.Text);
+                string strixTip = strixSt.FormatPowerTooltip(null);
+                bool strixPowerOk = (strixPwr == 75)
+                    && (strixSmu.VddTdcCurrentAmps >= 35.0 && strixSmu.VddEdcCurrentAmps >= 60.0)
+                    && (noRaplPwr == 74) && (healthyPwr == 35)
+                    && !strixSt.HasCoherentApuRailPowerBreakdown && coherentApuSt.HasCoherentApuRailPowerBreakdown
+                    && strixPwrVm.Detail1 == "Pkg 75W (RAPL) • GFX 4W"
+                    && coherentPwrVm.Detail1 == "CPU 32W • GFX 14W • SoC 8W"
+                    && strixTip.Contains("RAPL") && !strixTip.Contains("PMLOG_CPU_POWER) : 5 W");
+
+                // D. EC transient 0xFF readback filter + EC manual-mode drop drift self-healing
+                bool ecFilterOk = HardwareBackend.ResolveValidEcControlByte(0xFF, true, 0xCB) == 0xCB
+                    && HardwareBackend.ResolveValidEcControlByte(0xFE, true, 0xCB) == 0xCB
+                    && HardwareBackend.ResolveValidEcControlByte(0x00, true, 0xCB) == 0x00
+                    && HardwareBackend.ResolveValidEcControlByte(0xCF, true, 0xCB) == 0xCF
+                    && HardwareBackend.ResolveValidEcModeByte(0xFF, true, 1) == 1
+                    && HardwareBackend.ResolveValidEcModeByte(2, true, 1) == 2;
+
+                bool ecDriftHealOk = false;
+                DeviceProfile k8Prof = DeviceProfile.FindProfile("ryzen-hx370-ec");
+                HardwareBackend ecDriftHw = new HardwareBackend(k8Prof);
+                ecDriftHw.EnableSimulationMode();
+                ecDriftHw.AccessMethod = HardwareBackend.EcAccessMethod.PortIo62;
+                CurvePoint[] pts232 = new CurvePoint[] { new CurvePoint(40, 25), new CurvePoint(76, 75), new CurvePoint(90, 100) };
+                FanCurveProfile curve232 = new FanCurveProfile("AutoTuneSim", false, -1, pts232, pts232);
+                FanCurveProfile[] builtIns232 = new FanCurveProfile[] { new FanCurveProfile("Balanced", true, 0, pts232, pts232) };
+                using (FanControllerService svc232 = new FanControllerService(ecDriftHw, null, builtIns232, false))
+                {
+                    svc232.ApuProfile = curve232;
+                    svc232.SysProfile = curve232;
+                    bool initOk = svc232.EvaluateAndApplyFanProfiles(76) && svc232.LastAppliedApuPct > 0;
+                    int targetApu = svc232.LastAppliedApuPct;
+                    ecDriftHw.SetFan(1, 0); // Simulate EC clearing manual bit 7 while temp stays at 76C (zero delta)
+                    FanStatus droppedSt = ecDriftHw.GetStatus();
+                    svc232.SetInitialStatus(droppedSt);
+                    bool healedWrite = svc232.EvaluateAndApplyFanProfiles(76);
+                    FanStatus healedSt = ecDriftHw.GetStatus();
+                    ecDriftHealOk = initOk && droppedSt.Fan1Manual == 0 && healedWrite
+                        && healedSt.Fan1Manual == 1 && healedSt.Fan1Pct == targetApu;
+                }
+
+                strixRel232Ok = bracketMathOk && simPreemptRejected && strixPowerOk && ecFilterOk && ecDriftHealOk;
+                strixRel232Detail = string.Format("BracketMath={0}, PreemptRej={1}, StrixPwr={2}(TDC={3:0.0}A,Detail={4}), EcFilter={5}, EcDriftHeal={6}",
+                    bracketMathOk, simPreemptRejected, strixPowerOk, strixSmu.VddTdcCurrentAmps, strixPwrVm.Detail1, ecFilterOk, ecDriftHealOk);
+            }
+            catch (Exception ex) { strixRel232Detail = ex.Message; }
+            Check(strixRel232Ok,
+                "Strix Point Bracketed APERF/MPERF Spike Guard, APU RAPL/TDC Reconciliation & EC Manual-Drop Self-Healing",
+                strixRel232Detail);
         }
     }
 }

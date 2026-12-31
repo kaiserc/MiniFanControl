@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (231/231 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (232/232 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 231 automated self-tests (standalone Windows build)
+# Run all 232 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 231-Test Catalog
+## Full 232-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -268,3 +268,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 229. **Read-Only PawnIO SMN `Tctl/Tdie` Priority (Issue #14 Ryzen 5625U Fix) & `SuperIoHeaderWizard` Localization**: Verifies `HardwareBackend.ResolveCpuTemperatureSource()` prioritizes strictly read-only PawnIO `AMDFamily17` SMN `0x00059800` (`Tctl/Tdie`) over filtered/lagging `ADL_PMLOG_TEMPERATURE_CPU` on read-only/unverified AMD profiles while enforcing `pawnIoOnly = true` (zero raw PCI `0xCF8/0xCFC` or ECAM access), preserves WHQL ADL2 priority when PawnIO `AMDFamily17` is absent, falls back cleanly to ADL2/EC if SMN returns 0, and verifies all 11 `SuperIoHeaderWizardHelper.TargetChoices` entries carry valid `Wizard_Target_*` localization keys.
 230. **High-DPI `WorkingArea` Clamping, `NCT6687D-R` Back-to-Back Handshake Guard & Nuvoton CPU Fan Tooltip**: Verifies `DpiScaler.ComputeInitialLogicalClientSize()` converts physical monitor `WorkingArea` into 96-DPI logical coordinates before clamping `idealClientH` (preventing `1242 × 1.75 = 2174px` vertical overflow behind the 4K taskbar), confirms `DashboardLayoutCalculator.ComputeVerticalLayout()` keeps `Options` + `Reset Auto` + `Close` 100% inside the clamped Basic Mode client height, verifies `DpiScaler.ClampScaledClientSizeToWorkingArea()` clamps oversized post-scale windows while leaving smaller dialogs untouched, verifies `HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive()` rejects closing-transaction `CFG_PHASE | CFG_CHECK_DONE` and `CFG_DONE` states, and confirms `FanStatus.FormatApuFanTooltip()` reports `Super I/O Channel 1` (never `IT8613E`) on Nuvoton `NCT6687D-R` profiles while preserving `IT8613E` on `topc-ts12c`.
 231. **Pop-Out Live Updates When Minimized, Desktop CPU TDC/EDC Isolation & Live Trend Desktop Power Scaling**: Verifies detached pop-out windows (`Live Trend`, `Live Performance`, `Live Sensors`) continue receiving live `FanStatus` updates when `MainForm` is minimized or hidden to the tray (while skipping updates for any individually minimized pop-out); verifies `HardwareBackend.ResolveSmuInputsForPlatform()` isolates discrete-GPU `adlGfxCurr`/`adlSocCurr`/`gfxVolt`/`apuPower` from CPU SMU `TDC/EDC` current on dGPU desktops (using CPU RAPL power + `Vcore` instead) while preserving full APU inputs; and verifies `LiveTelemetryCanvas.ResolvePowerPlotRange()` gives desktop `>100 W` power loads an independent Auto-Zoom / rounded-50W vertical scale so power traces animate freely instead of clamping flat at the temperature axis ceiling.
+232. **Strix Point Bracketed `APERF`/`MPERF` Spike Guard, APU RAPL/TDC Reconciliation & EC Manual-Drop Self-Healing**: Verifies `CpuCoreSensor.ComputeBracketedActiveClockFromAperfMperf()` and bracketed `MPERF1 -> APERF -> MPERF2` reads reject Core 0 preemption gaps, short C6 wakeup deltas, 64-bit counter resets, and spurious `5.7–7.5 GHz` spikes; verifies `HardwareBackend.ResolveSmuInputsForPlatform()`, `FanStatus.HasCoherentApuRailPowerBreakdown`, `DashboardTelemetryPresenter.BuildPowerTile()`, and `FanStatus.FormatPowerTooltip()` reconcile Strix Point's bogus `2–5 W` `ADL_PMLOG_CPU_POWER` against `RAPL` / `ApuPowerWatts` so `TDC`/`EDC` never collapse to `3.1 A / 5.3 A` and the `POWER` tile displays `Pkg 75W (RAPL) • GFX 4W`; and verifies `HardwareBackend.ResolveValidEcControlByte()` / `ResolveValidEcModeByte()` filter transient `0xFF` ACPI EC Port I/O timeouts while `FanControllerService` immediately self-heals EC manual bit 7 drops even at zero temperature delta.

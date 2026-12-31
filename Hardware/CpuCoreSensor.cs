@@ -214,6 +214,7 @@ namespace MiniFanControl
 
         private static ulong[] _prevMperf;
         private static ulong[] _prevAperf;
+        private static ulong[] _prevMperfBracket;
         private static bool[] _hasPrevPerfMsr;
         private static int[] _lastThreadClocks;
         private static int[] _lastThreadLoads;
@@ -390,6 +391,7 @@ namespace MiniFanControl
             _prevUser = new long[logicalCount];
             _prevMperf = new ulong[logicalCount];
             _prevAperf = new ulong[logicalCount];
+            _prevMperfBracket = new ulong[logicalCount];
             _hasPrevPerfMsr = new bool[logicalCount];
             _lastThreadClocks = new int[logicalCount];
             _lastThreadLoads = new int[logicalCount];
@@ -424,6 +426,7 @@ namespace MiniFanControl
             {
                 _hasPrevTimes = false;
                 if (_hasPrevPerfMsr != null) Array.Clear(_hasPrevPerfMsr, 0, _hasPrevPerfMsr.Length);
+                if (_prevMperfBracket != null) Array.Clear(_prevMperfBracket, 0, _prevMperfBracket.Length);
                 if (_lastThreadClocks != null) Array.Clear(_lastThreadClocks, 0, _lastThreadClocks.Length);
                 if (_lastThreadLoads != null) Array.Clear(_lastThreadLoads, 0, _lastThreadLoads.Length);
                 if (_lastCoreLoads != null) Array.Clear(_lastCoreLoads, 0, _lastCoreLoads.Length);
@@ -515,27 +518,55 @@ namespace MiniFanControl
             return anyValid;
         }
 
+        private const ulong MinAperfMperfDeltaCycles = 50000UL;
+        private const ulong MaxSaneCounterDelta = 0x000FFFFFFFFFFFFFUL;
+        private const double MaxSaneCoreClockMhz = 6500.0;
+
         /// <summary>
         /// Computes active core clock (MHz) from an AMD/x86 APERF/MPERF delta pair and nominal P0 frequency.
         /// Both MPERF and APERF count only in C0, so P0 * (dAperf / dMperf) yields actual active boost clock.
         /// </summary>
         public static int ComputeActiveClockFromAperfMperf(ulong prevAperf, ulong curAperf, ulong prevMperf, ulong curMperf, int nominalP0Mhz)
         {
+            return ComputeBracketedActiveClockFromAperfMperf(prevAperf, curAperf, prevMperf, curMperf, 0UL, 0UL, nominalP0Mhz);
+        }
+
+        /// <summary>
+        /// Computes active core clock (MHz) from bracketed MPERF1 -> APERF -> MPERF2 reads, rejecting
+        /// samples where OS preemption or short C6 wakeups make bracket skew significant relative to dMperf.
+        /// </summary>
+        public static int ComputeBracketedActiveClockFromAperfMperf(
+            ulong prevAperf, ulong curAperf,
+            ulong prevMperf, ulong curMperf,
+            ulong prevBracketMperf, ulong curBracketMperf,
+            int nominalP0Mhz)
+        {
             if (nominalP0Mhz <= 0) return 0;
             ulong dMperf = unchecked(curMperf - prevMperf);
             ulong dAperf = unchecked(curAperf - prevAperf);
-            if (dMperf < 1000UL || dAperf == 0UL) return 0;
+            if (dMperf < MinAperfMperfDeltaCycles || dAperf == 0UL) return 0;
+            if (dMperf > MaxSaneCounterDelta || dAperf > MaxSaneCounterDelta) return 0;
+            ulong totalBracket = unchecked(prevBracketMperf + curBracketMperf);
+            if (totalBracket < prevBracketMperf) return 0; // overflow guard
+            if (totalBracket > 0UL && (totalBracket > (ulong.MaxValue / 20UL) || dMperf <= totalBracket * 20UL))
+                return 0;
             double mhz = nominalP0Mhz * ((double)dAperf / (double)dMperf);
-            if (mhz >= 400.0 && mhz <= 7500.0)
+            if (mhz >= 400.0 && mhz <= MaxSaneCoreClockMhz)
                 return (int)Math.Round(mhz);
             return 0;
         }
 
-        private static bool TryReadThreadAperfMperf(CoreTopology topo, int logicalIdx, out ulong aperf, out ulong mperf)
+        private static bool TryReadThreadAperfMperf(CoreTopology topo, int logicalIdx, int nominalP0Mhz, out ulong aperf, out ulong mperf, out ulong bracketMperf)
         {
             aperf = 0;
             mperf = 0;
+            bracketMperf = 0;
             if (logicalIdx < 0 || logicalIdx >= topo.ThreadCount) return false;
+
+            // Maximum unpreempted MPERF1 -> APERF -> MPERF2 bracket (~150 us scaled by nominal P0 clock).
+            // Any wider gap indicates an OS interrupt/DPC/preemption between separate PawnIO IOCTLs
+            // (which predominantly lands on Core 0 and otherwise produces spurious 5.7-7.5 GHz spikes).
+            ulong maxBracketCycles = (ulong)Math.Max(2000, nominalP0Mhz) * 150UL;
 
             IntPtr hThread = GetCurrentThread();
             GROUP_AFFINITY target = new GROUP_AFFINITY
@@ -549,9 +580,25 @@ namespace MiniFanControl
             {
                 pinned = SetThreadGroupAffinity(hThread, ref target, out prev);
                 if (!pinned) return false;
-                return PawnIoDriver.TryReadAmdMsr(MSR_MPERF_RO, out mperf)
-                    && PawnIoDriver.TryReadAmdMsr(MSR_APERF_RO, out aperf)
-                    && (mperf != 0UL || aperf != 0UL);
+
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    ulong m1, a, m2;
+                    if (!PawnIoDriver.TryReadAmdMsr(MSR_MPERF_RO, out m1)) return false;
+                    if (!PawnIoDriver.TryReadAmdMsr(MSR_APERF_RO, out a)) return false;
+                    if (!PawnIoDriver.TryReadAmdMsr(MSR_MPERF_RO, out m2)) return false;
+                    if (m1 == 0UL && a == 0UL && m2 == 0UL) return false;
+
+                    ulong span = unchecked(m2 - m1);
+                    if (span <= maxBracketCycles)
+                    {
+                        aperf = a;
+                        mperf = unchecked(m1 + (span >> 1));
+                        bracketMperf = span;
+                        return true;
+                    }
+                }
+                return false;
             }
             catch
             {
@@ -662,23 +709,38 @@ namespace MiniFanControl
                     {
                         for (int t = 0; t < nThreads; t++)
                         {
-                            ulong aperf, mperf;
-                            if (TryReadThreadAperfMperf(topo, t, out aperf, out mperf))
+                            int nom = osMaxMhz[t] > 0 ? osMaxMhz[t] : 2000;
+                            ulong aperf, mperf, bracket;
+                            if (TryReadThreadAperfMperf(topo, t, nom, out aperf, out mperf, out bracket))
                             {
                                 msrAnyReadOk = true;
                                 if (_hasPrevPerfMsr[t])
                                 {
-                                    int nom = osMaxMhz[t] > 0 ? osMaxMhz[t] : 2000;
-                                    int mhz = ComputeActiveClockFromAperfMperf(_prevAperf[t], aperf, _prevMperf[t], mperf, nom);
-                                    if (mhz > 0)
+                                    ulong dMperf = unchecked(mperf - _prevMperf[t]);
+                                    ulong totalBracket = unchecked(_prevMperfBracket[t] + bracket);
+                                    bool enoughWindow = dMperf >= MinAperfMperfDeltaCycles
+                                        && (totalBracket == 0UL || (totalBracket <= (ulong.MaxValue / 20UL) && dMperf > totalBracket * 20UL));
+                                    if (enoughWindow)
                                     {
-                                        _lastThreadClocks[t] = mhz;
-                                        liveClocksUpdated = true;
+                                        int mhz = ComputeBracketedActiveClockFromAperfMperf(
+                                            _prevAperf[t], aperf, _prevMperf[t], mperf, _prevMperfBracket[t], bracket, nom);
+                                        if (mhz > 0)
+                                        {
+                                            _lastThreadClocks[t] = mhz;
+                                            liveClocksUpdated = true;
+                                        }
+                                        _prevAperf[t] = aperf;
+                                        _prevMperf[t] = mperf;
+                                        _prevMperfBracket[t] = bracket;
                                     }
                                 }
-                                _prevAperf[t] = aperf;
-                                _prevMperf[t] = mperf;
-                                _hasPrevPerfMsr[t] = true;
+                                else
+                                {
+                                    _prevAperf[t] = aperf;
+                                    _prevMperf[t] = mperf;
+                                    _prevMperfBracket[t] = bracket;
+                                    _hasPrevPerfMsr[t] = true;
+                                }
                             }
                         }
                     }
@@ -689,24 +751,39 @@ namespace MiniFanControl
                             int[] threads = topo.CoreToThreads[c];
                             if (threads == null || threads.Length == 0) continue;
                             int t0 = threads[0];
-                            ulong aperf, mperf;
-                            if (TryReadThreadAperfMperf(topo, t0, out aperf, out mperf))
+                            int nom = osMaxMhz[t0] > 0 ? osMaxMhz[t0] : 2000;
+                            ulong aperf, mperf, bracket;
+                            if (TryReadThreadAperfMperf(topo, t0, nom, out aperf, out mperf, out bracket))
                             {
                                 msrAnyReadOk = true;
                                 if (_hasPrevPerfMsr[t0])
                                 {
-                                    int nom = osMaxMhz[t0] > 0 ? osMaxMhz[t0] : 2000;
-                                    int mhz = ComputeActiveClockFromAperfMperf(_prevAperf[t0], aperf, _prevMperf[t0], mperf, nom);
-                                    if (mhz > 0)
+                                    ulong dMperf = unchecked(mperf - _prevMperf[t0]);
+                                    ulong totalBracket = unchecked(_prevMperfBracket[t0] + bracket);
+                                    bool enoughWindow = dMperf >= MinAperfMperfDeltaCycles
+                                        && (totalBracket == 0UL || (totalBracket <= (ulong.MaxValue / 20UL) && dMperf > totalBracket * 20UL));
+                                    if (enoughWindow)
                                     {
-                                        for (int k = 0; k < threads.Length; k++)
-                                            _lastThreadClocks[threads[k]] = mhz;
-                                        liveClocksUpdated = true;
+                                        int mhz = ComputeBracketedActiveClockFromAperfMperf(
+                                            _prevAperf[t0], aperf, _prevMperf[t0], mperf, _prevMperfBracket[t0], bracket, nom);
+                                        if (mhz > 0)
+                                        {
+                                            for (int k = 0; k < threads.Length; k++)
+                                                _lastThreadClocks[threads[k]] = mhz;
+                                            liveClocksUpdated = true;
+                                        }
+                                        _prevAperf[t0] = aperf;
+                                        _prevMperf[t0] = mperf;
+                                        _prevMperfBracket[t0] = bracket;
                                     }
                                 }
-                                _prevAperf[t0] = aperf;
-                                _prevMperf[t0] = mperf;
-                                _hasPrevPerfMsr[t0] = true;
+                                else
+                                {
+                                    _prevAperf[t0] = aperf;
+                                    _prevMperf[t0] = mperf;
+                                    _prevMperfBracket[t0] = bracket;
+                                    _hasPrevPerfMsr[t0] = true;
+                                }
                             }
                         }
                     }
@@ -728,6 +805,7 @@ namespace MiniFanControl
                     // Probing was turned off while packageClockMhz is available: clear stale per-thread clocks &
                     // MSR baselines so fallback mode never freezes on an old sample and re-enabling starts fresh.
                     Array.Clear(_hasPrevPerfMsr, 0, _hasPrevPerfMsr.Length);
+                    Array.Clear(_prevMperfBracket, 0, _prevMperfBracket.Length);
                     Array.Clear(_lastThreadClocks, 0, _lastThreadClocks.Length);
                 }
 

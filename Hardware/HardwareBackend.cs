@@ -908,13 +908,47 @@ namespace MiniFanControl
             }
             else
             {
-                smuPowerWatts = cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15);
+                // On Strix Point / Ryzen AI 300 APUs, ADL_PMLOG_CPU_POWER can report a bogusly low 2-5W
+                // while RAPL package power (75W) and SmartShift/board power (74W) track load accurately.
+                // Prefer RAPL when available, and ignore implausibly tiny cpuPwr (< 1/3 of apuPower)
+                // so the SVI3 TDC/EDC current model never collapses to ~3A under full load.
+                if (cpuPkgRaplWatts > 0)
+                    smuPowerWatts = Math.Max(cpuPkgRaplWatts, cpuPwr);
+                else if (cpuPwr > 0 && (apuPower <= 0 || cpuPwr * 3 >= apuPower))
+                    smuPowerWatts = cpuPwr;
+                else if (apuPower > 0)
+                    smuPowerWatts = apuPower;
+                else
+                    smuPowerWatts = 15;
                 smuMemClk = memClk > 0 ? memClk : configuredSmbiosMclk;
                 smuVoltMv = gfxVoltMv;
                 smuFclk = adlFclk;
                 smuGfxCurr = adlGfxCurr;
                 smuSocCurr = adlSocCurr;
             }
+        }
+
+        /// <summary>
+        /// Filters transient ACPI EC Port I/O read failures (0xFF timeout or duty &gt; 100%) so a single
+        /// bus collision under heavy CPU load never overwrites the cached EC fan control register with
+        /// 0xFF and causes spurious "BIOS Auto" flickers in the dashboard.
+        /// </summary>
+        internal static byte ResolveValidEcControlByte(byte freshVal, bool hasCached, byte cachedVal)
+        {
+            bool freshValid = (freshVal != 0xFF) && ((freshVal & 0x7F) <= 100);
+            if (freshValid) return freshVal;
+            if (hasCached && cachedVal != 0xFF && ((cachedVal & 0x7F) <= 100)) return cachedVal;
+            return freshVal;
+        }
+
+        /// <summary>
+        /// Preserves the last valid EC power mode (0..2) when a transient Port I/O read returns 0xFF.
+        /// </summary>
+        internal static byte ResolveValidEcModeByte(byte freshVal, bool hasCached, byte cachedVal)
+        {
+            if (freshVal <= 2) return freshVal;
+            if (hasCached && cachedVal <= 2) return cachedVal;
+            return freshVal;
         }
 
         public bool IsDriverAvailable { get { return NativeInpOut.ActiveDriver != HardwareDriverEngine.None; } }
@@ -1330,9 +1364,9 @@ namespace MiniFanControl
                             f2l = (f2h1 == f2h2) ? f2l1 : ReadRegInternal(p.RegFan2Lo);
 
                             ecCpuTemp = ReadRegInternal(p.RegCpuTemp);
-                            modeVal = ReadRegInternal(p.RegModeStatus);
-                            f1Ctrl  = ReadRegInternal(p.RegFan1Ctrl);
-                            f2Ctrl  = ReadRegInternal(p.RegFan2Ctrl);
+                            modeVal = ResolveValidEcModeByte(ReadRegInternal(p.RegModeStatus), _hasCachedEcFields, _cachedModeVal);
+                            f1Ctrl  = ResolveValidEcControlByte(ReadRegInternal(p.RegFan1Ctrl), _hasCachedEcFields, _cachedF1Ctrl);
+                            f2Ctrl  = ResolveValidEcControlByte(ReadRegInternal(p.RegFan2Ctrl), _hasCachedEcFields, _cachedF2Ctrl);
 
                             // Multi-fan EC channels (e.g. 3-4 channel NAS EC such as Minisforum N5 IT5571)
                             if (p.FanChannels != null && p.FanChannels.Length > 2)
@@ -2090,6 +2124,11 @@ namespace MiniFanControl
                     {
                         Thread.Sleep(2);
                         readBack = ReadRegInternal(reg);
+                    }
+                    if (readBack == val && _hasCachedEcFields)
+                    {
+                        if (fanId == 1) _cachedF1Ctrl = val;
+                        else if (fanId == 2) _cachedF2Ctrl = val;
                     }
                     return (readBack == val);
                 }

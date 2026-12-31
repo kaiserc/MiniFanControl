@@ -101,6 +101,24 @@ namespace MiniFanControl
         }
 
         /// <summary>
+        /// True when AMD ADL2 individual APU rail sensors (PMLOG_CPU/GFX/SOC_POWER) are present and
+        /// physically consistent with measured APU/RAPL package power. On Strix Point / Ryzen AI 300 APUs,
+        /// PMLOG_CPU_POWER can report a bogus 0-5W (and SOC_POWER 0W) while RAPL / SmartShift report 74-75W.
+        /// </summary>
+        public bool HasCoherentApuRailPowerBreakdown
+        {
+            get
+            {
+                int railSum = CpuPowerWatts + GfxPowerWatts + SocPowerWatts;
+                if (railSum <= 0) return false;
+                int refPkg = Math.Max(ApuPowerWatts, CpuPackagePowerWatts);
+                if (refPkg >= 15 && railSum * 2 < refPkg) return false;
+                if (CpuPowerWatts == 0 && CpuPackagePowerWatts >= 10 && GfxPowerWatts * 2 < CpuPackagePowerWatts) return false;
+                return true;
+            }
+        }
+
+        /// <summary>
         /// Effective discrete GPU board power in Watts when a discrete GPU is active.
         /// </summary>
         public int EffectiveGpuPowerWatts
@@ -368,7 +386,7 @@ namespace MiniFanControl
             sb.AppendLine("────────────────────────────────────────────");
             sb.AppendLine(Loc.T("Tip_Pwr_ApuWhatIs", "What this figure is made up of (AMD Ryzen APU Socket):"));
 
-            if (CpuPowerWatts > 0 || GfxPowerWatts > 0 || SocPowerWatts > 0)
+            if (HasCoherentApuRailPowerBreakdown)
             {
                 sb.AppendLine(Loc.T("Tip_Pwr_DirectSensors", "Direct Sensor Readings (Measured AMD APU Package PMLOG):"));
                 sb.AppendFormat("  • CPU Cores + Cache (VDDCR_CPU • PMLOG_CPU_POWER) : {0} W{1}\r\n",
@@ -376,6 +394,20 @@ namespace MiniFanControl
                 sb.AppendFormat("  • Radeon iGPU Engine (VDDCR_GFX • PMLOG_GFX_POWER): {0} W{1}\r\n",
                     GfxPowerWatts, GfxClockMhz > 0 ? string.Format("  ({0} MHz, {1}% Load)", GfxClockMhz, GfxActivityPct) : "  (Radeon Graphics CUs)");
                 sb.AppendFormat("  • SoC / Memory / I/O (VDDCR_SOC • PMLOG_SOC_POWER): {0} W  (DDR5 Controller, Fabric, PCIe)\r\n", SocPowerWatts);
+            }
+            else if (CpuPackagePowerWatts > 0 || GfxPowerWatts > 0)
+            {
+                sb.AppendLine(Loc.T("Tip_Pwr_DirectSensors", "Direct Sensor Readings (Measured AMD APU Package PMLOG):"));
+                if (CpuPackagePowerWatts > 0)
+                {
+                    sb.AppendFormat("  • APU Package Power (AMD RAPL MSR PPT)           : {0} W{1}\r\n",
+                        CpuPackagePowerWatts, CpuClockMhz > 0 ? string.Format("  ({0} MHz)", CpuClockMhz) : "  (Zen Cores + iGPU + SoC)");
+                }
+                if (GfxPowerWatts > 0)
+                {
+                    sb.AppendFormat("  • Radeon iGPU Engine (VDDCR_GFX • PMLOG_GFX_POWER): {0} W{1}\r\n",
+                        GfxPowerWatts, GfxClockMhz > 0 ? string.Format("  ({0} MHz, {1}% Load)", GfxClockMhz, GfxActivityPct) : "  (Radeon Graphics CUs)");
+                }
             }
             if (VrmTemp > 0 || AmbientTemp > 0)
             {
