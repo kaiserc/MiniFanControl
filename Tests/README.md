@@ -1,4 +1,4 @@
-# MiniFanControl — Automated Hardware Safety & Curve Test Suite (227/227 Passing)
+# MiniFanControl — Automated Hardware Safety & Curve Test Suite (228/228 Passing)
 
 The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tests.csproj` on `.NET 10`) rigorously validates hardware safety mechanisms, driver integrity gates, curve math, mutex synchronization, and UI/OSD contracts without touching physical EC/Super I/O registers.
 
@@ -7,7 +7,7 @@ The built-in test suite (`minifan-helper.exe test`, or `Tests/MiniFanControl.Tes
 ## Running the Suite
 
 ```powershell
-# Run all 227 automated self-tests (standalone Windows build)
+# Run all 228 automated self-tests (standalone Windows build)
 .\minifan-helper.exe test
 
 # Or run the dedicated .NET 10 test assembly
@@ -27,7 +27,7 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 
 ---
 
-## Full 227-Test Catalog
+## Full 228-Test Catalog
 
 ### Core Curves, Calibration & Hardware Safety (`#1–#36`)
 1. **Motor Stall Dead-Zone Protection**: Verifies fan speeds 1%–29% are clamped to safe minimums across 0°C–105°C.
@@ -264,3 +264,4 @@ dotnet run --project Tests\MiniFanControl.Tests.csproj -c Release -f net10.0-win
 225. **Sixunited Tier 3 EC Profile Family, Mini PC / MoDT Super I/O Catalog & Full Dialog/Tray/OSD Localization**: Validates all 4 shipped Tier 3 Sixunited EC profiles (`sixunited-axb35-02`, `sixunited-arb19d-03`, `sixunited-arb37`, `sixunited-akb52-02`) load strictly read-only (`CommunityExternal`) with `boundBaseBoardContains` matching, verifies `MotherboardSuperIoCatalog` advisory `IT8613E` header/target hints for Beelink SER/GTR, GMKtec NucBox, and Minisforum MoDT (`BD770i`/`BD790i`/`BD795i SE`/`BD795M`) while keeping `IsDesktopMotherboardVendor == false`, and checks built-in Korean keys for `NewModeDialog`, `KernelDriverDialog`, `MqttSettingsDialog`, tray menu, and `OsdStudioControl`.
 226. **Review Polish — Desktop iGPU-Only Chassis Thresholds, Translation Placeholder Validation & Unlock Channel Cap (`1..11`)**: Verifies `LiveSensorsRowBuilder` applies `70°C / 80°C` desktop chassis severity on both ATX+dGPU and ATX+iGPU-only systems (via `SensorsTableContext.IsDesktopPlatform`) while preserving `45°C / 55°C` on compact Mini PCs and NAS systems; verifies `Loc.ValidateFormatPlaceholders()` catches dropped, extra, and malformed format placeholders across all 6 shipped language packs; and verifies `HardwareUnlockStore` caps parsed Super I/O channels to `1..11` (rejecting `12..16` fail-closed while accepting `11` for `NCT6687D-R`).
 227. **Desktop Telemetry Integrity — SMBIOS DDR5 Speed Provenance (Configured vs. Rated Max, No dGPU VRAM Leak), `NCT6687D-R` Independent Channels, Desktop Auto-Tune Label & Channel-Numbered Live Trend Pills**: Verifies zero-WMI SMBIOS Type 17 parsing distinguishes `Configured Memory Speed` (offset `0x20`, `isRatedFallback=false`) from rated module capability (`0x15`, `isRatedFallback=true`) while ignoring empty slots; confirms `FanStatus.RamSpeedMhz`, `FormatRamTooltip()`, `DashboardTelemetryPresenter.BuildRamTile()`, and `LiveSensorsRowBuilder` never leak discrete GPU `MemClockMhz * 2` on `IsDiscreteGpu=true`, explicitly label rated-only fallback as `Rated` / `Rated Max` rather than operating speed, and preserve APU fallback; verifies `SynthesizeAutoTunedCurve(..., isDesktopPlatform: true)` formats `Desktop` labels instead of Mini PC `35W` TDP strings; verifies `NCT6687D-R` independent multi-channel temperatures (`0x100/0x102/0x104/0x106/0x108`) and non-quantized 16-bit fan tachometers (`0x140..0x143`); and verifies `LiveTelemetryCanvas.FormatShortFanPillLabel()` preserves desktop channel numbers (`SYS FAN 2 → Sys 2`, `SYS FAN 4 → Sys 4`, `CHA_FAN1 → Cha 1`, `SYS_FAN3_PUMP → Sys 3`).
+228. **Expanded Tier 2 Forensics Super I/O Advisory Catalog (`GMKtec NEO-X1 Pro` AIO Pump, `AOOSTAR WTR MAX/Pro` NAS, `Beelink ME Pro / SER5`, `Minisforum MS-S1 Max / N5 Max / AtomMan G7 PT / BD895i SE`, `HC Tech F5A / ALLIWAVA U58` & `System76 Thelio Prime`)**: Verifies `GMKtec NEO-X1 Pro` (`GMK_NEO-X1_V01-P`) flags Ch2 (`FAN 2 (AIO PUMP)`) with `IsVendorAdvisoryPump = true` without affecting standard `GMKtec K8 Plus` boards; confirms `AOOSTAR WTR MAX` (`TianBei / HCAR7000-NR V0.2`) preserves Ch2/Ch3 (`SYS FAN` / `REAR / BAY FAN`) while labeling Ch4/Ch5 HDD bay headers (`StorageMax`); validates `Beelink ME Pro AI 470` NAS & `SER5`, `Minisforum BD895i SE` / `MS-S1 Max` / `N5 Max` / `AtomMan G7 PT`, `ACEMAGIC F5A` (`HCAR300_MI3`), `ALLIWAVA U58`, and `System76 Thelio Prime` (`B850I Lightning WiFi` → ASRock AM5 advisory `CPU_FAN2/WP`).

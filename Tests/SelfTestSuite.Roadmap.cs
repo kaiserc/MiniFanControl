@@ -8022,6 +8022,84 @@ namespace MiniFanControl
             Check(deskTelem227Ok,
                 "Desktop Telemetry Integrity: SMBIOS DDR5 Speed (No dGPU VRAM Leak), NCT6687D-R Independent Channels & Desktop Auto-Tune Label",
                 deskTelem227Detail);
+
+            // 228. Expanded Tier 2 Forensics Super I/O Advisory Catalog (NEO-X1 Pro AIO Pump, WTR MAX/Pro NAS, Beelink ME Pro/SER5, MS-S1 Max/N5 Max/G7 PT/BD895i SE, F5A, System76 Thelio Prime)
+            bool forensicsCat228Ok = false;
+            string forensicsCat228Detail = "";
+            try
+            {
+                SuperIoChipSpec it8613Spec, nct6798Spec;
+                bool spIt = HardwareBackend.TryGetSuperIoChipSpec(0x8613, null, out it8613Spec);
+                bool spNct = HardwareBackend.TryGetSuperIoChipSpec(0xD42B, null, out nct6798Spec);
+
+                // GMKtec NEO-X1 Pro (BIOS V1.09 flags Ch2 AIO pump) vs standard GMKtec K8 Plus & EVO-X1 Pro (no pump flag, not misclassified as Minisforum AI X1)
+                SystemHardwareInfo neoX1 = new SystemHardwareInfo { Manufacturer = "GMKtec", BaseBoard = "GMK_NEO-X1_V01-P", ProductName = "NEO-X1 Pro" };
+                SystemHardwareInfo evoX1Pro = new SystemHardwareInfo { Manufacturer = "GMKtec", BaseBoard = "EVO-X1 Pro", ProductName = "EVO-X1Pro" };
+                SystemHardwareInfo k8Plus = new SystemHardwareInfo { Manufacturer = "GMKtec", BaseBoard = "NucBox K8 Plus", ProductName = "NucBox K8 Plus" };
+                SuperIoBoardHeaderHint neoCh1 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, neoX1, 1, 1);
+                SuperIoBoardHeaderHint neoCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, neoX1, 2, 2);
+                SuperIoBoardHeaderHint neoCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, neoX1, 3, 3);
+                SuperIoBoardHeaderHint k8Ch2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, k8Plus, 2, 2);
+                bool neoOk = MotherboardSuperIoCatalog.DetectMiniPcFamily(neoX1) == MiniPcSuperIoFamily.GmktecNeoX1Aio
+                    && neoCh1.Label == "FAN 1 (CPU / RAD)" && !neoCh1.IsVendorAdvisoryPump
+                    && neoCh2.Label == "FAN 2 (AIO PUMP)" && neoCh2.IsVendorAdvisoryPump
+                    && neoCh3.Label == "FAN 3 (SYS)" && neoCh3.ThermalSource == FanThermalSource.CpuGpu
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(evoX1Pro) == MiniPcSuperIoFamily.GmktecNucBoxIte
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(k8Plus) == MiniPcSuperIoFamily.GmktecNucBoxIte
+                    && !k8Ch2.IsVendorAdvisoryPump;
+
+                // AOOSTAR WTR MAX (HCAR7000-NR V0.2 live IT8613E) & WTR Pro (AR5000-MI2)
+                SystemHardwareInfo wtrMax = new SystemHardwareInfo { Manufacturer = "TianBei", BaseBoard = "HCAR7000-NR V0.2", ProductName = "WTR MAX" };
+                SuperIoBoardHeaderHint wtrCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, wtrMax, 2, 2);
+                SuperIoBoardHeaderHint wtrCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, wtrMax, 3, 3);
+                SuperIoBoardHeaderHint wtrCh4 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, wtrMax, 4, 4);
+                bool wtrOk = MotherboardSuperIoCatalog.DetectMiniPcFamily(wtrMax) == MiniPcSuperIoFamily.AoostarTianbeiNas
+                    && wtrCh2.Label == "SYS FAN" && wtrCh2.ThermalSource == FanThermalSource.RamAndNvme
+                    && wtrCh3.Label == "REAR / BAY FAN" && wtrCh3.ThermalSource == FanThermalSource.StorageMax
+                    && wtrCh4.Label == "HDD BAY FAN 1" && wtrCh4.ThermalSource == FanThermalSource.StorageMax
+                    && wtrCh4.VendorLayoutSummary.IndexOf("AOOSTAR / TianBei NAS", StringComparison.Ordinal) >= 0;
+
+                // Beelink ME Pro AI 470 NAS & SER5
+                SystemHardwareInfo mePro = new SystemHardwareInfo { Manufacturer = "AZW", BaseBoard = "ME Pro", ProductName = "ME Pro AI 470" };
+                SystemHardwareInfo ser5 = new SystemHardwareInfo { Manufacturer = "AZW", BaseBoard = "SER5", ProductName = "SER5 Pro" };
+                SuperIoBoardHeaderHint meCh3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, mePro, 3, 3);
+                bool beelinkOk = MotherboardSuperIoCatalog.DetectMiniPcFamily(mePro) == MiniPcSuperIoFamily.BeelinkMeProNas
+                    && meCh3.Label == "HDD / SYS FAN 1" && meCh3.ThermalSource == FanThermalSource.StorageMax
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(ser5) == MiniPcSuperIoFamily.BeelinkSerGtr;
+
+                // Minisforum BD895i SE, MS-S1 Max, N5 Max, AtomMan G7 PT
+                SystemHardwareInfo bd895i = new SystemHardwareInfo { Manufacturer = "Micro Computer (HK) Tech Limited", BaseBoard = "BD895i SE", ProductName = "BD895i SE" };
+                SystemHardwareInfo msS1 = new SystemHardwareInfo { Manufacturer = "Minisforum", BaseBoard = "MS-S1 Max", ProductName = "MS-S1 Max" };
+                SystemHardwareInfo n5Max = new SystemHardwareInfo { Manufacturer = "Minisforum", BaseBoard = "N5 Max", ProductName = "N5 Max" };
+                SystemHardwareInfo g7Pt = new SystemHardwareInfo { Manufacturer = "Minisforum", BaseBoard = "A01.PZ.DR3AA001", ProductName = "AtomMan G7 PT" };
+                SuperIoBoardHeaderHint s1Ch3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, msS1, 3, 3);
+                SuperIoBoardHeaderHint n5Ch3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, n5Max, 3, 3);
+                SuperIoBoardHeaderHint g7Ch2 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, g7Pt, 2, 2);
+                SuperIoBoardHeaderHint g7Ch3 = MotherboardSuperIoCatalog.ResolveHeaderHint(it8613Spec, g7Pt, 3, 3);
+                bool mfOk = MotherboardSuperIoCatalog.DetectMiniPcFamily(bd895i) == MiniPcSuperIoFamily.MinisforumModt
+                    && s1Ch3.Label == "SSD FAN" && s1Ch3.ThermalSource == FanThermalSource.NvmeMax
+                    && n5Ch3.Label == "HDD BAY FAN 1" && n5Ch3.ThermalSource == FanThermalSource.StorageMax
+                    && g7Ch2.Label == "SSD FAN" && g7Ch3.Label == "DDR FAN";
+
+                // HC Tech F5A (HCAR300_MI3), ALLIWAVA U58 & System76 Thelio Prime (ASRock B850I Lightning WiFi)
+                SystemHardwareInfo f5a = new SystemHardwareInfo { Manufacturer = "HC Technology.,Ltd", BaseBoard = "HCAR300_MI3", ProductName = "F5A" };
+                SystemHardwareInfo u58 = new SystemHardwareInfo { Manufacturer = "GRT", BaseBoard = "U58", ProductName = "U58" };
+                SystemHardwareInfo thelio = new SystemHardwareInfo { Manufacturer = "System76", BaseBoard = "B850I Lightning WiFi", ProductName = "Thelio Prime" };
+                SuperIoBoardHeaderHint thelioCh2 = MotherboardSuperIoCatalog.ResolveHeaderHint(nct6798Spec, thelio, 2, 2);
+                bool odmThelioOk = MotherboardSuperIoCatalog.DetectMiniPcFamily(f5a) == MiniPcSuperIoFamily.HcTechAoostarMiniIte
+                    && MotherboardSuperIoCatalog.DetectMiniPcFamily(u58) == MiniPcSuperIoFamily.HcTechAoostarMiniIte
+                    && MotherboardSuperIoCatalog.DetectVendor(thelio) == MotherboardVendorKind.Asrock
+                    && thelioCh2.Label == "CPU_FAN2/WP" && thelioCh2.IsVendorAdvisoryPump
+                    && thelioCh2.VendorLayoutSummary.IndexOf("AM5 ", StringComparison.Ordinal) >= 0;
+
+                forensicsCat228Ok = spIt && spNct && neoOk && wtrOk && beelinkOk && mfOk && odmThelioOk;
+                forensicsCat228Detail = string.Format("NEO-X1={0}, WTR={1}, Beelink={2}, Minisforum={3}, ODM/Thelio={4}",
+                    neoOk, wtrOk, beelinkOk, mfOk, odmThelioOk);
+            }
+            catch (Exception ex) { forensicsCat228Detail = ex.Message; }
+            Check(forensicsCat228Ok,
+                "Expanded Tier 2 Forensics Super I/O Catalog (NEO-X1 Pro AIO Pump, WTR MAX/Pro NAS, Beelink ME Pro/SER5, MS-S1/N5 Max/G7 PT/BD895i SE, F5A & System76 Thelio Prime)",
+                forensicsCat228Detail);
         }
     }
 }

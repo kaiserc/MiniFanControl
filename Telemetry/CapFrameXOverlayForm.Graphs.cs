@@ -664,9 +664,12 @@ namespace MiniFanControl
                     ? string.Format("{0}/{1}°", TelemetrySessionStats.ToDisplayTemp(_status.DdrTemp1, UseFahrenheit), TelemetrySessionStats.ToDisplayTemp(_status.DdrTemp2, UseFahrenheit))
                     : (rTemp > 0 ? string.Format("{0}°", TelemetrySessionStats.ToDisplayTemp(rTemp, UseFahrenheit)) : "");
                 int ddrSpd = _status.RamSpeedMhz;
+                string ddrSpdPart = ddrSpd > 0
+                    ? (_status.IsSystemRamSpeedRatedOnly ? string.Format("{0}M (Rated)", ddrSpd) : string.Format("{0}M", ddrSpd))
+                    : "";
                 string rStr = !string.IsNullOrEmpty(rTempStr)
-                    ? (ddrSpd > 0 ? string.Format("{0} {1}%@{2}M", rTempStr, rLoad, ddrSpd) : string.Format("{0} {1}%", rTempStr, rLoad))
-                    : (ddrSpd > 0 ? string.Format("{0}%@{1}M", rLoad, ddrSpd) : string.Format("{0}%", rLoad));
+                    ? (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0} {1}%@{2}", rTempStr, rLoad, ddrSpdPart) : string.Format("{0} {1}%", rTempStr, rLoad))
+                    : (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0}%@{1}", rLoad, ddrSpdPart) : string.Format("{0}%", rLoad));
 
                 string hud = string.Format("{0} | CPU {1}° • {2} {3}° • RAM {4} • NVMe {5}° • PWR {6}W",
                     FormatSampleTimeAgo(samplesAgo),
