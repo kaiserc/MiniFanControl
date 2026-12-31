@@ -11,7 +11,9 @@
     <AssemblyName>MiniFanControl.Tests</AssemblyName>
     <RootNamespace>MiniFanControl</RootNamespace>
     <DefineConstants>$(DefineConstants);INCLUDE_SELF_TESTS;STANDALONE_TEST_RUNNER</DefineConstants>
-    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000</NoWarn>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000;CS1570;CS1587;CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

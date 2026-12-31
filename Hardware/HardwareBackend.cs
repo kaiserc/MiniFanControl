@@ -826,6 +826,52 @@ namespace MiniFanControl
         /// </summary>
         public bool LeanServiceMode = false;
 
+        /// <summary>
+        /// Selects the authoritative CPU temperature (°C) and freshness state across AMD SMN Tctl/Tdie,
+        /// WHQL AMD ADL2, and EC/Super I/O thermistors while keeping legacy raw PCI config space untouched
+        /// on unverified read-only platforms without PawnIO AMDFamily17.
+        /// </summary>
+        internal static int ResolveCpuTemperatureSource(
+            bool allowActiveSilicon,
+            bool allowReadOnlyPawnSmn,
+            int adlCpuTemp,
+            int ecCpuTemp,
+            bool ecReadSucceeded,
+            Func<bool, int> readSmnTctl,
+            out bool hasFreshCpuTemp)
+        {
+            bool adlValid = (adlCpuTemp >= MIN_VALID_SENSOR_TEMP_C && adlCpuTemp <= MAX_VALID_SENSOR_TEMP_C);
+            bool ecValid = (ecCpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecCpuTemp <= MAX_VALID_SENSOR_TEMP_C);
+            bool preferSmn = allowActiveSilicon || allowReadOnlyPawnSmn;
+
+            if (!preferSmn && adlValid)
+            {
+                hasFreshCpuTemp = true;
+                return adlCpuTemp;
+            }
+
+            bool pawnIoOnly = !allowActiveSilicon && allowReadOnlyPawnSmn;
+            int smnTctl = (readSmnTctl != null) ? readSmnTctl(pawnIoOnly) : 0;
+            if (smnTctl >= MIN_VALID_SENSOR_TEMP_C && smnTctl <= MAX_VALID_SENSOR_TEMP_C)
+            {
+                hasFreshCpuTemp = true;
+                return smnTctl;
+            }
+            if (adlValid)
+            {
+                hasFreshCpuTemp = true;
+                return adlCpuTemp;
+            }
+            if (ecValid)
+            {
+                hasFreshCpuTemp = ecReadSucceeded;
+                return ecCpuTemp;
+            }
+
+            hasFreshCpuTemp = false;
+            return 0;
+        }
+
         public bool IsDriverAvailable { get { return NativeInpOut.ActiveDriver != HardwareDriverEngine.None; } }
 
         public bool IsEcActive { get { return _isInitialized && AccessMethod != EcAccessMethod.Unknown; } }
@@ -1347,10 +1393,11 @@ namespace MiniFanControl
             NvmlTelemetry nvml = default(NvmlTelemetry);
 
             bool allowActiveSilicon = CanRunActiveSiliconProbes(Profile, _isSimulatedMode);
+            bool allowReadOnlyPawnSmn = CanUseReadOnlyPawnIoSmn(_isSimulatedMode);
             int preSmnTctl = (TestSiliconTempProvider != null)
                 ? TestSiliconTempProvider()
                 : ((!_isSimulatedMode && LeanServiceMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
-                    ? ReadAmdCpuTempTctl()
+                    ? ReadAmdCpuTempTctl(!allowActiveSilicon && allowReadOnlyPawnSmn)
                     : 0);
             bool skipHeavyGpuDlls = _isSimulatedMode || (LeanServiceMode && ((preSmnTctl >= MIN_VALID_SENSOR_TEMP_C && preSmnTctl <= MAX_VALID_SENSOR_TEMP_C) || (ecReadSucceeded && ecCpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecCpuTemp <= MAX_VALID_SENSOR_TEMP_C)));
 
@@ -1382,39 +1429,29 @@ namespace MiniFanControl
                 }
             }
 
-            // High-precision silicon junction resolution (matches HWiNFO64 / LibreHardwareMonitor / Ryzen Master):
+            // High-precision silicon junction resolution (matches HWiNFO64 / LibreHardwareMonitor / Core Temp):
             // Tier 1: AMD SMN silicon register 0x00059800 (Tctl/Tdie) - exact silicon die junction temperature
-            // Tier 2: AMD ADL2 PMLOG (via atiadlxx.dll) - official Radeon driver on-die CPU junction temperature
-            // Tier 3: Super I/O CPU Socket Thermistor (Register 0x2B on IT8613 = HWiNFO64 Temperature 3)
-            // In read-only desktop mode, prefer WHQL ADL2 first so PCI config space isn't touched unnecessarily.
-            int cpuTemp = 0;
-            bool hasFreshCpuTemp = false;
-            if (!allowActiveSilicon && adlCpuTemp >= MIN_VALID_SENSOR_TEMP_C && adlCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
-            {
-                cpuTemp = adlCpuTemp;
-                hasFreshCpuTemp = true;
-            }
-            else
-            {
-                int smnTctl = (preSmnTctl >= MIN_VALID_SENSOR_TEMP_C && preSmnTctl <= MAX_VALID_SENSOR_TEMP_C)
-                    ? preSmnTctl
-                    : ((!_isSimulatedMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None) ? ReadAmdCpuTempTctl() : 0);
-                if (smnTctl >= MIN_VALID_SENSOR_TEMP_C && smnTctl <= MAX_VALID_SENSOR_TEMP_C)
+            //         Prioritized on verified writable profiles AND on read-only/unverified AMD profiles whenever
+            //         the signed HVCI-safe PawnIO AMDFamily17 module is loaded (strictly read-only, zero raw PCI writes),
+            //         avoiding ADL2 PMLOG_TEMPERATURE_CPU under-reads (~6-10°C below Tdie on Ryzen 4000/5000 mobile APUs).
+            // Tier 2: AMD ADL2 PMLOG (via atiadlxx.dll) - preferred first only on read-only systems without PawnIO AMDFamily17
+            // Tier 3: Super I/O / EC CPU Thermistor
+            bool hasFreshCpuTemp;
+            int cpuTemp = ResolveCpuTemperatureSource(
+                allowActiveSilicon,
+                allowReadOnlyPawnSmn,
+                adlCpuTemp,
+                ecCpuTemp,
+                ecReadSucceeded,
+                delegate(bool pawnIoOnly)
                 {
-                    cpuTemp = smnTctl;
-                    hasFreshCpuTemp = true;
-                }
-                else if (adlCpuTemp >= MIN_VALID_SENSOR_TEMP_C && adlCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
-                {
-                    cpuTemp = adlCpuTemp;
-                    hasFreshCpuTemp = true;
-                }
-                else if (ecCpuTemp >= MIN_VALID_SENSOR_TEMP_C && ecCpuTemp <= MAX_VALID_SENSOR_TEMP_C)
-                {
-                    cpuTemp = ecCpuTemp;
-                    hasFreshCpuTemp = ecReadSucceeded;
-                }
-            }
+                    if (preSmnTctl >= MIN_VALID_SENSOR_TEMP_C && preSmnTctl <= MAX_VALID_SENSOR_TEMP_C)
+                        return preSmnTctl;
+                    if (!_isSimulatedMode && IsAmdCpuPlatform() && NativeInpOut.ActiveDriver != HardwareDriverEngine.None)
+                        return ReadAmdCpuTempTctl(pawnIoOnly);
+                    return 0;
+                },
+                out hasFreshCpuTemp);
 
             bool hasFreshGpuTemp = false;
             int gpuTemp = 0;

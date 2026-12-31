@@ -54,6 +54,21 @@ namespace MiniFanControl
             return true;
         }
 
+        /// <summary>
+        /// True when read-only AMD SMN thermal register access (0x00059800 Tctl/Tdie) is available
+        /// via the signed HVCI-safe PawnIO AMDFamily17 module. Because PawnIO enforces a strict
+        /// kernel-mode read-only allowlist (zero raw PCI 0xCF8/0xCFC writes), this is safe even on
+        /// unverified / read-only AMD profiles (e.g. Ryzen 4000/5000 mobile APUs where ADL2 reports
+        /// a filtered/averaged temperature 6-10°C below instantaneous silicon Tdie).
+        /// </summary>
+        public static bool CanUseReadOnlyPawnIoSmn(bool isSimulated = false)
+        {
+            if (isSimulated) return false;
+            if (!IsAmdCpuPlatform()) return false;
+            return NativeInpOut.ActiveDriver == HardwareDriverEngine.PawnIO
+                && PawnIoDriver.HasAmdSmnModule;
+        }
+
         private static ulong _amdPcieEcamBase = 0;
         private static bool _amdPcieEcamProbed = false;
 
@@ -131,7 +146,7 @@ namespace MiniFanControl
             }
         }
 
-        public static uint ReadAmdSmn(uint smnAddress)
+        public static uint ReadAmdSmn(uint smnAddress, bool pawnIoOnly = false)
         {
             bool locked = EcBusMutex.WaitPci(35);
             if (!locked)
@@ -153,6 +168,11 @@ namespace MiniFanControl
                     {
                         return pawnVal;
                     }
+                }
+
+                if (pawnIoOnly)
+                {
+                    return 0;
                 }
 
                 // Tier 1: PCIe MMIO ECAM (MCFG 0xE0000000 / 0xF0000000).
@@ -238,12 +258,12 @@ namespace MiniFanControl
             return 0;
         }
 
-        public static int ReadAmdCpuTempTctl()
+        public static int ReadAmdCpuTempTctl(bool pawnIoOnly = false)
         {
             if (!IsAmdCpuPlatform()) return 0;
             try
             {
-                uint raw = ReadAmdSmn(0x00059800); // AMD Zen / Strix Point THM_TCON_CUR_TMP (Tctl/Tdie)
+                uint raw = ReadAmdSmn(0x00059800, pawnIoOnly); // AMD Zen / Strix Point THM_TCON_CUR_TMP (Tctl/Tdie)
                 int val = DecodeAmdSmnTemp(raw);
                 if (val > 0)
                 {

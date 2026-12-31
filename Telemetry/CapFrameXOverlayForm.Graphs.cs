@@ -658,16 +658,7 @@ namespace MiniFanControl
                 int rLoad = (Stats.RamLoadHistory != null && sampleIdx < Stats.RamLoadHistory.Count) ? Stats.RamLoadHistory[sampleIdx] : _status.RamLoadPct;
                 int amb = (Stats.AmbientHistory != null && sampleIdx < Stats.AmbientHistory.Count) ? Stats.AmbientHistory[sampleIdx] : 0;
 
-                string rTempStr = (_status.DdrStickCount == 2 && _status.DdrTemp1 > 0 && _status.DdrTemp2 > 0)
-                    ? string.Format("{0}/{1}°", TelemetrySessionStats.ToDisplayTemp(_status.DdrTemp1, UseFahrenheit), TelemetrySessionStats.ToDisplayTemp(_status.DdrTemp2, UseFahrenheit))
-                    : (rTemp > 0 ? string.Format("{0}°", TelemetrySessionStats.ToDisplayTemp(rTemp, UseFahrenheit)) : "");
-                int ddrSpd = _status.RamSpeedMhz;
-                string ddrSpdPart = ddrSpd > 0
-                    ? (_status.IsSystemRamSpeedRatedOnly ? string.Format("{0}M (Rated)", ddrSpd) : string.Format("{0}M", ddrSpd))
-                    : "";
-                string rStr = !string.IsNullOrEmpty(rTempStr)
-                    ? (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0} {1}%@{2}", rTempStr, rLoad, ddrSpdPart) : string.Format("{0} {1}%", rTempStr, rLoad))
-                    : (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0}%@{1}", rLoad, ddrSpdPart) : string.Format("{0}%", rLoad));
+                string rStr = FormatHoverHudRamText(_status, rTemp, rLoad, UseFahrenheit);
 
                 string hud = string.Format("{0} | CPU {1}° • {2} {3}° • RAM {4} • NVMe {5}° • PWR {6}W",
                     FormatSampleTimeAgo(samplesAgo),
@@ -682,6 +673,20 @@ namespace MiniFanControl
 
                 DrawHoverHudBox(g, rect, plot, hud, _fontTrace, _hoverMouseX, _hoverMouseY, sc);
             }
+        }
+
+        internal static string FormatHoverHudRamText(FanStatus status, int sampleRamTemp, int sampleRamLoad, bool useFahrenheit)
+        {
+            string rTempStr = (status.DdrStickCount == 2 && status.DdrTemp1 > 0 && status.DdrTemp2 > 0)
+                ? string.Format("{0}/{1}°", TelemetrySessionStats.ToDisplayTemp(status.DdrTemp1, useFahrenheit), TelemetrySessionStats.ToDisplayTemp(status.DdrTemp2, useFahrenheit))
+                : (sampleRamTemp > 0 ? string.Format("{0}°", TelemetrySessionStats.ToDisplayTemp(sampleRamTemp, useFahrenheit)) : "");
+            int ddrSpd = status.RamSpeedMhz;
+            string ddrSpdPart = ddrSpd > 0
+                ? (status.IsSystemRamSpeedRatedOnly ? string.Format("{0} MT/s (Rated)", ddrSpd) : string.Format("{0} MT/s", ddrSpd))
+                : "";
+            return !string.IsNullOrEmpty(rTempStr)
+                ? (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0} {1}%@{2}", rTempStr, sampleRamLoad, ddrSpdPart) : string.Format("{0} {1}%", rTempStr, sampleRamLoad))
+                : (!string.IsNullOrEmpty(ddrSpdPart) ? string.Format("{0}%@{1}", sampleRamLoad, ddrSpdPart) : string.Format("{0}%", sampleRamLoad));
         }
 
         private static PointF? DrawCombinedSubSeries(Graphics g, Rectangle plot, List<int> list, int start, int take, float lo, float hi, Color col, bool fillArea, bool dashed, float sc)

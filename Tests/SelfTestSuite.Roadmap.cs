@@ -7944,7 +7944,7 @@ namespace MiniFanControl
                 bool smbiosSpeedOk = stickCountA == 1 && !hasDdr4A && expoMt == 6000 && !expoIsRated
                     && stickCountB == 1 && !hasDdr4B && fallbackMt == 5600 && fallbackIsRated;
 
-                // B. FanStatus.RamSpeedMhz, FormatRamTooltip & UI rated-vs-configured provenance
+                // B. FanStatus.RamSpeedMhz, FormatRamTooltip & UI rated-vs-configured provenance (MT/s across Dashboard, Sensors, OSD & Hover HUD)
                 FanStatus dgpuWithSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 6000, IsSystemRamSpeedRatedOnly = false, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
                 FanStatus dgpuRatedOnly = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 5600, IsSystemRamSpeedRatedOnly = true, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
                 FanStatus dgpuNoSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 1973, SystemRamSpeedMt = 0, DdrTemp = 44 };
@@ -7952,6 +7952,7 @@ namespace MiniFanControl
                 string dgpuTip = dgpuWithSmbios.FormatRamTooltip(null);
                 string ratedTip = dgpuRatedOnly.FormatRamTooltip(null);
                 ThemePalette pal227 = ThemePalette.Resolve(ThemePreference.StandbyOled, true);
+                TelemetryTileViewModel configuredTile = DashboardTelemetryPresenter.BuildRamTile(dgpuWithSmbios, null, false, DateTime.UtcNow, pal227, pal227.Text, pal227.Danger);
                 TelemetryTileViewModel ratedTile = DashboardTelemetryPresenter.BuildRamTile(dgpuRatedOnly, null, false, DateTime.UtcNow, pal227, pal227.Text, pal227.Danger);
                 List<SensorRow> ratedRows = new List<SensorRow>();
                 LiveSensorsRowBuilder.PopulateRows(ratedRows, dgpuRatedOnly, null, new SensorsTableContext { IsDesktopPlatform = true }, false, "", null, null, false);
@@ -7964,6 +7965,17 @@ namespace MiniFanControl
                         break;
                     }
                 }
+                string osdConfiguredRam, osdRatedRam;
+                using (CapFrameXOverlayForm osd227 = new CapFrameXOverlayForm())
+                {
+                    osd227.ShowRamClock = true;
+                    osd227.UpdateMetrics(dgpuWithSmbios, "AutoTune", true);
+                    osdConfiguredRam = osd227.FormatRamOverlayValue();
+                    osd227.UpdateMetrics(dgpuRatedOnly, "AutoTune", true);
+                    osdRatedRam = osd227.FormatRamOverlayValue();
+                }
+                string hoverConfiguredRam = CapFrameXOverlayForm.FormatHoverHudRamText(dgpuWithSmbios, 44, 38, false);
+                string hoverRatedRam = CapFrameXOverlayForm.FormatHoverHudRamText(dgpuRatedOnly, 44, 38, false);
                 bool ramIsolationOk = dgpuWithSmbios.RamSpeedMhz == 6000
                     && dgpuNoSmbios.RamSpeedMhz == 0
                     && apuFallback.RamSpeedMhz == 5600
@@ -7973,7 +7985,17 @@ namespace MiniFanControl
                     && dgpuTip.IndexOf("PMLOG_CLK_MEMCLK", StringComparison.Ordinal) < 0
                     && ratedTip.IndexOf("Rated Max", StringComparison.Ordinal) >= 0
                     && ratedTip.IndexOf("5600 MT/s", StringComparison.Ordinal) >= 0
-                    && ratedTile.Detail2.IndexOf("5600 MHz (Rated)", StringComparison.Ordinal) >= 0
+                    && ratedTip.IndexOf("BIOS/SMBIOS omitted", StringComparison.Ordinal) >= 0
+                    && configuredTile.Detail2.IndexOf("6000 MT/s", StringComparison.Ordinal) >= 0
+                    && configuredTile.Detail2.IndexOf("6000 MHz", StringComparison.Ordinal) < 0
+                    && ratedTile.Detail2.IndexOf("5600 MT/s (Rated)", StringComparison.Ordinal) >= 0
+                    && ratedTile.Detail2.IndexOf("5600 MHz", StringComparison.Ordinal) < 0
+                    && osdConfiguredRam.IndexOf("@ 6000 MT/s", StringComparison.Ordinal) >= 0
+                    && osdConfiguredRam.IndexOf("Rated", StringComparison.Ordinal) < 0
+                    && osdRatedRam.IndexOf("@ 5600 MT/s (Rated)", StringComparison.Ordinal) >= 0
+                    && hoverConfiguredRam.IndexOf("6000 MT/s", StringComparison.Ordinal) >= 0
+                    && hoverConfiguredRam.IndexOf("Rated", StringComparison.Ordinal) < 0
+                    && hoverRatedRam.IndexOf("5600 MT/s (Rated)", StringComparison.Ordinal) >= 0
                     && ratedSensorRowOk;
 
                 // C. Desktop Auto-Tune curve label avoids Mini PC "35W" TDP tag while Mini PC preserves it
@@ -8100,6 +8122,79 @@ namespace MiniFanControl
             Check(forensicsCat228Ok,
                 "Expanded Tier 2 Forensics Super I/O Catalog (NEO-X1 Pro AIO Pump, WTR MAX/Pro NAS, Beelink ME Pro/SER5, MS-S1/N5 Max/G7 PT/BD895i SE, F5A & System76 Thelio Prime)",
                 forensicsCat228Detail);
+
+            // 229. Read-Only PawnIO SMN Tctl/Tdie Priority (Issue #14 Ryzen 5625U Under-Read Fix) & Super I/O Wizard Localization
+            bool reviewFix229Ok = false;
+            string reviewFix229Detail = "";
+            try
+            {
+                // A. Read-only AMD profile WITH PawnIO AMDFamily17 prioritizes read-only PawnIO SMN Tctl/Tdie (75°C)
+                //    over filtered ADL2 PMLOG_TEMPERATURE_CPU (67°C) AND enforces pawnIoOnly=true (zero raw PCI writes).
+                bool sawPawnIoOnly = false;
+                bool fresh1;
+                int tempRoWithPawn = HardwareBackend.ResolveCpuTemperatureSource(
+                    false, true, 67, 0, true,
+                    delegate(bool pawnOnly) { sawPawnIoOnly = pawnOnly; return 75; },
+                    out fresh1);
+
+                // B. Read-only profile WITHOUT PawnIO AMDFamily17 prefers WHQL ADL2 (67°C) without probing raw PCI SMN.
+                bool smnCalledWithoutPawn = false;
+                bool fresh2;
+                int tempRoNoPawn = HardwareBackend.ResolveCpuTemperatureSource(
+                    false, false, 67, 0, true,
+                    delegate(bool pawnOnly) { smnCalledWithoutPawn = true; return 75; },
+                    out fresh2);
+
+                // C. Read-only profile WITH PawnIO gracefully falls back to ADL2 (67°C) if SMN returns 0, then EC (52°C).
+                bool fresh3, fresh4;
+                int tempRoPawnFallbackAdl = HardwareBackend.ResolveCpuTemperatureSource(
+                    false, true, 67, 52, true,
+                    delegate(bool pawnOnly) { return 0; },
+                    out fresh3);
+                int tempRoPawnFallbackEc = HardwareBackend.ResolveCpuTemperatureSource(
+                    false, true, 0, 52, true,
+                    delegate(bool pawnOnly) { return 0; },
+                    out fresh4);
+
+                // D. Verified writable AMD profile uses SMN (75°C) with pawnIoOnly=false (full SMN tier chain).
+                bool sawWritablePawnOnly = true;
+                bool fresh5;
+                int tempVerified = HardwareBackend.ResolveCpuTemperatureSource(
+                    true, true, 67, 52, true,
+                    delegate(bool pawnOnly) { sawWritablePawnOnly = pawnOnly; return 75; },
+                    out fresh5);
+
+                bool smnPriorityOk = (tempRoWithPawn == 75 && fresh1 && sawPawnIoOnly)
+                    && (tempRoNoPawn == 67 && fresh2 && !smnCalledWithoutPawn)
+                    && (tempRoPawnFallbackAdl == 67 && fresh3)
+                    && (tempRoPawnFallbackEc == 52 && fresh4)
+                    && (tempVerified == 75 && fresh5 && !sawWritablePawnOnly);
+
+                // E. Every SuperIoHeaderWizardHelper.TargetChoices entry has a valid LocKey and resolves via Loc.T
+                bool wizChoicesOk = SuperIoHeaderWizardHelper.TargetChoices != null
+                    && SuperIoHeaderWizardHelper.TargetChoices.Length == 11;
+                if (wizChoicesOk)
+                {
+                    for (int ci = 0; ci < SuperIoHeaderWizardHelper.TargetChoices.Length; ci++)
+                    {
+                        HeaderTargetChoice ch = SuperIoHeaderWizardHelper.TargetChoices[ci];
+                        if (string.IsNullOrEmpty(ch.LocKey) || !ch.LocKey.StartsWith("Wizard_Target_", StringComparison.Ordinal) || string.IsNullOrEmpty(ch.ToString()))
+                        {
+                            wizChoicesOk = false;
+                            break;
+                        }
+                    }
+                }
+
+                reviewFix229Ok = smnPriorityOk && wizChoicesOk;
+                reviewFix229Detail = string.Format("SmnPriority={0}(RoPawn={1}/pawnOnly={2}, RoNoPawn={3}/smnCalled={4}, FbAdl={5}, FbEc={6}, Ver={7}), WizLoc={8}",
+                    smnPriorityOk, tempRoWithPawn, sawPawnIoOnly, tempRoNoPawn, smnCalledWithoutPawn,
+                    tempRoPawnFallbackAdl, tempRoPawnFallbackEc, tempVerified, wizChoicesOk);
+            }
+            catch (Exception ex) { reviewFix229Detail = ex.Message; }
+            Check(reviewFix229Ok,
+                "Read-Only PawnIO SMN Tctl/Tdie Priority (Issue #14 Ryzen 5625U Fix) & Super I/O Wizard Localization",
+                reviewFix229Detail);
         }
     }
 }

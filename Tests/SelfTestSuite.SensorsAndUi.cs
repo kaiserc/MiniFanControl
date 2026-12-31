@@ -2275,7 +2275,7 @@ namespace MiniFanControl
 
                     if (fmtDefault != "41°C (Δ6°) 22% ~3.6W" ||
                         fmtSingle != "41°C 22% ~3.6W" ||
-                        fmtFull != "35°/41°C (Δ6°) 22% @ 3438MHz ~3.6W")
+                        fmtFull != "35°/41°C (Δ6°) 22% @ 3438 MT/s ~3.6W")
                     {
                         autoZoomAndSiliconOk = false;
                         autoZoomDetails = string.Format("RAM Sub-Field formatting mismatch: default='{0}', single='{1}', full='{2}'", fmtDefault, fmtSingle, fmtFull);

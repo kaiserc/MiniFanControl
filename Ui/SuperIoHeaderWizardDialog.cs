@@ -9,16 +9,18 @@ namespace MiniFanControl
     {
         public FanThermalSource Source;
         public string Label;
+        public string LocKey;
 
-        public HeaderTargetChoice(FanThermalSource source, string label)
+        public HeaderTargetChoice(FanThermalSource source, string label, string locKey = null)
         {
             Source = source;
             Label = label;
+            LocKey = locKey;
         }
 
         public override string ToString()
         {
-            return Label;
+            return !string.IsNullOrEmpty(LocKey) ? Loc.T(LocKey, Label) : Label;
         }
     }
 
@@ -29,17 +31,17 @@ namespace MiniFanControl
     {
         public static readonly HeaderTargetChoice[] TargetChoices = new HeaderTargetChoice[]
         {
-            new HeaderTargetChoice(FanThermalSource.Auto, "Auto (Platform Default)"),
-            new HeaderTargetChoice(FanThermalSource.CpuOnly, "CPU"),
-            new HeaderTargetChoice(FanThermalSource.GpuOnly, "GPU"),
-            new HeaderTargetChoice(FanThermalSource.CpuGpu, "CPU / GPU (Max)"),
-            new HeaderTargetChoice(FanThermalSource.ChassisAmbient, "Chassis Ambient"),
-            new HeaderTargetChoice(FanThermalSource.VrmOrPch, "VRM / Chipset"),
-            new HeaderTargetChoice(FanThermalSource.RamOnly, "RAM (DDR5)"),
-            new HeaderTargetChoice(FanThermalSource.RamAndNvme, "RAM & NVMe"),
-            new HeaderTargetChoice(FanThermalSource.NvmeMax, "NVMe SSD"),
-            new HeaderTargetChoice(FanThermalSource.HddMax, "SATA HDD"),
-            new HeaderTargetChoice(FanThermalSource.StorageMax, "Storage (Max)")
+            new HeaderTargetChoice(FanThermalSource.Auto, "Auto (Platform Default)", "Wizard_Target_Auto"),
+            new HeaderTargetChoice(FanThermalSource.CpuOnly, "CPU", "Wizard_Target_CpuOnly"),
+            new HeaderTargetChoice(FanThermalSource.GpuOnly, "GPU", "Wizard_Target_GpuOnly"),
+            new HeaderTargetChoice(FanThermalSource.CpuGpu, "CPU / GPU (Max)", "Wizard_Target_CpuGpu"),
+            new HeaderTargetChoice(FanThermalSource.ChassisAmbient, "Chassis Ambient", "Wizard_Target_ChassisAmbient"),
+            new HeaderTargetChoice(FanThermalSource.VrmOrPch, "VRM / Chipset", "Wizard_Target_VrmOrPch"),
+            new HeaderTargetChoice(FanThermalSource.RamOnly, "RAM (DDR5)", "Wizard_Target_RamOnly"),
+            new HeaderTargetChoice(FanThermalSource.RamAndNvme, "RAM & NVMe", "Wizard_Target_RamAndNvme"),
+            new HeaderTargetChoice(FanThermalSource.NvmeMax, "NVMe SSD", "Wizard_Target_NvmeMax"),
+            new HeaderTargetChoice(FanThermalSource.HddMax, "SATA HDD", "Wizard_Target_HddMax"),
+            new HeaderTargetChoice(FanThermalSource.StorageMax, "Storage (Max)", "Wizard_Target_StorageMax")
         };
 
         /// <summary>
@@ -128,9 +130,9 @@ namespace MiniFanControl
             SelectedProtectedPumpChannels = new int[0];
             SelectedChannelTargets = new Dictionary<int, FanThermalSource>();
 
-            Text = Loc.T("Wizard_Title", isReconfigureMode
-                ? "MiniFanControl — Super I/O Headers & AIO Pump Protection"
-                : "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection");
+            Text = isReconfigureMode
+                ? Loc.T("Wizard_TitleReconfigure", "MiniFanControl — Super I/O Headers & AIO Pump Protection")
+                : Loc.T("Wizard_Title", "MiniFanControl — Verify Super I/O Headers & AIO Pump Protection");
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
@@ -171,11 +173,14 @@ namespace MiniFanControl
             };
             string layoutHint = (_candidates.Count > 0 && !string.IsNullOrEmpty(_candidates[0].BoardLayoutSummary))
                 ? _candidates[0].BoardLayoutSummary
-                : "Tier 2 User-Paired (Not Individually Bench-Verified)";
+                : Loc.T("Wizard_LayoutFallback", "Tier 2 User-Paired (Not Individually Bench-Verified)");
             Label subLbl = new Label
             {
                 Text = string.Format("{0} @ 0x{1:X4}  •  {2}  •  {3}",
-                    chipLabel ?? "Standard Super I/O", baseAddr, string.IsNullOrEmpty(boardName) ? "Detected Motherboard" : boardName, layoutHint),
+                    chipLabel ?? Loc.T("Wizard_ChipFallback", "Standard Super I/O"),
+                    baseAddr,
+                    string.IsNullOrEmpty(boardName) ? Loc.T("Wizard_BoardFallback", "Detected Motherboard") : boardName,
+                    layoutHint),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = _palette.TextDim,
                 Location = new Point(18, 44),
@@ -208,10 +213,10 @@ namespace MiniFanControl
 
             // Column headers
             const int colHeaderY = 168;
-            AddHeaderLabel("Header", 24, colHeaderY, 165);
-            AddHeaderLabel("Live Speed / Status", 196, colHeaderY, 224);
-            AddHeaderLabel("AIO Pump Protection", 428, colHeaderY, 224);
-            AddHeaderLabel("Temp Target Source", 660, colHeaderY, 210);
+            AddHeaderLabel(Loc.T("Wizard_ColHeader", "Header"), 24, colHeaderY, 165);
+            AddHeaderLabel(Loc.T("Wizard_ColLiveSpeed", "Live Speed / Status"), 196, colHeaderY, 224);
+            AddHeaderLabel(Loc.T("Wizard_ColPumpProtection", "AIO Pump Protection"), 428, colHeaderY, 224);
+            AddHeaderLabel(Loc.T("Wizard_ColTempTarget", "Temp Target Source"), 660, colHeaderY, 210);
 
             // Scrollable header list panel
             Panel listPanel = new Panel
@@ -252,12 +257,14 @@ namespace MiniFanControl
                     UseMnemonic = false
                 };
                 string roleSub = c.IsBuiltInProtectedPump
-                    ? "🛡 Built-in Pump Guard"
+                    ? Loc.T("Wizard_RoleBuiltInPump", "🛡 Built-in Pump Guard")
                     : (c.IsVendorAdvisoryPump
-                        ? "🛡 Vendor Advisory Pump"
+                        ? Loc.T("Wizard_RoleAdvisoryPump", "🛡 Vendor Advisory Pump")
                         : (c.IsLikelyAioPumpHeuristic
-                            ? "⚠ High RPM — Possible Pump"
-                            : (!c.SupportsPwmWrite ? "Read-Only (No PWM)" : "Controllable PWM")));
+                            ? Loc.T("Wizard_RoleHeuristicPump", "⚠ High RPM — Possible Pump")
+                            : (!c.SupportsPwmWrite
+                                ? Loc.T("Wizard_RoleReadOnly", "Read-Only (No PWM)")
+                                : Loc.T("Wizard_RoleControllable", "Controllable PWM"))));
                 Label roleLbl = new Label
                 {
                     Text = roleSub,
@@ -272,7 +279,8 @@ namespace MiniFanControl
                 row.Controls.Add(roleLbl);
 
                 string speedStr = c.HasDutyReadout
-                    ? string.Format("{0} RPM  •  {1}% ({2})", c.LiveRpm, c.LiveDutyPct, c.LiveIsManual ? "Manual" : "BIOS Auto")
+                    ? string.Format("{0} RPM  •  {1}% ({2})", c.LiveRpm, c.LiveDutyPct,
+                        c.LiveIsManual ? Loc.T("Wizard_ModeManual", "Manual") : Loc.T("Wizard_ModeBiosAuto", "BIOS Auto"))
                     : string.Format("{0} RPM", c.LiveRpm);
                 Label spdLbl = new Label
                 {
@@ -288,7 +296,9 @@ namespace MiniFanControl
 
                 CheckBox pumpCb = new CheckBox
                 {
-                    Text = c.IsBuiltInProtectedPump ? "Protected AIO Pump" : Loc.T("Wizard_ProtectPump", "Protect as AIO Pump"),
+                    Text = c.IsBuiltInProtectedPump
+                        ? Loc.T("Wizard_ProtectedPump", "Protected AIO Pump")
+                        : Loc.T("Wizard_ProtectPump", "Protect as AIO Pump"),
                     Checked = preChecked || !c.SupportsPwmWrite,
                     Enabled = c.SupportsPwmWrite && !c.IsBuiltInProtectedPump,
                     ForeColor = (preChecked || c.IsBuiltInProtectedPump) ? _palette.Warning : _palette.Text,
@@ -441,7 +451,8 @@ namespace MiniFanControl
                         {
                             HardwareBackend.SuperIoHeaderCandidate f = fresh[j];
                             _speedLabels[i].Text = f.HasDutyReadout
-                                ? string.Format("{0} RPM  •  {1}% ({2})", f.LiveRpm, f.LiveDutyPct, f.LiveIsManual ? "Manual" : "BIOS Auto")
+                                ? string.Format("{0} RPM  •  {1}% ({2})", f.LiveRpm, f.LiveDutyPct,
+                                    f.LiveIsManual ? Loc.T("Wizard_ModeManual", "Manual") : Loc.T("Wizard_ModeBiosAuto", "BIOS Auto"))
                                 : string.Format("{0} RPM", f.LiveRpm);
                             break;
                         }

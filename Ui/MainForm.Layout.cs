@@ -597,7 +597,7 @@ namespace MiniFanControl
                     label,
                     ex.HasTachometer ? string.Format("{0} RPM • {1}%", ex.Rpm, ex.DutyPct) : string.Format("{0}% PWM", ex.DutyPct)));
 
-                ToolStripMenuItem autoItem = new ToolStripMenuItem("Follow Curve / Auto", null, (s, e) =>
+                ToolStripMenuItem autoItem = new ToolStripMenuItem(Loc.T("Menu_ExtraFanAuto", "Follow Curve / Auto"), null, (s, e) =>
                 {
                     _controller.ApplyManualFan(targetFanId, 0);
                     RefreshStatus();
@@ -610,7 +610,7 @@ namespace MiniFanControl
                 for (int p = 0; p < presets.Length; p++)
                 {
                     int duty = presets[p];
-                    ToolStripMenuItem pItem = new ToolStripMenuItem(string.Format("Fixed {0}%", duty), null, (s, e) =>
+                    ToolStripMenuItem pItem = new ToolStripMenuItem(Loc.F("Menu_ExtraFanFixedPct", "Fixed {0}%", duty), null, (s, e) =>
                     {
                         _controller.ApplyManualFan(targetFanId, duty);
                         RefreshStatus();
@@ -1019,12 +1019,12 @@ namespace MiniFanControl
                 SetGraphViewMode(false, false, true, 0);
             };
             modeCard.Controls.Add(_tabSensorsBtn);
-            _uiToolTip.SetToolTip(_tabSensorsBtn,
-                "HWiNFO64-style live sensor table (Current / Min / Max / Avg) with Simple & Full views, search filter, and detachable Pop-Out window.");
+            _uiToolTip.SetToolTip(_tabSensorsBtn, Loc.T("Tip_SensorsTab",
+                "HWiNFO64-style live sensor table (Current / Min / Max / Avg) with Simple & Full views, search filter, and detachable Pop-Out window."));
 
             _tabApuCurveBtn = new Button
             {
-                Text = "● APU Fan: Balanced",
+                Text = string.Format("● {0}: {1}", Loc.T("Label_ApuFan", "APU FAN"), Loc.T("Mode_Balanced", "Balanced")),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 Location = new Point(432, 8),
@@ -1043,7 +1043,7 @@ namespace MiniFanControl
 
             _tabSysCurveBtn = new Button
             {
-                Text = "● Sys Fan: Balanced",
+                Text = string.Format("● {0}: {1}", Loc.T("Label_SysFan", "SYS FAN"), Loc.T("Mode_Balanced", "Balanced")),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(644, 8),
@@ -1172,7 +1172,7 @@ namespace MiniFanControl
 
             _activateCustomBtn = new Button
             {
-                Text = "Use Curve",
+                Text = Loc.T("Btn_UseCurve", "Use Curve"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(522, 76),
@@ -1192,7 +1192,7 @@ namespace MiniFanControl
 
             _autoTuneCustomBtn = new Button
             {
-                Text = "✨ Auto-Tune",
+                Text = Loc.T("Btn_AutoTune", "✨ Auto-Tune"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(612, 76),
@@ -1202,12 +1202,12 @@ namespace MiniFanControl
             _autoTuneCustomBtn.FlatAppearance.BorderSize = 0;
             _autoTuneCustomBtn.Click += (s, e) => RunAutoTuneCurveInteractive(this, false);
             modeCard.Controls.Add(_autoTuneCustomBtn);
-            _uiToolTip.SetToolTip(_autoTuneCustomBtn,
-                "Synthesizes an optimal 5-point fan curve for the selected fan tab tailored to its calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active power envelope.\r\n⚠ Best run when your PC is idle with no heavy workloads running.");
+            _uiToolTip.SetToolTip(_autoTuneCustomBtn, Loc.T("Tip_AutoTuneCurve",
+                "Synthesizes an optimal 5-point fan curve for the selected fan tab tailored to its calibrated anti-stall floor,\r\nobserved idle baseline (anti-hunting), and active power envelope.\r\n⚠ Best run when your PC is idle with no heavy workloads running."));
 
             _addCustomBtn = new Button
             {
-                Text = "+ New",
+                Text = Loc.T("Btn_New", "+ New"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(732, 76),
@@ -1252,7 +1252,7 @@ namespace MiniFanControl
 
             _deleteCustomBtn = new Button
             {
-                Text = "Del",
+                Text = Loc.T("Btn_Del", "Del"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 Location = new Point(994, 76),
@@ -1879,7 +1879,7 @@ namespace MiniFanControl
 
             _wideTrendBtn = new Button
             {
-                Text = "• Live Trend",
+                Text = Loc.T("Tab_LiveTrend", "● Live Trend"),
                 FlatStyle = FlatStyle.Flat,
                 Font = TabFontBold,
                 Size = new Size(102, 24),
@@ -1904,7 +1904,7 @@ namespace MiniFanControl
 
             _widePerfBtn = new Button
             {
-                Text = "• Live Perf",
+                Text = Loc.T("Tab_LivePerf", "● Live Perf"),
                 FlatStyle = FlatStyle.Flat,
                 Font = TabFontBold,
                 Size = new Size(96, 24),
@@ -1929,7 +1929,7 @@ namespace MiniFanControl
 
             _wideSensorsBtn = new Button
             {
-                Text = "• Sensors",
+                Text = Loc.T("Tab_Sensors", "● Sensors"),
                 FlatStyle = FlatStyle.Flat,
                 Font = TabFontBold,
                 Size = new Size(94, 24),

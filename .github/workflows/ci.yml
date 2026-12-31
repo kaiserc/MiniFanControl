@@ -24,11 +24,12 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Verify Version & Metadata Consistency
+      - name: Verify Version, Localization Audit & Metadata Consistency
         shell: pwsh
         run: |
           ./scripts/sync-version.ps1 -Check
           ./scripts/extract-release-notes.ps1 -Check
+          ./scripts/audit-loc-strings.ps1 -CheckOrphanKeys -CheckRemainingLiterals
 
       - name: Build net48 Target
         shell: cmd

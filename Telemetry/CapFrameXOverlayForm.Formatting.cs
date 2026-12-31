@@ -94,8 +94,8 @@ namespace MiniFanControl
             if (ShowRamClock && ddrSpeed > 0)
             {
                 parts.Add(_status.IsSystemRamSpeedRatedOnly
-                    ? string.Format("@ {0}MHz (Rated)", ddrSpeed)
-                    : string.Format("@ {0}MHz", ddrSpeed));
+                    ? string.Format("@ {0} MT/s (Rated)", ddrSpeed)
+                    : string.Format("@ {0} MT/s", ddrSpeed));
             }
 
             if (ShowRamPower && _status.RamPowerWatts > 0)

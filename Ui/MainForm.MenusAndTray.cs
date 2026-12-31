@@ -905,6 +905,7 @@ namespace MiniFanControl
             if (_addCustomBtn != null) _addCustomBtn.Text = Loc.T("Btn_New", "+ New");
             if (_importCurveBtn != null) _importCurveBtn.Text = Loc.T("Btn_Import", "⬇ Import");
             if (_exportCurveBtn != null) _exportCurveBtn.Text = Loc.T("Btn_Export", "⬆ Export");
+            if (_deleteCustomBtn != null) _deleteCustomBtn.Text = Loc.T("Btn_Del", "Del");
             if (_wideRightHeaderLabel != null) _wideRightHeaderLabel.Text = Loc.T("Section_WideMonitor", "LIVE TELEMETRY & PERFORMANCE MONITOR");
             if (_wideAllPoppedOutLabel != null) _wideAllPoppedOutLabel.Text = Loc.T("Wide_AllPoppedOut", "All monitor views are popped out.\r\nClick any tab above to focus its window, or click ↙ Dock / close a window to re-dock.");
 

@@ -708,6 +708,7 @@ namespace MiniFanControl
                 if (SystemRamSpeedMt > 0 && IsSystemRamSpeedRatedOnly)
                 {
                     sb.AppendFormat(Loc.T("Tip_Ram_SpeedRated", "• Memory Speed (SMBIOS Rated Max — Configured Speed Unavailable): {0} MT/s ({1})") + "\r\n", effRamMt, standard);
+                    sb.AppendLine(Loc.T("Tip_Ram_SpeedRatedNote", "  - Note: BIOS/SMBIOS omitted the active configured speed; showing module rated max capability."));
                 }
                 else
                 {

@@ -1402,9 +1402,12 @@ namespace MiniFanControl
 
                     string hPwrPart = Status.RamPowerWatts > 0 ? string.Format(" ~{0:0.0}W", Status.RamPowerWatts) : "";
                     string hNvmePwrPart = Status.NvmePowerWatts > 0 ? string.Format(" (~{0:0.0}W)", Status.NvmePowerWatts) : "";
+                    string hSpdPart = memClock > 0
+                        ? (Status.IsSystemRamSpeedRatedOnly ? string.Format(" @ {0} MT/s (Rated)", memClock) : string.Format(" @ {0} MT/s", memClock))
+                        : "";
                     string hRamStr = !string.IsNullOrEmpty(hTempPart)
-                        ? (memClock > 0 ? string.Format("RAM {0} {1}% @ {2}MHz{3}", hTempPart, hRamLoad, memClock, hPwrPart) : string.Format("RAM {0} {1}%{2}", hTempPart, hRamLoad, hPwrPart))
-                        : (memClock > 0 ? string.Format("RAM {0}% @ {1}MHz{2}", hRamLoad, memClock, hPwrPart) : string.Format("RAM {0}%{1}", hRamLoad, hPwrPart));
+                        ? string.Format("RAM {0} {1}%{2}{3}", hTempPart, hRamLoad, hSpdPart, hPwrPart)
+                        : string.Format("RAM {0}%{1}{2}", hRamLoad, hSpdPart, hPwrPart);
 
                     string f1HudLbl = UseCpuFanLabel ? "CPU Fan" : "APU";
                     string f2HudLbl = !string.IsNullOrEmpty(SecondaryFanShortLabel) ? SecondaryFanShortLabel : "Sys";

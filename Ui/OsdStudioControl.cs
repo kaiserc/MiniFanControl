@@ -172,7 +172,7 @@ namespace MiniFanControl
             // Row 1 (y=5): Title + 1-Click Presets + Quick Toggle Buttons
             _titleLabel = new Label
             {
-                Text = "OSD OVERLAY STUDIO",
+                Text = Loc.T("OsdStudio_Title", "OSD OVERLAY STUDIO"),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
                 Location = new Point(8, 8),
                 Size = new Size(164, 22),
@@ -183,7 +183,7 @@ namespace MiniFanControl
             Font presetFont = new Font("Segoe UI", 7.75f, FontStyle.Bold);
             _presetMinimalBtn = new Button
             {
-                Text = "Minimal FPS",
+                Text = Loc.T("OsdStudio_PresetMinimal", "Minimal FPS"),
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
                 Location = new Point(178, 5),
@@ -196,7 +196,7 @@ namespace MiniFanControl
 
             _presetCompactBtn = new Button
             {
-                Text = "Compact",
+                Text = Loc.T("OsdStudio_PresetCompact", "Compact"),
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
                 Location = new Point(276, 5),
@@ -222,7 +222,7 @@ namespace MiniFanControl
 
             _presetFullBtn = new Button
             {
-                Text = "Full Audit",
+                Text = Loc.T("OsdStudio_PresetFull", "Full Audit"),
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
                 Location = new Point(480, 5),
@@ -235,7 +235,7 @@ namespace MiniFanControl
 
             _presetOledBtn = new Button
             {
-                Text = "OLED Safe",
+                Text = Loc.T("OsdStudio_PresetOled", "OLED Safe"),
                 FlatStyle = FlatStyle.Flat,
                 Font = presetFont,
                 Location = new Point(566, 5),
@@ -275,7 +275,7 @@ namespace MiniFanControl
             // Row 2 (y=38): Live Graph Display Mode (Left) & Combined Graph Height (Right)
             _graphModeLabel = new Label
             {
-                Text = "Live Graph Display Mode:",
+                Text = Loc.T("OsdStudio_GraphMode", "Live Graph Display Mode:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(8, 38),
                 Size = new Size(300, 16),
@@ -285,7 +285,7 @@ namespace MiniFanControl
 
             _graphHeightLabel = new Label
             {
-                Text = "Combined Live Graph Height:",
+                Text = Loc.T("OsdStudio_GraphHeight", "Combined Live Graph Height:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(492, 38),
                 Size = new Size(300, 16),
@@ -327,7 +327,7 @@ namespace MiniFanControl
             // Row 3 (y=88): Scale Tier (Left) & Layout Direction (Right)
             _scaleLabel = new Label
             {
-                Text = "Overlay Scale Tier:",
+                Text = Loc.T("OsdStudio_Scale", "Overlay Scale Tier:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(8, 88),
                 Size = new Size(300, 16),
@@ -337,7 +337,7 @@ namespace MiniFanControl
 
             _layoutLabel = new Label
             {
-                Text = "Layout Direction:",
+                Text = Loc.T("OsdStudio_Layout", "Layout Direction:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(492, 88),
                 Size = new Size(300, 16),
@@ -368,7 +368,7 @@ namespace MiniFanControl
             // Row 4 (y=136): Opacity Slider & Quick Snap Corner Buttons
             _opacityLabel = new Label
             {
-                Text = "Opacity:",
+                Text = Loc.T("OsdStudio_Opacity", "Opacity:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(8, 140),
                 Size = new Size(62, 20),
@@ -418,7 +418,7 @@ namespace MiniFanControl
 
             _snapLabel = new Label
             {
-                Text = "Quick Snap:",
+                Text = Loc.T("OsdStudio_QuickSnap", "Quick Snap:"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
                 Location = new Point(244, 138),
                 Size = new Size(88, 20),
@@ -437,7 +437,7 @@ namespace MiniFanControl
             // Row 5 (y=170..195): Metrics Category Sub-Tabs + Select All / Deselect All / Defaults
             _metricsHeaderLabel = new Label
             {
-                Text = "Metrics:",
+                Text = Loc.T("OsdStudio_Metrics", "Metrics:"),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(8, 174),
                 Size = new Size(64, 20),
@@ -699,7 +699,7 @@ namespace MiniFanControl
 
             _tipLabel = new Label
             {
-                Text = "Tip: Drag OSD with mouse. Right-click for options. Ctrl+Alt+F9 toggles.",
+                Text = Loc.T("OsdStudio_TipFooter", "Tip: Drag OSD with mouse. Right-click for options. Ctrl+Alt+F9 toggles."),
                 Font = new Font("Segoe UI", 8.0f, FontStyle.Regular),
                 Location = new Point(8, curY),
                 Size = new Size(990, 22),

@@ -25,11 +25,14 @@
     <DefineConstants>$(DefineConstants);SDK_BUILD</DefineConstants>
     <DefineConstants Condition="'$(IncludeSelfTests)' == 'true'">$(DefineConstants);INCLUDE_SELF_TESTS</DefineConstants>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AnalysisMode>None</AnalysisMode>
     <AnalysisModeSecurity>Recommended</AnalysisModeSecurity>
     <AnalysisModeReliability>Minimum</AnalysisModeReliability>
     <!-- WFO0003: app.manifest intentionally retains PerMonitorV2 for the standalone .NET 4.8 csc.exe build -->
-    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000;WFO0003</NoWarn>
+    <!-- CS1570/CS1587/CS1591: XML doc generation is enabled solely so Roslyn enforces IDE0005 in CLI/CI builds -->
+    <NoWarn>$(NoWarn);WFDEV006;CS0618;WFO1000;WFO0003;CS1570;CS1587;CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

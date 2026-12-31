@@ -19,6 +19,9 @@ indent_size = 2
 # Flat root namespace `namespace MiniFanControl` is intentional across Core/, Curves/, Hardware/, Telemetry/, Ui/, and Tests/.
 dotnet_diagnostic.IDE0130.severity = none
 
+# Enforce zero unused `using` directives in SDK builds (`EnforceCodeStyleInBuild` + `GenerateDocumentationFile`).
+dotnet_diagnostic.IDE0005.severity = warning
+
 # Keep block-scoped namespaces and C# 5 syntax so build-windows.bat (inbox .NET 4.8 csc.exe) never breaks.
 csharp_style_namespace_declarations = block_scoped:silent
 csharp_style_expression_bodied_methods = false:silent
