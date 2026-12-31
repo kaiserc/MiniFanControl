@@ -667,10 +667,10 @@ namespace MiniFanControl
             Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 1024);
             const int idealClientH = 1242; // Fits 84px header logo, all OSD Studio metrics without inner scroll & full 648px Live/Perf graphs
             const int minNoScrollH = 760;  // Dynamic vertical layout adapts down to 760px with zero outer scrollbar
-            int desiredH = Math.Min(idealClientH, Math.Max(640, wa.Height - 40));
-            int extraScrollW = (desiredH < minNoScrollH) ? (SystemInformation.VerticalScrollBarWidth + 4) : 0;
-            int desiredW = Math.Min(1100 + extraScrollW, Math.Max(860, wa.Width - 24));
-            ClientSize = new Size(desiredW, desiredH);
+            float initialMonitorScale = DpiScaler.GetSystemDpi() / (float)DpiScaler.BASE_DPI;
+            ClientSize = DpiScaler.ComputeInitialLogicalClientSize(
+                1100, idealClientH, 860, 640, minNoScrollH,
+                SystemInformation.VerticalScrollBarWidth, wa, initialMonitorScale);
             try
             {
                 Icon assoc = Icon.ExtractAssociatedIcon(Application.ExecutablePath);

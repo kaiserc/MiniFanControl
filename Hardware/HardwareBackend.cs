@@ -1899,7 +1899,7 @@ namespace MiniFanControl
             }
             DeviceProfile p = Profile ?? DeviceProfile.KnownProfiles[0];
             byte cmdByte = EncodeModeCommand(code);
-            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 80 : 35))
+            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 200 : 35))
             {
                 if (!lockScope.Acquired) return false;
                 CaptureInitialEcBiosStateIfNeeded();
@@ -1937,7 +1937,7 @@ namespace MiniFanControl
             {
                 reg = channelDesc.EcCtrlReg;
             }
-            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 80 : 35))
+            using (var lockScope = EcBusMutex.AcquireEc(IsActiveSuperIoNuvoton ? 200 : 35))
             {
                 if (!lockScope.Acquired)
                 {

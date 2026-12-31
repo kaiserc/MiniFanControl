@@ -8195,6 +8195,77 @@ namespace MiniFanControl
             Check(reviewFix229Ok,
                 "Read-Only PawnIO SMN Tctl/Tdie Priority (Issue #14 Ryzen 5625U Fix) & Super I/O Wizard Localization",
                 reviewFix229Detail);
+
+            // 230. High-DPI WorkingArea Clamping (4K @ 175%/200%, 1440p @ 125%/150% & Basic Mode Zero Bottom Clipping)
+            bool highDpiClamp230Ok = false;
+            string highDpiClamp230Detail = "";
+            try
+            {
+                // A. 4K (3840x2160) @ 175% DPI (WorkingArea 3840x2076): logical height must clamp below 1242 so scaled outer window fits above taskbar
+                System.Drawing.Rectangle wa4k175 = new System.Drawing.Rectangle(0, 0, 3840, 2076);
+                System.Drawing.Size log4k175 = DpiScaler.ComputeInitialLogicalClientSize(1100, 1242, 860, 640, 760, 17, wa4k175, 1.75f);
+                int scaled4k175H = DpiScaler.Scale(log4k175.Height, 1.75f);
+                DashboardVerticalLayout vl4k175 = DashboardLayoutCalculator.ComputeVerticalLayout(
+                    true, true, 1, false, scaled4k175H, v => DpiScaler.Scale(v, 1.75f));
+                bool ok4k175 = log4k175.Width == 1100 && log4k175.Height == 1142
+                    && (scaled4k175H + 64) <= wa4k175.Height
+                    && vl4k175.Bottom == scaled4k175H
+                    && (vl4k175.OptCardY + DpiScaler.Scale(78, 1.75f)) < vl4k175.BottomButtonsY
+                    && (vl4k175.BottomButtonsY + DpiScaler.Scale(26, 1.75f)) <= scaled4k175H;
+
+                // B. 4K @ 200% DPI (WorkingArea 3840x2064): fits with zero scrollbar (>= 760 logical)
+                System.Drawing.Rectangle wa4k200 = new System.Drawing.Rectangle(0, 0, 3840, 2064);
+                System.Drawing.Size log4k200 = DpiScaler.ComputeInitialLogicalClientSize(1100, 1242, 860, 640, 760, 17, wa4k200, 2.0f);
+                bool ok4k200 = log4k200.Width == 1100 && log4k200.Height >= 760 && (DpiScaler.Scale(log4k200.Height, 2.0f) + 80) <= wa4k200.Height;
+
+                // C. 1440p @ 125% & 150% DPI: never overflows taskbar
+                System.Drawing.Rectangle wa1440_125 = new System.Drawing.Rectangle(0, 0, 2560, 1380);
+                System.Drawing.Size log1440_125 = DpiScaler.ComputeInitialLogicalClientSize(1100, 1242, 860, 640, 760, 17, wa1440_125, 1.25f);
+                System.Drawing.Rectangle wa1440_150 = new System.Drawing.Rectangle(0, 0, 2560, 1368);
+                System.Drawing.Size log1440_150 = DpiScaler.ComputeInitialLogicalClientSize(1100, 1242, 860, 640, 760, 17, wa1440_150, 1.50f);
+                bool ok1440 = (DpiScaler.Scale(log1440_125.Height, 1.25f) + 50) <= wa1440_125.Height
+                    && (DpiScaler.Scale(log1440_150.Height, 1.50f) + 60) <= wa1440_150.Height
+                    && log1440_150.Height >= 760;
+
+                // D. ClampScaledClientSizeToWorkingArea catches oversized post-scale heights while leaving small dialogs untouched
+                System.Drawing.Size clampedOversized = DpiScaler.ClampScaledClientSizeToWorkingArea(
+                    new System.Drawing.Size(1925, 2174), new System.Drawing.Size(28, 64), wa4k175);
+                System.Drawing.Size smallUntouched = DpiScaler.ClampScaledClientSizeToWorkingArea(
+                    new System.Drawing.Size(600, 400), new System.Drawing.Size(16, 40), wa4k175);
+                bool okClamp = clampedOversized.Width == 1925 && clampedOversized.Height == 2004
+                    && (clampedOversized.Height + 64) <= wa4k175.Height
+                    && smallUntouched.Width == 600 && smallUntouched.Height == 400;
+
+                // E. NCT6687D-R closing-transaction handshake guard & Nuvoton CPU Fan tooltip (no IT8613E mislabel)
+                bool handshakeGuardOk = HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive(HardwareBackend.NCT6687DR_FAN_CFG_PHASE, 0x00)
+                    && !HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive((byte)(HardwareBackend.NCT6687DR_FAN_CFG_PHASE | HardwareBackend.NCT6687DR_FAN_CFG_CHECK_DONE), 0x00)
+                    && !HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive(HardwareBackend.NCT6687DR_FAN_CFG_PHASE, HardwareBackend.NCT6687DR_FAN_CFG_DONE)
+                    && !HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive((byte)(HardwareBackend.NCT6687DR_FAN_CFG_PHASE | HardwareBackend.NCT6687DR_FAN_CFG_LOCK), 0x00)
+                    && !HardwareBackend.IsNct6687DrConfigPhaseOpenAndActive(0x00, 0x00);
+
+                DeviceProfile nctTipProf = DeviceProfile.CreateVerifiedSuperIoProfile(
+                    0xD592, 0x0A20, new int[] { 1, 6 },
+                    new SystemHardwareInfo { Manufacturer = "MSI", BaseBoard = "MAG X870E TOMAHAWK WIFI (MS-7E59)", ProductName = "MS-7E59" },
+                    new int[] { 1, 6 });
+                FanStatus nctTipSt = new FanStatus { Fan1Rpm = 1180, Fan1Pct = 50, Mode = "Balanced" };
+                string nctCpuTip = nctTipSt.FormatApuFanTooltip(null, 0, nctTipProf);
+                string iteCpuTip = nctTipSt.FormatApuFanTooltip(null, 0, DeviceProfile.FindProfile("topc-ts12c"));
+                bool cpuTipOk = nctCpuTip.IndexOf("Super I/O Channel 1", StringComparison.Ordinal) >= 0
+                    && nctCpuTip.IndexOf("IT8613E", StringComparison.Ordinal) < 0
+                    && iteCpuTip.IndexOf("IT8613E", StringComparison.Ordinal) >= 0;
+
+                highDpiClamp230Ok = ok4k175 && ok4k200 && ok1440 && okClamp && handshakeGuardOk && cpuTipOk;
+                highDpiClamp230Detail = string.Format("4K@175={0}({1}x{2}->scH={3}), 4K@200={4}({5}), 1440p={6}({7}/{8}), Clamp={9}({10}x{11}), NctHandshake={12}, CpuTip={13}",
+                    ok4k175, log4k175.Width, log4k175.Height, scaled4k175H,
+                    ok4k200, log4k200.Height,
+                    ok1440, log1440_125.Height, log1440_150.Height,
+                    okClamp, clampedOversized.Width, clampedOversized.Height,
+                    handshakeGuardOk, cpuTipOk);
+            }
+            catch (Exception ex) { highDpiClamp230Detail = ex.Message; }
+            Check(highDpiClamp230Ok,
+                "High-DPI WorkingArea Clamping, NCT6687D-R Back-to-Back Handshake Guard & Nuvoton CPU Fan Tooltip",
+                highDpiClamp230Detail);
         }
     }
 }

@@ -1058,10 +1058,25 @@ namespace MiniFanControl
             }
         }
 
+        /// <summary>
+        /// True only when the NCT6687D-R EC fan-configuration engine is actively unlocked in an open
+        /// configuration phase (CFG_LOCK == 0, CFG_PHASE == 1) and is NOT still finalizing a previous
+        /// commit (CFG_CHECK_DONE == 0 and 0xA01 CFG_DONE == 0). Prevents back-to-back multi-fan writes
+        /// from jumping into a closing transaction right before the EC re-locks CFG_LOCK.
+        /// </summary>
+        internal static bool IsNct6687DrConfigPhaseOpenAndActive(byte engineSts, byte pwmReq)
+        {
+            return (engineSts & NCT6687DR_FAN_CFG_LOCK) == 0
+                && (engineSts & NCT6687DR_FAN_CFG_PHASE) != 0
+                && (engineSts & NCT6687DR_FAN_CFG_CHECK_DONE) == 0
+                && (pwmReq & NCT6687DR_FAN_CFG_DONE) == 0;
+        }
+
         private bool StartNct6687DrFanCfgUpdate(HardwareWriteAuthority authority)
         {
             byte engineSts = ReadNuvotonReg(NCT6687DR_REG_FAN_ENGINE_STS);
-            if ((engineSts & NCT6687DR_FAN_CFG_LOCK) == 0 && (engineSts & NCT6687DR_FAN_CFG_PHASE) != 0)
+            byte initReq = ReadNuvotonReg(NCT6687_REG_FAN_PWM_REQUEST);
+            if (IsNct6687DrConfigPhaseOpenAndActive(engineSts, initReq))
                 return true;
 
             Stopwatch sw = Stopwatch.StartNew();
@@ -1073,7 +1088,7 @@ namespace MiniFanControl
                 if ((engineSts & NCT6687DR_FAN_CFG_PHASE) == 0)
                 {
                     byte req = ReadNuvotonReg(NCT6687_REG_FAN_PWM_REQUEST);
-                    if ((req & NCT6687DR_FAN_CFG_REQ) == 0)
+                    if ((req & (NCT6687DR_FAN_CFG_REQ | NCT6687DR_FAN_CFG_DONE)) == 0)
                     {
                         ready = true;
                         break;
@@ -1092,7 +1107,8 @@ namespace MiniFanControl
             while (sw.ElapsedMilliseconds < waitBudgetMs)
             {
                 engineSts = ReadNuvotonReg(NCT6687DR_REG_FAN_ENGINE_STS);
-                if ((engineSts & NCT6687DR_FAN_CFG_LOCK) == 0 && (engineSts & NCT6687DR_FAN_CFG_PHASE) != 0)
+                byte reqNow = ReadNuvotonReg(NCT6687_REG_FAN_PWM_REQUEST);
+                if (IsNct6687DrConfigPhaseOpenAndActive(engineSts, reqNow))
                     return true;
                 if (!_isSimulatedMode) Thread.Sleep(1);
                 else break;
@@ -1116,7 +1132,25 @@ namespace MiniFanControl
             {
                 engineSts = ReadNuvotonReg(NCT6687DR_REG_FAN_ENGINE_STS);
                 if ((engineSts & NCT6687DR_FAN_CFG_CHECK_DONE) != 0)
-                    return (engineSts & NCT6687DR_FAN_CFG_INVALID) == 0;
+                {
+                    bool valid = (engineSts & NCT6687DR_FAN_CFG_INVALID) == 0;
+                    if (!_isSimulatedMode)
+                    {
+                        // Wait briefly for the EC to finish closing CFG_PHASE / CFG_DONE so back-to-back
+                        // multi-fan channel writes start cleanly on an idle fan-configuration engine.
+                        Stopwatch settleSw = Stopwatch.StartNew();
+                        while (settleSw.ElapsedMilliseconds < 60)
+                        {
+                            byte stAfter = ReadNuvotonReg(NCT6687DR_REG_FAN_ENGINE_STS);
+                            byte rqAfter = ReadNuvotonReg(NCT6687_REG_FAN_PWM_REQUEST);
+                            if ((stAfter & NCT6687DR_FAN_CFG_PHASE) == 0
+                                && (rqAfter & (NCT6687DR_FAN_CFG_REQ | NCT6687DR_FAN_CFG_DONE)) == 0)
+                                break;
+                            Thread.Sleep(2);
+                        }
+                    }
+                    return valid;
+                }
                 if (!_isSimulatedMode) Thread.Sleep(1);
                 else break;
             }

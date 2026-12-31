@@ -514,9 +514,13 @@ namespace MiniFanControl
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat(Loc.T("Tip_ApuFan_Title", "APU / CPU Fan Tachometer: {0} RPM (PWM Duty: {1}%)") + "\r\n", Fan1Rpm, Fan1Pct);
+            FanChannelDescriptor ch1 = (profile != null && profile.HasExplicitSuperIoChannelMap()) ? profile.GetFanChannel(1) : null;
             if (profile != null && profile.UsesSuperIoControl)
             {
-                sb.AppendLine(Loc.T("Tip_HwSensorIt8613Apu", "• Hardware Sensor: IT8613E Super I/O Register 0x0E/0x19 (High/Low Tachometer Byte)"));
+                if (ch1 != null && ch1.SuperIoChannel > 0)
+                    sb.AppendFormat(Loc.T("Tip_HwChannelSio", "• Hardware Channel: Super I/O Channel {0}") + "\r\n", ch1.SuperIoChannel);
+                else
+                    sb.AppendLine(Loc.T("Tip_HwSensorIt8613Apu", "• Hardware Sensor: IT8613E Super I/O Register 0x0E/0x19 (High/Low Tachometer Byte)"));
             }
             else
             {

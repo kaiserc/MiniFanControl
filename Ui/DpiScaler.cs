@@ -162,6 +162,60 @@ namespace MiniFanControl
                 Scale(p.Bottom, scale));
         }
 
+        /// <summary>
+        /// Computes the initial 96-DPI logical ClientSize for a resizable top-level window so that,
+        /// once scaled by the active monitor DPI (e.g. 1.75x on 4K or 1.25x-1.5x on 1440p), the
+        /// resulting outer window fits cleanly inside the monitor's WorkingArea without clipping
+        /// bottom controls (Options / Status / Buttons) behind the taskbar.
+        /// </summary>
+        public static Size ComputeInitialLogicalClientSize(
+            int idealLogicalW,
+            int idealLogicalH,
+            int minLogicalW,
+            int minLogicalH,
+            int minNoScrollLogicalH,
+            int scrollBarLogicalW,
+            Rectangle physicalWorkingArea,
+            float monitorScale,
+            int frameBorderLogicalW = 24,
+            int titleBarLogicalH = 44)
+        {
+            float s = (monitorScale >= 1.0f && monitorScale <= 4.0f) ? monitorScale : 1.0f;
+            int availLogicalW = physicalWorkingArea.Width > 0
+                ? (int)Math.Floor(physicalWorkingArea.Width / s)
+                : Math.Max(idealLogicalW + frameBorderLogicalW, 1280);
+            int availLogicalH = physicalWorkingArea.Height > 0
+                ? (int)Math.Floor(physicalWorkingArea.Height / s)
+                : Math.Max(idealLogicalH + titleBarLogicalH, 1024);
+
+            int desiredH = Math.Min(idealLogicalH, Math.Max(minLogicalH, availLogicalH - titleBarLogicalH));
+            int extraScrollW = (desiredH < minNoScrollLogicalH) ? (Math.Max(0, scrollBarLogicalW) + 4) : 0;
+            int desiredW = Math.Min(idealLogicalW + extraScrollW, Math.Max(minLogicalW, availLogicalW - frameBorderLogicalW));
+            return new Size(desiredW, desiredH);
+        }
+
+        /// <summary>
+        /// Clamps a DPI-scaled ClientSize so the outer window (ClientSize + non-client frame)
+        /// stays completely inside the target monitor's WorkingArea on High-DPI displays.
+        /// </summary>
+        public static Size ClampScaledClientSizeToWorkingArea(
+            Size scaledClientSize,
+            Size nonClientFrameSize,
+            Rectangle workingArea,
+            int minClientW = 320,
+            int minClientH = 240)
+        {
+            if (workingArea.Width <= 0 || workingArea.Height <= 0)
+                return scaledClientSize;
+            int ncW = Math.Max(0, nonClientFrameSize.Width);
+            int ncH = Math.Max(0, nonClientFrameSize.Height);
+            int maxClientW = Math.Max(minClientW, workingArea.Width - ncW - 8);
+            int maxClientH = Math.Max(minClientH, workingArea.Height - ncH - 8);
+            return new Size(
+                Math.Min(scaledClientSize.Width, maxClientW),
+                Math.Min(scaledClientSize.Height, maxClientH));
+        }
+
         private sealed class ControlBaseline
         {
             public Point Location;
@@ -452,13 +506,77 @@ namespace MiniFanControl
                         logicalW = state.FormClientSize96.Width;
                         logicalH = state.FormClientSize96.Height;
                     }
-                    f.ClientSize = new Size(Scale(logicalW, scale), Scale(logicalH, scale));
+                    Size targetClientSize = new Size(Scale(logicalW, scale), Scale(logicalH, scale));
+                    if (state.SimulatedDpiOverride < BASE_DPI && f.FormBorderStyle == FormBorderStyle.Sizable)
+                    {
+                        try
+                        {
+                            Screen scr = Screen.FromControl(f);
+                            Rectangle wa = (scr != null) ? scr.WorkingArea : Rectangle.Empty;
+                            if (wa.Width > 0 && wa.Height > 0)
+                            {
+                                int ncW = f.IsHandleCreated ? Math.Max(0, f.Width - f.ClientSize.Width) : Scale(16, scale);
+                                int ncH = f.IsHandleCreated ? Math.Max(0, f.Height - f.ClientSize.Height) : Scale(40, scale);
+                                targetClientSize = ClampScaledClientSizeToWorkingArea(
+                                    targetClientSize, new Size(ncW, ncH), wa, Scale(320, scale), Scale(240, scale));
+                            }
+                        }
+                        catch { }
+                    }
+                    f.ClientSize = targetClientSize;
                 }
 
                 if (state.FormMinSize96 != Size.Empty)
-                    f.MinimumSize = ScaleSize(state.FormMinSize96, scale);
+                {
+                    Size scaledMin = ScaleSize(state.FormMinSize96, scale);
+                    if (state.SimulatedDpiOverride < BASE_DPI)
+                    {
+                        try
+                        {
+                            Screen scr = Screen.FromControl(f);
+                            if (scr != null && scr.WorkingArea.Width > 0 && scr.WorkingArea.Height > 0)
+                            {
+                                scaledMin = new Size(
+                                    Math.Min(scaledMin.Width, Math.Max(320, scr.WorkingArea.Width - 8)),
+                                    Math.Min(scaledMin.Height, Math.Max(240, scr.WorkingArea.Height - 8)));
+                            }
+                        }
+                        catch { }
+                    }
+                    f.MinimumSize = scaledMin;
+                }
                 if (state.FormMaxSize96 != Size.Empty)
                     f.MaximumSize = ScaleSize(state.FormMaxSize96, scale);
+
+                // Keep live scaled windows inside the monitor's WorkingArea (prevents bottom controls clipping behind taskbar)
+                if (state.SimulatedDpiOverride < BASE_DPI && !suggestedBounds.HasValue && f.WindowState == FormWindowState.Normal)
+                {
+                    try
+                    {
+                        Screen scr = Screen.FromControl(f);
+                        if (scr != null && scr.WorkingArea.Width > 0 && scr.WorkingArea.Height > 0)
+                        {
+                            Rectangle wa = scr.WorkingArea;
+                            int curX = f.Left;
+                            int curY = f.Top;
+                            if (f.StartPosition == FormStartPosition.CenterScreen && !f.Visible)
+                            {
+                                curX = wa.Left + Math.Max(0, (wa.Width - f.Width) / 2);
+                                curY = wa.Top + Math.Max(0, (wa.Height - f.Height) / 2);
+                            }
+                            else
+                            {
+                                if (curX + f.Width > wa.Right) curX = Math.Max(wa.Left, wa.Right - f.Width);
+                                if (curY + f.Height > wa.Bottom) curY = Math.Max(wa.Top, wa.Bottom - f.Height);
+                                if (curX < wa.Left) curX = wa.Left;
+                                if (curY < wa.Top) curY = wa.Top;
+                            }
+                            if (curX != f.Left || curY != f.Top)
+                                f.Location = new Point(curX, curY);
+                        }
+                    }
+                    catch { }
+                }
 
                 foreach (KeyValuePair<Control, ControlBaseline> kv in state.Baselines)
                 {
