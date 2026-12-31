@@ -4,6 +4,19 @@ All notable changes to **MiniFanControl** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/).
 For in-depth architectural deep dives, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [1.9.4] - 2026-12-31
+
+### 🛡️ SMBIOS Rated vs. Configured RAM Provenance, 649-Key Full Localization, Expanded Tier 2 Super I/O & NEO-X1 Pro AIO Pump Guard, 157-Model / 39-Brand Forensics & Code Hygiene
+- **SMBIOS Type 17 Configured vs. Rated RAM Speed Provenance (`Hardware/Ddr5SpdSensor.cs`, `Core/FanStatus.cs`, `Ui/DashboardTelemetryPresenter.cs`, `Ui/LiveSensorsRowBuilder.cs`, `Telemetry/CapFrameXOverlayForm.*.cs`, Test #227)**:
+  - Preserves exact SMBIOS Type 17 provenance (`Configured Memory Speed` `0x20` vs. rated module capability `0x15` via `IsSystemRamSpeedRatedOnly`) and explicitly labels rated-only fallback as **`(Rated)` / `Rated Max`** across the RAM tile, hover tooltip, Live Sensors table, and both in-game OSD / hover-HUD surfaces.
+- **Expanded Tier 2 Super I/O Advisory Catalog & `GMKtec NEO-X1 Pro` AIO Pump Guard (`Core/MotherboardSuperIoCatalog.cs`, Test #228)**:
+  - Added advisory `IT8613E` / `Nuvoton` header & thermal-target layouts for **`GMKtec NEO-X1 Pro`** (Ch2 `FAN 2 (AIO PUMP)` advisory pump flag + fixed `"X1 PRO"` collision with `NEO-X1 Pro` / `EVO-X1 Pro`), **`AOOSTAR / TianBei WTR MAX` (`HCAR7000-NR`) & `WTR Pro`**, **`Beelink ME Pro AI 470`** 4-bay NAS & `SER5`/`EQR6`, **`Minisforum BD895i SE` / `895D7` / `MS-S1 Max` / `N5 Max` / `AtomMan G7 PT` / `G1 Pro`**, **`HC Tech / ACEMAGIC F5A`**, **`AOOSTAR GODZ` & `MACO`**, **`SOAYAN EXR1`**, **`ALLIWAVA U58`**, and **`System76 Thelio Prime`** (`ASRock B850I Lightning WiFi`).
+- **Complete 649-Key UI Localization Across All 6 Packs (`Ui/*.cs`, `Telemetry/*.cs`, `lang/*.json`, `scripts/audit_ui_localization.py`)**:
+  - Extracted 141 remaining UI literals (`119 + 22`) through `Loc.T` / `Loc.F` (`0` remaining hardcoded literals across `Ui/` & `Telemetry/`) and synced `lang/template.json` + all 6 shipped packs (`de`, `es`, `fr`, `ja`, `ko`, `zh`) to **649/649 keys (100.0%)** with strict `{0}`/`{1}` placeholder parity.
+- **157-Model / 39-Brand Hardware Forensics Log & Codebase Hygiene (`docs/INSPECTED_HARDWARE_LOG.md`, `HARDWARE_VALIDATION.md`, `ROADMAP.md`, `README.md`, `.editorconfig`, `.gitignore`)**:
+  - Expanded hardware forensics coverage from 116 models / 33 brands to **157 AMD Ryzen models across 39 brand families** (adding live HWiNFO64 `IT8613E` verification on `AOOSTAR WTR MAX`, AMI `Pc Health Status` on `Beelink ME Pro AI 470`, AMI `Hardware Monitor` on `Minisforum MS-S1 Max` & `N5 Max`, exposed `SIO1` on `HCAR5000-MI V0.3`, and non-`IT8613E` verification on `GMKtec M6 Ultra 7640HS`).
+  - Removed **194 unused `using` directives** (`0 IDE0005` warnings across `net48`, `net10.0-windows`, and `Tests`), added `.editorconfig` enforcing flat `namespace MiniFanControl` and C# 5 compatibility for `build-windows.bat`, ignored `*.csproj.user`, and expanded automated self-tests from 227 to **228/228 passing** (`0 warnings, 0 errors` across all 3 build paths).
+
 ## [1.9.3] - 2026-12-31
 
 ### 🖥️ Nuvoton `NCT6687D-R` eSIO 1-RPM & Multi-Sensor Fix, Zero-WMI SMBIOS DDR5 Speed Isolation, Desktop Polish & 116-Model / 33-Brand Hardware Matrix
