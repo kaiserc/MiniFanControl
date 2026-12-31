@@ -340,7 +340,7 @@ namespace MiniFanControl
             if (_demoMode && _demo != null)
             {
                 ToolStripMenuItem demoLayoutSub = new ToolStripMenuItem(string.Format(Loc.T("Menu_DemoFanLayout", "🧪 Demo Fan Layout ({0})"), _demo.SimulatedLayoutName));
-                demoLayoutSub.ToolTipText = "Preview how MiniFanControl renders 2-fan Mini PCs vs 3-fan, 4-fan (PWM-only PCIe), and 6-fan NAS chassis in Demo Mode.";
+                demoLayoutSub.ToolTipText = Loc.T("Tip_DemoChassisLayout", "Preview how MiniFanControl renders 2-fan Mini PCs vs 3-fan, 4-fan (PWM-only PCIe), and 6-fan NAS chassis in Demo Mode.");
                 demoLayoutSub.AutoToolTip = false;
                 int[] demoCounts = new int[] { 2, 3, 4, 6 };
                 string[] demoLabels = new string[]
@@ -566,7 +566,7 @@ namespace MiniFanControl
                     if (_calibrationRunning)
                     {
                         if (_statusBarLabel != null)
-                            _statusBarLabel.Text = "↻ Stop fan calibration before toggling Offline Demo Mode";
+                            _statusBarLabel.Text = Loc.T("Status_CalibStopDemo", "↻ Stop fan calibration before toggling Offline Demo Mode");
                         return;
                     }
                     _demoMode = !_demoMode;
@@ -911,6 +911,10 @@ namespace MiniFanControl
             if (_activateCustomBtn != null) _activateCustomBtn.Text = Loc.T("Btn_UseCurve", "Use Curve");
             if (_autoTuneCustomBtn != null) _autoTuneCustomBtn.Text = Loc.T("Btn_AutoTune", "✨ Auto-Tune");
             if (_addCustomBtn != null) _addCustomBtn.Text = Loc.T("Btn_New", "+ New");
+            if (_importCurveBtn != null) _importCurveBtn.Text = Loc.T("Btn_Import", "⬇ Import");
+            if (_exportCurveBtn != null) _exportCurveBtn.Text = Loc.T("Btn_Export", "⬆ Export");
+            if (_wideRightHeaderLabel != null) _wideRightHeaderLabel.Text = Loc.T("Section_WideMonitor", "LIVE TELEMETRY & PERFORMANCE MONITOR");
+            if (_wideAllPoppedOutLabel != null) _wideAllPoppedOutLabel.Text = Loc.T("Wide_AllPoppedOut", "All monitor views are popped out.\r\nClick any tab above to focus its window, or click ↙ Dock / close a window to re-dock.");
 
             if (_fan1SliderStaticLbl != null) _fan1SliderStaticLbl.Text = Loc.T("Label_ManualFan1", "APU / CPU Fan:");
             if (_fan2SliderStaticLbl != null) _fan2SliderStaticLbl.Text = Loc.T("Label_ManualFan2", "Sys / RAM Fan:");
@@ -953,9 +957,20 @@ namespace MiniFanControl
                 if (_fpsTile != null) _uiToolTip.SetToolTip(_fpsTile, Loc.T("Tip_Init_Fps", "Live Frame Rate (FPS), Frametime, 1%/0.1% Lows & Latency"));
                 if (_fan1Tile != null) _uiToolTip.SetToolTip(_fan1Tile, Loc.T("Tip_Init_ApuFan", "APU / CPU Fan Tachometer & Active Duty"));
                 if (_fan2Tile != null) _uiToolTip.SetToolTip(_fan2Tile, Loc.T("Tip_Init_SysFan", "System RAM / NVMe Fan Tachometer & Active Duty"));
+                if (_themeToggleBtn != null) _uiToolTip.SetToolTip(_themeToggleBtn, Loc.T("Tip_ThemeBtn", "Pick UI theme (System, Dark, AMD Radeon, Afterburner, Light, Xmas Edition, Standby OLED)"));
+                if (_importCurveBtn != null) _uiToolTip.SetToolTip(_importCurveBtn, Loc.T("Tip_ImportCurve", "Import a shared versioned MiniFanControl curve (.json) file.\r\nAutomatically validates schema and clamps non-zero points to your local calibrated anti-stall floor."));
+                if (_exportCurveBtn != null) _uiToolTip.SetToolTip(_exportCurveBtn, Loc.T("Tip_ExportCurve", "Export the active APU + Sys fan curve to a versioned .json file (includes hardware & calibration metadata for community sharing)."));
+                string samplingTip = Loc.T("Tip_Sampling", "Frequency at which MiniFanControl samples EC hardware registers, AMD GPU telemetry, and evaluates fan curves.");
+                if (_samplingCombo != null) _uiToolTip.SetToolTip(_samplingCombo, samplingTip);
+                if (_samplingLabel != null) _uiToolTip.SetToolTip(_samplingLabel, samplingTip);
+                if (_optCardOsdConfigBtn != null) _uiToolTip.SetToolTip(_optCardOsdConfigBtn, Loc.T("Tip_OsdConfigBtn", "Open the dedicated OSD Studio tab to configure live graphs, placement, opacity and metrics"));
+                if (_alwaysOnTopCb != null) _uiToolTip.SetToolTip(_alwaysOnTopCb, Loc.T("Tip_AlwaysOnTop", "Keep the MiniFanControl window above all other windows (including games in borderless/windowed mode)."));
+                if (_autostartCb != null) _uiToolTip.SetToolTip(_autostartCb, Loc.T("Tip_Autostart", "Registers an elevated Windows Scheduled Task (MiniFanControl_Autostart)\r\nso MiniFanControl starts on Windows login without a UAC prompt."));
+                if (_useFahrenheitCb != null) _uiToolTip.SetToolTip(_useFahrenheitCb, Loc.T("Tip_UseFahrenheit", "Display all temperatures in Fahrenheit (°F) across telemetry cards, graphs, tray icons, and the OSD overlay."));
             }
 
             if (_osdConfigPanel != null) _osdConfigPanel.ApplyLocalization(_showOverlay, _lockOverlay);
+            if (_sensorsTable != null) _sensorsTable.ApplyLocalization();
             RebuildTrayContextMenus();
             UpdateCalibrationBadge();
             UpdateCurveTabStyles();
@@ -967,7 +982,7 @@ namespace MiniFanControl
         {
             if (_isUnitTest) return;
             if (_statusBarLabel != null)
-                _statusBarLabel.Text = "Checking GitHub Releases for updates...";
+                _statusBarLabel.Text = Loc.T("Status_CheckingUpdates", "Checking GitHub Releases for updates...");
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -981,7 +996,7 @@ namespace MiniFanControl
                         if (!result.Success)
                         {
                             if (_statusBarLabel != null)
-                                _statusBarLabel.Text = "Update check unavailable (offline or GitHub API limit).";
+                                _statusBarLabel.Text = Loc.T("Status_UpdateUnavailable", "Update check unavailable (offline or GitHub API limit).");
                             string errBody = string.Format(
                                 "Installed Version: v{0}\n" +
                                 "Status:            Unable to query GitHub Releases\n\n" +
@@ -1089,7 +1104,7 @@ namespace MiniFanControl
             {
                 ThemePalette pal = CurrentPalette;
                 int extraBlockH = extraFans.Count * 74;
-                dlg.Text = "Acoustic Limits — Soft Max % & Resonance Avoid Bands";
+                dlg.Text = Loc.T("Acoustic_Title", "Acoustic Limits — Soft Max % & Resonance Avoid Bands");
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
@@ -1102,7 +1117,7 @@ namespace MiniFanControl
 
                 Label note = new Label
                 {
-                    Text = "Limit peak noise or skip resonant fan-duty bands (e.g. '42-48, 65-70').\r\nSafety guarantee: Soft Max never drops below calibrated anti-stall floor; >=90°C tripwire & stall kick-start always bypass.",
+                    Text = Loc.T("Acoustic_Note", "Limit peak noise or skip resonant fan-duty bands (e.g. '42-48, 65-70').\r\nSafety guarantee: Soft Max never drops below calibrated anti-stall floor; >=90°C tripwire & stall kick-start always bypass."),
                     Location = new Point(16, 12),
                     Size = new Size(438, 46),
                     ForeColor = pal.TextDim,
@@ -1113,28 +1128,28 @@ namespace MiniFanControl
                 int apuFloor = Math.Max(30, Math.Min(100, FanCurveProfile.ApuMinSpinPct));
                 int sysFloor = Math.Max(30, Math.Min(100, FanCurveProfile.SysMinSpinPct));
 
-                Label lApuMax = new Label { Text = string.Format("APU Soft Max % (min {0}%):", apuFloor), Location = new Point(16, 68), Size = new Size(194, 22), ForeColor = pal.Text };
+                Label lApuMax = new Label { Text = Loc.F("Acoustic_ApuMax", "APU Soft Max % (min {0}%):", apuFloor), Location = new Point(16, 68), Size = new Size(194, 22), ForeColor = pal.Text };
                 NumericUpDown nudApuMax = new NumericUpDown
                 {
                     Minimum = apuFloor, Maximum = 100, Value = Math.Max(apuFloor, Math.Min(100, _settings.ApuSoftMaxPct)),
                     Location = new Point(216, 66), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lApuBands = new Label { Text = "APU Avoid Bands (e.g. 42-48):", Location = new Point(16, 102), Size = new Size(194, 22), ForeColor = pal.Text };
+                Label lApuBands = new Label { Text = Loc.T("Acoustic_ApuBands", "APU Avoid Bands (e.g. 42-48):"), Location = new Point(16, 102), Size = new Size(194, 22), ForeColor = pal.Text };
                 TextBox txtApuBands = new TextBox
                 {
                     Text = _settings.ApuAvoidBands ?? "",
                     Location = new Point(216, 100), Size = new Size(236, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lSysMax = new Label { Text = string.Format("Sys Soft Max % (min {0}%):", sysFloor), Location = new Point(16, 142), Size = new Size(194, 22), ForeColor = pal.Text };
+                Label lSysMax = new Label { Text = Loc.F("Acoustic_SysMax", "Sys Soft Max % (min {0}%):", sysFloor), Location = new Point(16, 142), Size = new Size(194, 22), ForeColor = pal.Text };
                 NumericUpDown nudSysMax = new NumericUpDown
                 {
                     Minimum = sysFloor, Maximum = 100, Value = Math.Max(sysFloor, Math.Min(100, _settings.SysSoftMaxPct)),
                     Location = new Point(216, 140), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
                 };
 
-                Label lSysBands = new Label { Text = "Sys Avoid Bands (e.g. 38-44):", Location = new Point(16, 176), Size = new Size(194, 22), ForeColor = pal.Text };
+                Label lSysBands = new Label { Text = Loc.T("Acoustic_SysBands", "Sys Avoid Bands (e.g. 38-44):"), Location = new Point(16, 176), Size = new Size(194, 22), ForeColor = pal.Text };
                 TextBox txtSysBands = new TextBox
                 {
                     Text = _settings.SysAvoidBands ?? "",
@@ -1155,13 +1170,13 @@ namespace MiniFanControl
                     string shortName = !string.IsNullOrEmpty(ch.Label) ? ch.Label : ("Fan " + ch.FanId);
                     if (shortName.Length > 14) shortName = shortName.Substring(0, 14);
 
-                    Label lExMax = new Label { Text = string.Format("{0} Max % (min {1}%):", shortName, exFloor), Location = new Point(16, curY), Size = new Size(194, 22), ForeColor = pal.Text };
+                    Label lExMax = new Label { Text = Loc.F("Acoustic_ExtraMax", "{0} Max % (min {1}%):", shortName, exFloor), Location = new Point(16, curY), Size = new Size(194, 22), ForeColor = pal.Text };
                     NumericUpDown nudExMax = new NumericUpDown
                     {
                         Minimum = exFloor, Maximum = 100, Value = Math.Max(exFloor, Math.Min(100, _settings.ExtraSoftMaxPct[idx])),
                         Location = new Point(216, curY - 2), Size = new Size(80, 24), BackColor = pal.Surface, ForeColor = pal.Text
                     };
-                    Label lExBands = new Label { Text = string.Format("{0} Avoid Bands:", shortName), Location = new Point(16, curY + 34), Size = new Size(194, 22), ForeColor = pal.Text };
+                    Label lExBands = new Label { Text = Loc.F("Acoustic_ExtraBands", "{0} Avoid Bands:", shortName), Location = new Point(16, curY + 34), Size = new Size(194, 22), ForeColor = pal.Text };
                     TextBox txtExBands = new TextBox
                     {
                         Text = _settings.ExtraAvoidBands[idx] ?? "",
@@ -1175,7 +1190,7 @@ namespace MiniFanControl
                 }
 
                 int btnY = 236 + extraBlockH;
-                Button btnClear = new Button { Text = "Reset All", Location = new Point(16, btnY), Size = new Size(92, 32), Cursor = Cursors.Hand };
+                Button btnClear = new Button { Text = Loc.T("Acoustic_ResetAll", "Reset All"), Location = new Point(16, btnY), Size = new Size(92, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StyleModernButton(btnClear, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
                 btnClear.Click += (s, ev) =>
                 {
@@ -1190,10 +1205,10 @@ namespace MiniFanControl
                     }
                 };
 
-                Button btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(270, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Button btnCancel = new Button { Text = Loc.T("Wizard_CancelBtn", "Cancel"), DialogResult = DialogResult.Cancel, Location = new Point(270, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StyleModernButton(btnCancel, pal.Surface2, pal.Text, pal.Border, pal.IsDark);
 
-                Button btnOk = new Button { Text = "Save", DialogResult = DialogResult.OK, Location = new Point(364, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
+                Button btnOk = new Button { Text = Loc.T("Btn_Save", "Save"), DialogResult = DialogResult.OK, Location = new Point(364, btnY), Size = new Size(86, 32), Cursor = Cursors.Hand };
                 Win11VisualStyle.StylePillButton(btnOk, pal, true);
 
                 dlg.Controls.AddRange(new Control[] { btnClear, btnCancel, btnOk });

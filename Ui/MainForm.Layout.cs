@@ -759,7 +759,7 @@ namespace MiniFanControl
             _themeToggleBtn.Click += (s, e) => ShowThemePickerMenu();
             Controls.Add(_themeToggleBtn);
             _themeToggleBtn.BringToFront();
-            _uiToolTip.SetToolTip(_themeToggleBtn, "Pick UI theme (System, Dark, AMD Radeon, Afterburner, Light, Xmas Edition)");
+            _uiToolTip.SetToolTip(_themeToggleBtn, Loc.T("Tip_ThemeBtn", "Pick UI theme (System, Dark, AMD Radeon, Afterburner, Light, Xmas Edition, Standby OLED)"));
 
             // Row 2 Right (y = 46): Explicit Power Mode Switcher — BIOS EC 0x31/0x32 on EC boards, or native Windows Power Mode on Super I/O boards
             bool readOnlyMonitor = IsReadOnlyMonitoringMode;
@@ -1227,7 +1227,7 @@ namespace MiniFanControl
 
             _importCurveBtn = new Button
             {
-                Text = "⬇ Import",
+                Text = Loc.T("Btn_Import", "⬇ Import"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(806, 76),
@@ -1238,12 +1238,12 @@ namespace MiniFanControl
             _importCurveBtn.FlatAppearance.BorderSize = 0;
             _importCurveBtn.Click += (s, e) => ImportCurveFromJsonFile();
             modeCard.Controls.Add(_importCurveBtn);
-            _uiToolTip.SetToolTip(_importCurveBtn,
-                "Import a shared versioned MiniFanControl curve (.json) file.\r\nAutomatically validates schema and clamps non-zero points to your local calibrated anti-stall floor.");
+            _uiToolTip.SetToolTip(_importCurveBtn, Loc.T("Tip_ImportCurve",
+                "Import a shared versioned MiniFanControl curve (.json) file.\r\nAutomatically validates schema and clamps non-zero points to your local calibrated anti-stall floor."));
 
             _exportCurveBtn = new Button
             {
-                Text = "⬆ Export",
+                Text = Loc.T("Btn_Export", "⬆ Export"),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(900, 76),
@@ -1254,8 +1254,8 @@ namespace MiniFanControl
             _exportCurveBtn.FlatAppearance.BorderSize = 0;
             _exportCurveBtn.Click += (s, e) => ExportCurveToJsonFile();
             modeCard.Controls.Add(_exportCurveBtn);
-            _uiToolTip.SetToolTip(_exportCurveBtn,
-                "Export the active APU + Sys fan curve to a versioned .json file (includes hardware & calibration metadata for community sharing).");
+            _uiToolTip.SetToolTip(_exportCurveBtn, Loc.T("Tip_ExportCurve",
+                "Export the active APU + Sys fan curve to a versioned .json file (includes hardware & calibration metadata for community sharing)."));
 
             _deleteCustomBtn = new Button
             {
@@ -1658,8 +1658,9 @@ namespace MiniFanControl
                 }
             };
             optCard.Controls.Add(_samplingCombo);
-            _uiToolTip.SetToolTip(_samplingCombo, "Frequency at which MiniFanControl samples EC hardware registers, AMD GPU telemetry, and evaluates fan curves.");
-            _uiToolTip.SetToolTip(_samplingLabel, "Frequency at which MiniFanControl samples EC hardware registers, AMD GPU telemetry, and evaluates fan curves.");
+            string samplingTip = Loc.T("Tip_Sampling", "Frequency at which MiniFanControl samples EC hardware registers, AMD GPU telemetry, and evaluates fan curves.");
+            _uiToolTip.SetToolTip(_samplingCombo, samplingTip);
+            _uiToolTip.SetToolTip(_samplingLabel, samplingTip);
 
             _showCpuTrayCb = new CheckBox
             {
@@ -1721,7 +1722,7 @@ namespace MiniFanControl
             _optCardOsdConfigBtn.FlatAppearance.BorderSize = 0;
             _optCardOsdConfigBtn.Click += (s, e) => OpenOsdConfigTab();
             optCard.Controls.Add(_optCardOsdConfigBtn);
-            _uiToolTip.SetToolTip(_optCardOsdConfigBtn, "Open the dedicated OSD Studio tab to configure live graphs, placement, opacity and metrics");
+            _uiToolTip.SetToolTip(_optCardOsdConfigBtn, Loc.T("Tip_OsdConfigBtn", "Open the dedicated OSD Studio tab to configure live graphs, placement, opacity and metrics"));
 
             _lockOverlayCb = new CheckBox
             {
@@ -1758,9 +1759,9 @@ namespace MiniFanControl
             };
             optCard.Controls.Add(_alwaysOnTopCb);
             TopMost = _alwaysOnTop;
-            _uiToolTip.SetToolTip(_alwaysOnTopCb, "Keep the MiniFanControl window above all other windows (including games in borderless/windowed mode).");
-            _uiToolTip.SetToolTip(_autostartCb,
-                "Registers an elevated Windows Scheduled Task (MiniFanControl_Autostart)\r\nso MiniFanControl starts on Windows login without a UAC prompt.");
+            _uiToolTip.SetToolTip(_alwaysOnTopCb, Loc.T("Tip_AlwaysOnTop", "Keep the MiniFanControl window above all other windows (including games in borderless/windowed mode)."));
+            _uiToolTip.SetToolTip(_autostartCb, Loc.T("Tip_Autostart",
+                "Registers an elevated Windows Scheduled Task (MiniFanControl_Autostart)\r\nso MiniFanControl starts on Windows login without a UAC prompt."));
 
             _useFahrenheitCb = new CheckBox
             {
@@ -1782,7 +1783,7 @@ namespace MiniFanControl
                 RefreshStatus();
             };
             optCard.Controls.Add(_useFahrenheitCb);
-            _uiToolTip.SetToolTip(_useFahrenheitCb, "Display all temperatures in Fahrenheit (°F) across telemetry cards, graphs, tray icons, and the OSD overlay.");
+            _uiToolTip.SetToolTip(_useFahrenheitCb, Loc.T("Tip_UseFahrenheit", "Display all temperatures in Fahrenheit (°F) across telemetry cards, graphs, tray icons, and the OSD overlay."));
 
             _trayCb = new CheckBox
             {
@@ -1830,7 +1831,7 @@ namespace MiniFanControl
             // 5. Status Bar (y = 947..973)
             _statusBarLabel = new Label
             {
-                Text = "⏳ Initializing…",
+                Text = Loc.T("Status_Initializing", "⏳ Initializing…"),
                 Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 Location = new Point(14, 950),
                 Size = new Size(820, 20)
@@ -1875,7 +1876,7 @@ namespace MiniFanControl
             };
             _wideRightHeaderLabel = new Label
             {
-                Text = "LIVE TELEMETRY & PERFORMANCE MONITOR",
+                Text = Loc.T("Section_WideMonitor", "LIVE TELEMETRY & PERFORMANCE MONITOR"),
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                 Location = new Point(10, 9),
                 Size = new Size(340, 20),
@@ -1963,7 +1964,7 @@ namespace MiniFanControl
 
             _wideAllPoppedOutLabel = new Label
             {
-                Text = "All monitor views are popped out.\r\nClick any tab above to focus its window, or click ↙ Dock / close a window to re-dock.",
+                Text = Loc.T("Wide_AllPoppedOut", "All monitor views are popped out.\r\nClick any tab above to focus its window, or click ↙ Dock / close a window to re-dock."),
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Visible = false,

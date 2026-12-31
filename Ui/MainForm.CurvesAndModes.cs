@@ -70,8 +70,8 @@ namespace MiniFanControl
             if (_uiToolTip != null)
             {
                 _uiToolTip.SetToolTip(_deleteCustomBtn, isProtected
-                    ? "Protected reference curve (🔒 cannot be deleted). Click Reset to restore its factory curve points."
-                    : "Deletes the currently selected custom curve profile.");
+                    ? Loc.T("Tip_ResetProtectedCurve", "Protected reference curve (🔒 cannot be deleted). Click Reset to restore its factory curve points.")
+                    : Loc.T("Tip_DeleteCustomCurve", "Deletes the currently selected custom curve profile."));
             }
         }
 
@@ -106,7 +106,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — Auto-Tune will unlock as soon as calibration finishes";
+                    _statusBarLabel.Text = Loc.T("Status_CalibLockAutoTune", "↻ Fan calibration running — Auto-Tune will unlock as soon as calibration finishes");
                 return false;
             }
             if (!_isUnitTest)
@@ -542,7 +542,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — custom curve activation is locked until the sweep finishes";
+                    _statusBarLabel.Text = Loc.T("Status_CalibLockCustom", "↻ Fan calibration running — custom curve activation is locked until the sweep finishes");
                 return;
             }
             int editFanId = _curveCanvas != null ? _curveCanvas.EditFanId : 1;
@@ -900,7 +900,7 @@ namespace MiniFanControl
             _calibBadgeLabel.BackColor = pal.Bg;
             if (IsReadOnlyMonitoringMode)
             {
-                _calibBadgeLabel.Text = "👁️ Safe Read-Only Monitoring (Fan writes disabled)";
+                _calibBadgeLabel.Text = Loc.T("Badge_ReadOnlyMonitoring", "👁️ Safe Read-Only Monitoring (Fan writes disabled)");
                 _calibBadgeLabel.ForeColor = pal.TextDim;
                 return;
             }
@@ -1048,7 +1048,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — power mode writes are locked until the sweep finishes";
+                    _statusBarLabel.Text = Loc.T("Status_CalibLockPowerMode", "↻ Fan calibration running — power mode writes are locked until the sweep finishes");
                 return;
             }
             bool usesWinPower = IsUsingWindowsPowerMode();

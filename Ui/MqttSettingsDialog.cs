@@ -389,7 +389,7 @@ namespace MiniFanControl
 
             _testBtn.Enabled = false;
             _statusLbl.ForeColor = _pal.TextDim;
-            _statusLbl.Text = "Testing connection to " + (string.IsNullOrWhiteSpace(probe.Host) ? "(empty host)" : probe.Host) + "...";
+            _statusLbl.Text = Loc.F("Mqtt_TestingConn", "Testing connection to {0}...", string.IsNullOrWhiteSpace(probe.Host) ? "(empty host)" : probe.Host);
             Application.DoEvents();
 
             string msg;

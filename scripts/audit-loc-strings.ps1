@@ -1,0 +1,71 @@
+<#
+.SYNOPSIS
+    Audits UI localization extraction completeness across MiniFanControl.
+    1. Verifies every Loc.T(...) / Loc.F(...) key referenced in production C# files exists in lang/template.json.
+    2. Scans Ui/*.cs and Telemetry/*.cs for user-facing .Text / ToolTipText / SetToolTip / ToolStripMenuItem
+       string literals outside Loc.T / Loc.F (excluding non-translatable technical/numeric tokens).
+.PARAMETER CheckOrphanKeys
+    Fail with non-zero exit code if any production Loc.T/Loc.F key is missing from lang/template.json.
+#>
+param(
+    [switch]$CheckOrphanKeys
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$tplPath = Join-Path $root "lang\template.json"
+if (-not (Test-Path $tplPath)) { throw "Template not found at $tplPath" }
+
+$tpl = Get-Content $tplPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$existing = @{}
+foreach ($p in $tpl.PSObject.Properties) { $existing[$p.Name] = $p.Value }
+
+# 1. Check every Loc.T / Loc.F key referenced in production .cs files (excluding Tests/)
+$prodFiles = Get-ChildItem -Path $root -Filter "*.cs" -Recurse | Where-Object {
+    $_.FullName -notmatch '\\(Tests|obj|bin)\\'
+}
+$missingKeys = New-Object System.Collections.Generic.List[string]
+foreach ($f in $prodFiles) {
+    $txt = Get-Content $f.FullName -Raw -Encoding UTF8
+    $ms = [regex]::Matches($txt, 'Loc\.(?:T|F)\(\s*"([^"]+)"')
+    foreach ($m in $ms) {
+        $k = $m.Groups[1].Value
+        if (-not $existing.ContainsKey($k) -and -not $missingKeys.Contains($k)) {
+            $missingKeys.Add($k)
+        }
+    }
+}
+
+Write-Host ("Template keys: {0} | Production Loc keys missing from template: {1}" -f $existing.Count, $missingKeys.Count)
+if ($missingKeys.Count -gt 0) {
+    foreach ($mk in $missingKeys) { Write-Host ("  [MISSING KEY] {0}" -f $mk) }
+    if ($CheckOrphanKeys) { exit 1 }
+}
+
+# 2. Scan Ui/*.cs and Telemetry/*.cs for remaining hardcoded UI literals
+$uiFiles = @()
+$uiFiles += Get-ChildItem -Path (Join-Path $root "Ui") -Filter "*.cs" -File
+$uiFiles += Get-ChildItem -Path (Join-Path $root "Telemetry") -Filter "*.cs" -File
+
+$remaining = @()
+foreach ($f in $uiFiles) {
+    $lines = Get-Content $f.FullName -Encoding UTF8
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        $t = $line.Trim()
+        if ($t.StartsWith("//") -or $t.StartsWith("*") -or $t.StartsWith("///")) { continue }
+        if ($line -match 'Loc\.(T|F)\(') { continue }
+        if ($line -match '(\.Text\s*=\s*|ToolTipText\s*=\s*|SetToolTip\([^,]+,\s*|new\s+ToolStripMenuItem\(|Text\s*=\s*)"([^"]{3,})"') {
+            $str = $Matches[2]
+            if ($str -match '[A-Za-z]{3,}' -and $str -notmatch '^(Segoe UI|Consolas|Arial|Tahoma|Microsoft|http|https|UTF-8|v\d|0x[0-9A-Fa-f]+|N/A|RPM|MHz|PWM|FPS|CPU|GPU|iGPU|RAM|DDR|NVMe|HDD|SATA|OSD|MQTT|BIOS|EC|SMU|RTSS|ETW|FSR|DLSS|XeSS|Auto|Standby|MiniFanControl|json|Avg:)$') {
+                $remaining += [PSCustomObject]@{ File = $f.Name; Line = ($i + 1); Text = $str }
+            }
+        }
+    }
+}
+
+Write-Host ("Remaining candidate UI literals outside Loc.T/Loc.F: {0}" -f $remaining.Count)
+foreach ($r in $remaining) {
+    Write-Host ("  {0}:L{1} -> {2}" -f $r.File, $r.Line, $r.Text)
+}
+exit 0

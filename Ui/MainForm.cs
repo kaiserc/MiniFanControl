@@ -820,7 +820,7 @@ namespace MiniFanControl
                     UpdateGlobalHotkeysRegistration();
                     if (_servicePausedByGui && _statusBarLabel != null)
                     {
-                        _statusBarLabel.Text = "⚙ Background Service paused while GUI is open — close app to hand control back seamlessly";
+                        _statusBarLabel.Text = Loc.T("Status_ServicePaused", "⚙ Background Service paused while GUI is open — close app to hand control back seamlessly");
                     }
                     if (_startMinimized)
                     {
@@ -932,7 +932,7 @@ namespace MiniFanControl
                         if (string.IsNullOrEmpty(detail))
                         {
                             if (_errorBanner != null) _errorBanner.Visible = false;
-                            if (_statusBarLabel != null) _statusBarLabel.Text = "Ready";
+                            if (_statusBarLabel != null) _statusBarLabel.Text = Loc.T("Status_Ready", "Ready");
                         }
                         else
                         {
@@ -969,7 +969,7 @@ namespace MiniFanControl
                         if (_statusBarLabel != null)
                         {
                             _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-                            _statusBarLabel.Text = "CRITICAL: Write failures escalated -> BIOS Auto restored (Read-Only Latched)";
+                            _statusBarLabel.Text = Loc.T("Status_CriticalReadOnly", "CRITICAL: Write failures escalated -> BIOS Auto restored (Read-Only Latched)");
                         }
                         NotifySafetyTrayAlertIfMinimized(
                             "failsafe",
@@ -1168,13 +1168,13 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — mode changes are locked until the sweep finishes";
+                    _statusBarLabel.Text = Loc.T("Status_CalibLockMode", "↻ Fan calibration running — mode changes are locked until the sweep finishes");
                 return;
             }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "👁️ Fan writes are disabled in Safe Read-Only Monitoring Mode (unverified hardware)";
+                    _statusBarLabel.Text = Loc.T("Status_ReadOnlyWritesDisabled", "👁️ Fan writes are disabled in Safe Read-Only Monitoring Mode (unverified hardware)");
                 return;
             }
 
@@ -1223,13 +1223,13 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — manual fan writes are locked until the sweep finishes";
+                    _statusBarLabel.Text = Loc.T("Status_CalibLockManual", "↻ Fan calibration running — manual fan writes are locked until the sweep finishes");
                 return;
             }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "👁️ Fan writes are disabled in Safe Read-Only Monitoring Mode (unverified hardware)";
+                    _statusBarLabel.Text = Loc.T("Status_ReadOnlyWritesDisabled", "👁️ Fan writes are disabled in Safe Read-Only Monitoring Mode (unverified hardware)");
                 return;
             }
             try
@@ -1295,13 +1295,13 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Fan calibration running — click 'Stop Calibration' in the calibration window to restore Auto";
+                    _statusBarLabel.Text = Loc.T("Status_CalibStopRestoreAuto", "↻ Fan calibration running — click 'Stop Calibration' in the calibration window to restore Auto");
                 return;
             }
             if (IsReadOnlyMonitoringMode)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "👁️ Safe Read-Only Monitoring Mode — motherboard BIOS already controls fans";
+                    _statusBarLabel.Text = Loc.T("Status_ReadOnlyBiosControls", "👁️ Safe Read-Only Monitoring Mode — motherboard BIOS already controls fans");
                 return;
             }
             try
@@ -1393,7 +1393,7 @@ namespace MiniFanControl
                     }
                     else
                     {
-                        _statusBarLabel.Text = "✓ Autostart disabled";
+                        _statusBarLabel.Text = Loc.T("Status_AutostartDisabled", "✓ Autostart disabled");
                     }
                 }
             }

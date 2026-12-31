@@ -317,7 +317,7 @@ namespace MiniFanControl
                 catch (Exception ex)
                 {
                     _feedbackLabel.ForeColor = _palette.Danger;
-                    _feedbackLabel.Text = "Could not copy to clipboard: " + ex.Message;
+                    _feedbackLabel.Text = Loc.F("Kernel_CopyFailed", "Could not copy to clipboard: {0}", ex.Message);
                 }
             };
             Controls.Add(_copyBtn);
@@ -370,7 +370,7 @@ namespace MiniFanControl
             catch (Exception ex)
             {
                 _feedbackLabel.ForeColor = Color.FromArgb(0xEF, 0x44, 0x44);
-                _feedbackLabel.Text = "Unable to open browser (" + ex.Message + "). Visit https://pawnio.eu manually.";
+                _feedbackLabel.Text = Loc.F("Kernel_BrowserFailed", "Unable to open browser ({0}). Visit https://pawnio.eu manually.", ex.Message);
             }
         }
 
@@ -395,13 +395,13 @@ namespace MiniFanControl
                 else
                 {
                     _feedbackLabel.ForeColor = Color.FromArgb(0xF5, 0x9E, 0x0B);
-                    _feedbackLabel.Text = "No active kernel driver detected yet. Complete the PawnIO installer, then click 'Re-check Driver'.";
+                    _feedbackLabel.Text = Loc.T("Kernel_NoActiveYet", "No active kernel driver detected yet. Complete the PawnIO installer, then click 'Re-check Driver'.");
                 }
             }
             catch (Exception ex)
             {
                 _feedbackLabel.ForeColor = Color.FromArgb(0xEF, 0x44, 0x44);
-                _feedbackLabel.Text = "Driver re-check failed: " + ex.Message;
+                _feedbackLabel.Text = Loc.F("Kernel_RecheckFailed", "Driver re-check failed: {0}", ex.Message);
             }
             finally
             {

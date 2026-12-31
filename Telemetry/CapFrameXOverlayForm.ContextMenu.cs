@@ -273,13 +273,13 @@ namespace MiniFanControl
                 Win11VisualStyle.ApplyThemeToMenu(menu, pal);
             };
 
-            menu.Items.Add("Configure OSD Overlay Studio...", null, (s, e) =>
+            menu.Items.Add(Loc.T("OsdMenu_OpenStudio", "Configure OSD Overlay Studio..."), null, (s, e) =>
             {
                 menu.SuppressForegroundRestore = true;
                 if (RequestOpenOsdConfig != null) RequestOpenOsdConfig(this, EventArgs.Empty);
             });
 
-            ToolStripMenuItem presetsMenu = new ToolStripMenuItem("Quick OSD Presets");
+            ToolStripMenuItem presetsMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Presets", "Quick OSD Presets"));
             presetsMenu.DropDownItems.Add("Minimal FPS (Horizontal Bar, Text Only)", null, (s, e) => ApplyPresetFromMenu(0));
             presetsMenu.DropDownItems.Add("Compact Gaming (Sparklines + DF Corner)", null, (s, e) => ApplyPresetFromMenu(1));
             presetsMenu.DropDownItems.Add("Digital Foundry (Twin FT + FPS Graphs)", null, (s, e) => ApplyPresetFromMenu(2));
@@ -288,7 +288,7 @@ namespace MiniFanControl
             menu.Items.Add(presetsMenu);
             menu.Items.Add(new ToolStripSeparator());
 
-            ToolStripMenuItem scaleMenu = new ToolStripMenuItem("OSD Scale & Size");
+            ToolStripMenuItem scaleMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Scale", "OSD Scale & Size"));
             AddCheckedActionItem(scaleMenu, "100% Standard", () => OsdScaleTier == 0, () => SetScaleTierFromMenu(0));
             AddCheckedActionItem(scaleMenu, "125% Large", () => OsdScaleTier == 1, () => SetScaleTierFromMenu(1));
             AddCheckedActionItem(scaleMenu, "150% Extra Large", () => OsdScaleTier == 2, () => SetScaleTierFromMenu(2));
@@ -296,14 +296,14 @@ namespace MiniFanControl
             scaleMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(scaleMenu);
 
-            ToolStripMenuItem graphMenu = new ToolStripMenuItem("OSD Live Graphs");
+            ToolStripMenuItem graphMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Graphs", "OSD Live Graphs"));
             AddCheckedActionItem(graphMenu, "Both (Mini Sparklines + Combined Graph)", () => GraphMode == 3, () => SetGraphModeFromMenu(3));
             AddCheckedActionItem(graphMenu, "Combined Live Graph Only", () => GraphMode == 2, () => SetGraphModeFromMenu(2));
             AddCheckedActionItem(graphMenu, "Mini Sparklines per Metric Only", () => GraphMode == 1, () => SetGraphModeFromMenu(1));
             AddCheckedActionItem(graphMenu, "Text Only (No Graphs)", () => GraphMode == 0, () => SetGraphModeFromMenu(0));
             AddCheckedActionItem(graphMenu, "Graphs Only (No Metric Rows)", () => GraphMode == 4, () => SetGraphModeFromMenu(4));
             graphMenu.DropDownItems.Add(new ToolStripSeparator());
-            ToolStripMenuItem heightMenu = new ToolStripMenuItem("Graph Height");
+            ToolStripMenuItem heightMenu = new ToolStripMenuItem(Loc.T("OsdMenu_GraphHeight", "Graph Height"));
             AddCheckedActionItem(heightMenu, "75px Compact", () => GraphHeight <= 85, () => SetGraphHeightFromMenu(75));
             AddCheckedActionItem(heightMenu, "105px Medium", () => GraphHeight > 85 && GraphHeight <= 120, () => SetGraphHeightFromMenu(105));
             AddCheckedActionItem(heightMenu, "140px Large", () => GraphHeight > 120 && GraphHeight <= 160, () => SetGraphHeightFromMenu(140));
@@ -326,7 +326,7 @@ namespace MiniFanControl
                     else if (GraphMode == 4 && !ShowFpsGraph) GraphMode = 0;
                 }
             });
-            ToolStripMenuItem trendSeriesMenu = new ToolStripMenuItem("Live Trend Series (Show / Hide)");
+            ToolStripMenuItem trendSeriesMenu = new ToolStripMenuItem(Loc.T("OsdMenu_TrendSeries", "Live Trend Series (Show / Hide)"));
             AddMetricToggleMenuItem(trendSeriesMenu, "CPU Temp", () => TrendCpu, v => TrendCpu = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "iGPU Temp", () => TrendGpu, v => TrendGpu = v);
             AddMetricToggleMenuItem(trendSeriesMenu, "RAM Temp / Power", () => TrendRam, v => TrendRam = v);
@@ -394,7 +394,7 @@ namespace MiniFanControl
             graphMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(graphMenu);
 
-            ToolStripMenuItem samplingMenu = new ToolStripMenuItem("Sampling Rate");
+            ToolStripMenuItem samplingMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Sampling", "Sampling Rate"));
             int[] sampleRates = new int[] { 100, 250, 500, 1000, 1500, 2000, 3000 };
             string[] sampleLabels = new string[]
             {
@@ -427,7 +427,7 @@ namespace MiniFanControl
             };
             menu.Items.Add(samplingMenu);
 
-            ToolStripMenuItem metricsMenu = new ToolStripMenuItem("Visible Telemetry Metrics");
+            ToolStripMenuItem metricsMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Metrics", "Visible Telemetry Metrics"));
             AddMetricToggleMenuItem(metricsMenu, "Active Game Title", () => ShowGameName, v => { ShowGameName = v; UpdateDimensions(); Invalidate(); });
             AddMetricToggleMenuItem(metricsMenu, "CPU Temperature", () => ShowCpu, v => ShowCpu = v);
             AddMetricToggleMenuItem(metricsMenu, "CPU Cores (Per-Core Grid)", () => ShowCpuCores, v => ShowCpuCores = v);
@@ -472,7 +472,7 @@ namespace MiniFanControl
             };
             AddMetricToggleMenuItem(metricsMenu, "Power Mode (Win / BIOS)", () => ShowPowerMode, v => ShowPowerMode = v);
             AddMetricToggleMenuItem(metricsMenu, "Peak / Low Trackers", () => ShowPeaks, v => ShowPeaks = v);
-            ToolStripMenuItem trackerModeMenu = new ToolStripMenuItem("Tracker Mode (Peaks / Lows / Avg)");
+            ToolStripMenuItem trackerModeMenu = new ToolStripMenuItem(Loc.T("OsdMenu_TrackerMode", "Tracker Mode (Peaks / Lows / Avg)"));
             Action<int> setTrackerMode = m => { PeakTrackerMode = m; UpdateDimensions(); Invalidate(); if (PositionOrLayoutChanged != null) PositionOrLayoutChanged(this, EventArgs.Empty); };
             AddCheckedActionItem(trackerModeMenu, "Peaks (▲)", () => PeakTrackerMode == 0, () => setTrackerMode(0));
             AddCheckedActionItem(trackerModeMenu, "Lows (▼)", () => PeakTrackerMode == 1, () => setTrackerMode(1));
@@ -488,7 +488,7 @@ namespace MiniFanControl
             metricsMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(metricsMenu);
 
-            ToolStripMenuItem subFieldsMenu = new ToolStripMenuItem("RAM & Sensor Sub-Fields");
+            ToolStripMenuItem subFieldsMenu = new ToolStripMenuItem(Loc.T("OsdMenu_SubFields", "RAM & Sensor Sub-Fields"));
             subFieldsMenu.DropDownItems.Add("Preset: Balanced Default (35/41°C 22% ~W)", null, (s, e) =>
             {
                 ShowRamTemp = true; ShowRamDualSticks = true; ShowRamSpread = false;
@@ -539,7 +539,7 @@ namespace MiniFanControl
             subFieldsMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(subFieldsMenu);
 
-            ToolStripMenuItem themeMenu = new ToolStripMenuItem("OSD Theme Palette");
+            ToolStripMenuItem themeMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Theme", "OSD Theme Palette"));
             AddCheckedActionItem(themeMenu, "Match Application Theme", () => MatchAppTheme, () =>
             {
                 MatchAppTheme = true;
@@ -579,7 +579,7 @@ namespace MiniFanControl
             themeMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(themeMenu);
 
-            ToolStripMenuItem snapMenu = new ToolStripMenuItem("Snap Location");
+            ToolStripMenuItem snapMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Snap", "Snap Location"));
             snapMenu.DropDownItems.Add("Top-Left", null, (s, e) => { if (RequestSnapLocation != null) RequestSnapLocation(this, 0); });
             snapMenu.DropDownItems.Add("Center-Top", null, (s, e) => { if (RequestSnapLocation != null) RequestSnapLocation(this, 4); });
             snapMenu.DropDownItems.Add("Top-Right", null, (s, e) => { if (RequestSnapLocation != null) RequestSnapLocation(this, 1); });
@@ -588,7 +588,7 @@ namespace MiniFanControl
             snapMenu.DropDownItems.Add("Bottom-Right", null, (s, e) => { if (RequestSnapLocation != null) RequestSnapLocation(this, 3); });
             menu.Items.Add(snapMenu);
 
-            ToolStripMenuItem layoutMenu = new ToolStripMenuItem("Layout Mode");
+            ToolStripMenuItem layoutMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Layout", "Layout Mode"));
             AddCheckedActionItem(layoutMenu, "Horizontal Bar", () => !VerticalLayout && !EdgeStripLayout, () =>
             {
                 VerticalLayout = false;
@@ -616,7 +616,7 @@ namespace MiniFanControl
             layoutMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(layoutMenu);
 
-            ToolStripMenuItem oledMenu = new ToolStripMenuItem("OLED Burn-In Protection");
+            ToolStripMenuItem oledMenu = new ToolStripMenuItem(Loc.T("OsdMenu_Oled", "OLED Burn-In Protection"));
             AddMetricToggleMenuItem(oledMenu, "OLED Safe Low-Luminance Mode", () => OledSafeMode, v => OledSafeMode = v);
             AddMetricToggleMenuItem(oledMenu, "OLED Pixel Shift (±2 px every 60s)", () => OledPixelShift, v =>
             {
@@ -626,12 +626,12 @@ namespace MiniFanControl
             oledMenu.DropDownOpening += (s, e) => SyncOverlayMenuChecks();
             menu.Items.Add(oledMenu);
 
-            menu.Items.Add("Lock OSD (Click-Through Mode)", null, (s, e) =>
+            menu.Items.Add(Loc.T("OsdMenu_Lock", "Lock OSD (Click-Through Mode)"), null, (s, e) =>
             {
                 if (RequestToggleLock != null) RequestToggleLock(this, EventArgs.Empty);
             });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Hide OSD Overlay", null, (s, e) =>
+            menu.Items.Add(Loc.T("OsdMenu_Hide", "Hide OSD Overlay"), null, (s, e) =>
             {
                 if (RequestHideOverlay != null) RequestHideOverlay(this, EventArgs.Empty);
             });

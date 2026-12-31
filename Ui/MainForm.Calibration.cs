@@ -359,7 +359,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Stop fan calibration before changing 1-Fan / 2-Fan layout";
+                    _statusBarLabel.Text = Loc.T("Status_CalibStopLayout", "↻ Stop fan calibration before changing 1-Fan / 2-Fan layout");
                 return;
             }
             _hasDualFans = !_hasDualFans;

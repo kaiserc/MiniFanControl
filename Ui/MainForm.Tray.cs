@@ -223,7 +223,7 @@ namespace MiniFanControl
             Icon baseGpu = (Icon != null) ? (Icon)Icon.Clone() : SystemIcons.Application;
             _cpuTrayIcon = new NotifyIcon
             {
-                Text = "CPU Temperature - MiniFanControl",
+                Text = Loc.T("Tray_DefaultCpuTip", "CPU Temperature - MiniFanControl"),
                 Icon = baseCpu,
                 ContextMenuStrip = CreateTrayContextMenu(),
                 Visible = _showCpuTray
@@ -232,7 +232,7 @@ namespace MiniFanControl
 
             _gpuTrayIcon = new NotifyIcon
             {
-                Text = "iGPU Temperature - MiniFanControl",
+                Text = Loc.T("Tray_DefaultGpuTip", "iGPU Temperature - MiniFanControl"),
                 Icon = baseGpu,
                 ContextMenuStrip = CreateTrayContextMenu(),
                 Visible = _showGpuTray

@@ -53,7 +53,7 @@ namespace MiniFanControl
             _sysInfo = sysInfo ?? SystemHardwareInfo.Detect();
             _profile = _sysInfo.MatchedProfile;
 
-            Text = "MiniFanControl • EC Motherboard Telemetry & Differential Scanner (Tier 2 Discovery)";
+            Text = Loc.T("EcScan_WinTitle", "MiniFanControl • EC Motherboard Telemetry & Differential Scanner (Tier 2 Discovery)");
             Size = new Size(880, 720);
             MinimumSize = new Size(860, 600);
             StartPosition = FormStartPosition.CenterParent;
@@ -82,7 +82,7 @@ namespace MiniFanControl
 
             Label titleLabel = new Label
             {
-                Text = "🔬 EC Motherboard Telemetry & Differential Sensor Scanner",
+                Text = Loc.T("EcScan_Header", "🔬 EC Motherboard Telemetry & Differential Sensor Scanner"),
                 Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 ForeColor = AccentGreen,
                 Location = new Point(12, 10),
@@ -92,7 +92,7 @@ namespace MiniFanControl
 
             Label subtitleLabel = new Label
             {
-                Text = "Discover motherboard thermal zones (VRM power stages, ambient thermistors), fan duty registers, and DC power rails by comparing idle vs load snapshots.",
+                Text = Loc.T("EcScan_Desc", "Discover motherboard thermal zones (VRM power stages, ambient thermistors), fan duty registers, and DC power rails by comparing idle vs load snapshots."),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
                 ForeColor = TextDim,
                 Location = new Point(14, 34),
@@ -103,7 +103,7 @@ namespace MiniFanControl
             // Row 1: Snapshot Acquisition & Differential Analysis
             _btnCaptureIdle = new Button
             {
-                Text = "1. Capture Idle Baseline (3s)",
+                Text = Loc.T("EcScan_BtnIdle", "1. Capture Idle Baseline (3s)"),
                 Location = new Point(14, 56),
                 Size = new Size(185, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -118,7 +118,7 @@ namespace MiniFanControl
 
             _btnCaptureLoad = new Button
             {
-                Text = "2. Capture Thermal Load (3s)",
+                Text = Loc.T("EcScan_BtnLoad", "2. Capture Thermal Load (3s)"),
                 Location = new Point(207, 56),
                 Size = new Size(195, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -133,7 +133,7 @@ namespace MiniFanControl
 
             _btnAnalyze = new Button
             {
-                Text = "3. Analyze Differential",
+                Text = Loc.T("EcScan_BtnAnalyze", "3. Analyze Differential"),
                 Location = new Point(410, 56),
                 Size = new Size(160, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -150,7 +150,7 @@ namespace MiniFanControl
             // Row 2: Community Submission & Dynamic Profile Deployment
             _btnCopyReport = new Button
             {
-                Text = "📋 Copy Report",
+                Text = Loc.T("EcScan_BtnCopy", "📋 Copy Report"),
                 Location = new Point(14, 96),
                 Size = new Size(115, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -166,7 +166,7 @@ namespace MiniFanControl
 
             _btnSaveReport = new Button
             {
-                Text = "💾 Save Report...",
+                Text = Loc.T("EcScan_BtnSave", "💾 Save Report..."),
                 Location = new Point(136, 96),
                 Size = new Size(120, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -182,7 +182,7 @@ namespace MiniFanControl
 
             _btnSubmitGitHub = new Button
             {
-                Text = "🚀 Submit to GitHub (1-Click)",
+                Text = Loc.T("EcScan_BtnSubmit", "🚀 Submit to GitHub (1-Click)"),
                 Location = new Point(263, 96),
                 Size = new Size(195, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -198,7 +198,7 @@ namespace MiniFanControl
 
             _btnApplyProfile = new Button
             {
-                Text = "✨ Apply as Custom Profile",
+                Text = Loc.T("EcScan_BtnApply", "✨ Apply as Custom Profile"),
                 Location = new Point(465, 96),
                 Size = new Size(200, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -214,7 +214,7 @@ namespace MiniFanControl
 
             _btnExportJson = new Button
             {
-                Text = "💾 Export Profile (.json)",
+                Text = Loc.T("EcScan_BtnExport", "💾 Export Profile (.json)"),
                 Location = new Point(672, 96),
                 Size = new Size(165, 32),
                 FlatStyle = FlatStyle.Flat,
@@ -239,7 +239,7 @@ namespace MiniFanControl
 
             _statusLabel = new Label
             {
-                Text = "Ready. Step 1: Ensure system is idling, then click 'Capture Idle Baseline'.",
+                Text = Loc.T("EcScan_Ready", "Ready. Step 1: Ensure system is idling, then click 'Capture Idle Baseline'."),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
                 ForeColor = TextWhite,
                 Location = new Point(14, 148),
@@ -249,7 +249,7 @@ namespace MiniFanControl
 
             _idleSummaryLabel = new Label
             {
-                Text = "Idle: (Not Captured)",
+                Text = Loc.T("EcScan_IdleNone", "Idle: (Not Captured)"),
                 Font = new Font("Segoe UI", 8f, FontStyle.Regular),
                 ForeColor = AccentCyan,
                 Location = new Point(14, 172),
@@ -259,7 +259,7 @@ namespace MiniFanControl
 
             _loadSummaryLabel = new Label
             {
-                Text = "Load: (Not Captured)",
+                Text = Loc.T("EcScan_LoadNone", "Load: (Not Captured)"),
                 Font = new Font("Segoe UI", 8f, FontStyle.Regular),
                 ForeColor = AccentAmber,
                 Location = new Point(360, 172),
@@ -372,14 +372,14 @@ namespace MiniFanControl
                             _idleSnapshot = snap;
                             _idleSummaryLabel.Text = string.Format("Idle: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
                                 snap.CpuTemp, snap.GpuTemp, snap.Fan1Rpm, snap.Fan2Rpm, snap.ApuPowerWatts);
-                            _statusLabel.Text = "✓ Idle baseline captured! Step 2: Run a thermal benchmark or game, then click 'Capture Thermal Load'.";
+                            _statusLabel.Text = Loc.T("EcScan_IdleDone", "✓ Idle baseline captured! Step 2: Run a thermal benchmark or game, then click 'Capture Thermal Load'.");
                         }
                         else
                         {
                             _loadSnapshot = snap;
                             _loadSummaryLabel.Text = string.Format("Load: CPU {0}°C • GPU {1}°C • APU {2} RPM • Sys {3} RPM (~{4}W)",
                                 snap.CpuTemp, snap.GpuTemp, snap.Fan1Rpm, snap.Fan2Rpm, snap.ApuPowerWatts);
-                            _statusLabel.Text = "✓ Thermal load captured! Step 3: Click 'Analyze Differential' to isolate motherboard sensors.";
+                            _statusLabel.Text = Loc.T("EcScan_LoadDone", "✓ Thermal load captured! Step 3: Click 'Analyze Differential' to isolate motherboard sensors.");
                         }
                         _progressBar.Visible = false;
                         SetButtonsEnabled(true);
@@ -389,7 +389,7 @@ namespace MiniFanControl
                 {
                     Invoke(new Action(() =>
                     {
-                        _statusLabel.Text = "Error during snapshot: " + ex.Message;
+                        _statusLabel.Text = Loc.F("EcScan_ErrSnap", "Error during snapshot: {0}", ex.Message);
                         _progressBar.Visible = false;
                         SetButtonsEnabled(true);
                     }));
@@ -501,7 +501,7 @@ namespace MiniFanControl
             if (_activeReport == null) return;
             string text = EcDifferentialScanner.GenerateTextReport(_activeReport);
             Clipboard.SetText(text);
-            _statusLabel.Text = "✓ Differential telemetry report copied to Windows clipboard!";
+            _statusLabel.Text = Loc.T("EcScan_Copied", "✓ Differential telemetry report copied to Windows clipboard!");
         }
 
         private void SaveReportToFile()
@@ -515,7 +515,7 @@ namespace MiniFanControl
                 if (sfd.ShowDialog(this) == DialogResult.OK)
                 {
                     File.WriteAllText(sfd.FileName, EcDifferentialScanner.GenerateTextReport(_activeReport));
-                    _statusLabel.Text = "✓ Report saved to: " + sfd.FileName;
+                    _statusLabel.Text = Loc.F("EcScan_Saved", "✓ Report saved to: {0}", sfd.FileName);
                 }
             }
         }
@@ -563,7 +563,7 @@ namespace MiniFanControl
 
                 OpenUrlSafe(url);
 
-                _statusLabel.Text = "✓ Report copied to clipboard! Opening GitHub New Issue in browser...";
+                _statusLabel.Text = Loc.T("EcScan_SubmitOpening", "✓ Report copied to clipboard! Opening GitHub New Issue in browser...");
 
                 MessageBox.Show(this,
                     "Your hardware telemetry report has been copied to your Windows clipboard and saved to:\n" + backupPath +
@@ -589,7 +589,7 @@ namespace MiniFanControl
                     OnCustomProfileApplied(custom);
                 }
 
-                _statusLabel.Text = "✓ Activated custom profile: " + custom.DisplayName;
+                _statusLabel.Text = Loc.F("EcScan_Applied", "✓ Activated custom profile: {0}", custom.DisplayName);
 
                 string msg = string.Format(
                     "✓ Discovered channels successfully activated as your live hardware profile!\n\n" +
@@ -633,7 +633,7 @@ namespace MiniFanControl
                     if (sfd.ShowDialog(this) == DialogResult.OK)
                     {
                         File.WriteAllText(sfd.FileName, custom.ToJson(), Encoding.UTF8);
-                        _statusLabel.Text = "✓ Exported profile JSON to: " + Path.GetFileName(sfd.FileName);
+                        _statusLabel.Text = Loc.F("EcScan_Exported", "✓ Exported profile JSON to: {0}", Path.GetFileName(sfd.FileName));
                         MessageBox.Show(this,
                             "Device profile exported successfully:\n" + sfd.FileName +
                             "\n\nThis JSON profile can be shared with other users of this Mini PC model or submitted to GitHub!",

@@ -151,7 +151,7 @@ namespace MiniFanControl
 
             Button closeBtn = new Button
             {
-                Text = "Close",
+                Text = Loc.T("Btn_Close", "Close"),
                 DialogResult = DialogResult.OK,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(rightEdge - 88, btnY),
@@ -189,7 +189,7 @@ namespace MiniFanControl
 
             Button copyBtn = new Button
             {
-                Text = "Copy Summary",
+                Text = Loc.T("ThemedInfo_CopySummary", "Copy Summary"),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Location = new Point(rightEdge - 112, btnY),
                 Size = new Size(112, 28),
@@ -204,7 +204,7 @@ namespace MiniFanControl
                     if (_feedbackLabel != null)
                     {
                         _feedbackLabel.ForeColor = _palette.Success;
-                        _feedbackLabel.Text = "✓ Copied summary to clipboard.";
+                        _feedbackLabel.Text = Loc.T("ThemedInfo_Copied", "✓ Copied summary to clipboard.");
                     }
                 }
                 catch (Exception ex)
@@ -212,7 +212,7 @@ namespace MiniFanControl
                     if (_feedbackLabel != null)
                     {
                         _feedbackLabel.ForeColor = _palette.Danger;
-                        _feedbackLabel.Text = "Clipboard error: " + ex.Message;
+                        _feedbackLabel.Text = Loc.F("ThemedInfo_ClipboardErr", "Clipboard error: {0}", ex.Message);
                     }
                 }
             };

@@ -399,7 +399,7 @@ namespace MiniFanControl
             _osdHiddenForAntiCheat = false;
             if (_statusBarLabel != null)
             {
-                _statusBarLabel.Text = "✓ Anti-cheat exited — hardware fan control resumed";
+                _statusBarLabel.Text = Loc.T("Status_AntiCheatResumed", "✓ Anti-cheat exited — hardware fan control resumed");
             }
         }
 

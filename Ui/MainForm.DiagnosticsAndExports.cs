@@ -30,7 +30,7 @@ namespace MiniFanControl
             if (_fan1Tile != null) _fan1Tile.Title = "APU FAN";
             if (_fan2Tile != null) _fan2Tile.Title = "SYS FAN";
             if (_statusBarLabel != null)
-                _statusBarLabel.Text = "✓ Reset session Min/Avg/Peak telemetry stats";
+                _statusBarLabel.Text = Loc.T("Status_ResetStats", "✓ Reset session Min/Avg/Peak telemetry stats");
             RefreshStatus();
         }
 
@@ -139,7 +139,7 @@ namespace MiniFanControl
                     _sessionStats.Reset();
                     d.UpdateSummaryContent(buildSubtitle(), buildReport());
                     if (_statusBarLabel != null)
-                        _statusBarLabel.Text = "↺ Session stats & Run History reset — recording fresh session";
+                        _statusBarLabel.Text = Loc.T("Status_ResetRunHistory", "↺ Session stats & Run History reset — recording fresh session");
                 }))
             {
                 dlg.ShowDialog(this);
@@ -271,7 +271,7 @@ namespace MiniFanControl
                 string report = _sysInfo.BuildProbeReport(_hw, _demo, _demoMode);
                 string outPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ec-probe-report.txt");
                 File.WriteAllText(outPath, report, Encoding.UTF8);
-                _statusBarLabel.Text = "✓ Saved ec-probe-report.txt";
+                _statusBarLabel.Text = Loc.T("Status_SavedProbeReport", "✓ Saved ec-probe-report.txt");
                 try
                 {
                     Process.Start("notepad.exe", outPath);
@@ -520,7 +520,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Stop fan calibration before opening the EC Differential Scanner";
+                    _statusBarLabel.Text = Loc.T("Status_CalibStopScanner", "↻ Stop fan calibration before opening the EC Differential Scanner");
                 return;
             }
             IHardwareBackend backend = _demoMode ? (IHardwareBackend)_demo : (IHardwareBackend)_hw;

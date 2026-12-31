@@ -47,7 +47,7 @@ namespace MiniFanControl
 
             _pinOnTopCb = new CheckBox
             {
-                Text = "Always on top",
+                Text = Loc.T("PopOut_AlwaysOnTop", "Always on top"),
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
                 Size = new Size(124, 22),
                 Cursor = Cursors.Hand

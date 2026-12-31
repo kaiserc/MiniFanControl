@@ -109,7 +109,7 @@ namespace MiniFanControl
                 if (_isPaused != value)
                 {
                     _isPaused = value;
-                    if (_pauseBtn != null) _pauseBtn.Text = _isPaused ? "▶ Resume" : "Pause";
+                    if (_pauseBtn != null) _pauseBtn.Text = _isPaused ? Loc.T("Sensors_Resume", "▶ Resume") : Loc.T("Sensors_Pause", "Pause");
                     UpdateToolbarStyles();
                     LayoutChrome();
                     Invalidate();
@@ -167,11 +167,11 @@ namespace MiniFanControl
             AccessibleDescription = "HWiNFO64-style live sensor table showing Current, Minimum, Maximum, and Average readings across all monitored hardware.";
             AccessibleRole = AccessibleRole.Table;
 
-            _simpleBtn = CreateHeaderButton("Simple");
+            _simpleBtn = CreateHeaderButton(Loc.T("Sensors_Simple", "Simple"));
             _simpleBtn.Click += (s, e) => { SimpleView = true; };
             Controls.Add(_simpleBtn);
 
-            _fullBtn = CreateHeaderButton("Full");
+            _fullBtn = CreateHeaderButton(Loc.T("Sensors_Full", "Full"));
             _fullBtn.Click += (s, e) => { SimpleView = false; };
             Controls.Add(_fullBtn);
 
@@ -183,7 +183,7 @@ namespace MiniFanControl
             };
             _filterBox.HandleCreated += (s, e) =>
             {
-                try { SendMessage(_filterBox.Handle, EM_SETCUEBANNER, (IntPtr)1, "Filter sensors..."); } catch { }
+                try { SendMessage(_filterBox.Handle, EM_SETCUEBANNER, (IntPtr)1, Loc.T("Sensors_FilterHint", "Filter sensors...")); } catch { }
             };
             _filterBox.TextChanged += (s, e) =>
             {
@@ -203,18 +203,18 @@ namespace MiniFanControl
             };
             Controls.Add(_filterBox);
 
-            _colsBtn = CreateHeaderButton("Cols: Auto");
+            _colsBtn = CreateHeaderButton(Loc.T("Sensors_ColsAuto", "Cols: Auto"));
             _colsBtn.Click += (s, e) =>
             {
                 ColumnMode = (_columnMode + 1) % 3;
             };
             Controls.Add(_colsBtn);
 
-            _pauseBtn = CreateHeaderButton("Pause");
+            _pauseBtn = CreateHeaderButton(Loc.T("Sensors_Pause", "Pause"));
             _pauseBtn.Click += (s, e) => { IsPaused = !IsPaused; };
             Controls.Add(_pauseBtn);
 
-            _resetBtn = CreateHeaderButton("Reset");
+            _resetBtn = CreateHeaderButton(Loc.T("Btn_Reset", "Reset"));
             _resetBtn.Click += (s, e) =>
             {
                 EventHandler h = ResetPeaksRequested;
@@ -222,11 +222,11 @@ namespace MiniFanControl
             };
             Controls.Add(_resetBtn);
 
-            _copyBtn = CreateHeaderButton("Copy");
+            _copyBtn = CreateHeaderButton(Loc.T("Sensors_Copy", "Copy"));
             _copyBtn.Click += (s, e) => CopyTableToClipboard();
             Controls.Add(_copyBtn);
 
-            _popOutBtn = CreateHeaderButton("⧉ Pop Out");
+            _popOutBtn = CreateHeaderButton(Loc.T("Sensors_PopOut", "⧉ Pop Out"));
             _popOutBtn.Click += (s, e) =>
             {
                 EventHandler h = PopOutToggleRequested;
@@ -285,18 +285,35 @@ namespace MiniFanControl
             return Math.Max(DpiScaler.Scale(minLogicalW, sc), sz.Width + DpiScaler.Scale(16, sc));
         }
 
+        public void ApplyLocalization()
+        {
+            if (_simpleBtn != null) _simpleBtn.Text = Loc.T("Sensors_Simple", "Simple");
+            if (_fullBtn != null) _fullBtn.Text = Loc.T("Sensors_Full", "Full");
+            if (_pauseBtn != null) _pauseBtn.Text = _isPaused ? Loc.T("Sensors_Resume", "▶ Resume") : Loc.T("Sensors_Pause", "Pause");
+            if (_resetBtn != null) _resetBtn.Text = Loc.T("Btn_Reset", "Reset");
+            if (_copyBtn != null && _copyFlashUntilUtc == DateTime.MinValue) _copyBtn.Text = Loc.T("Sensors_Copy", "Copy");
+            if (_filterBox != null && _filterBox.IsHandleCreated)
+            {
+                try { SendMessage(_filterBox.Handle, EM_SETCUEBANNER, (IntPtr)1, Loc.T("Sensors_FilterHint", "Filter sensors...")); } catch { }
+            }
+            UpdateColsButtonText();
+            UpdatePopOutButtonText();
+            LayoutChrome();
+            Invalidate();
+        }
+
         private void UpdatePopOutButtonText()
         {
             if (_popOutBtn != null)
-                _popOutBtn.Text = _isPoppedOut ? "↙ Dock" : "⧉ Pop Out";
+                _popOutBtn.Text = _isPoppedOut ? Loc.T("Sensors_Dock", "↙ Dock") : Loc.T("Sensors_PopOut", "⧉ Pop Out");
         }
 
         private void UpdateColsButtonText()
         {
             if (_colsBtn == null) return;
-            if (_columnMode == 1) _colsBtn.Text = "Cols: 1";
-            else if (_columnMode == 2) _colsBtn.Text = "Cols: 2";
-            else _colsBtn.Text = "Cols: Auto";
+            if (_columnMode == 1) _colsBtn.Text = Loc.T("Sensors_Cols1", "Cols: 1");
+            else if (_columnMode == 2) _colsBtn.Text = Loc.T("Sensors_Cols2", "Cols: 2");
+            else _colsBtn.Text = Loc.T("Sensors_ColsAuto", "Cols: Auto");
         }
 
         public void SetHardwareContext(
@@ -383,7 +400,7 @@ namespace MiniFanControl
                 {
                     Clipboard.SetText(txt);
                     _copyFlashUntilUtc = DateTime.UtcNow.AddSeconds(2.0);
-                    if (_copyBtn != null) _copyBtn.Text = "✓ Copied";
+                    if (_copyBtn != null) _copyBtn.Text = Loc.T("Sensors_Copied", "✓ Copied");
                     LayoutChrome();
                     Invalidate();
                 }
@@ -722,7 +739,7 @@ namespace MiniFanControl
             if (_copyFlashUntilUtc != DateTime.MinValue && DateTime.UtcNow > _copyFlashUntilUtc)
             {
                 _copyFlashUntilUtc = DateTime.MinValue;
-                if (_copyBtn != null) _copyBtn.Text = "Copy";
+                if (_copyBtn != null) _copyBtn.Text = Loc.T("Sensors_Copy", "Copy");
                 LayoutChrome();
             }
 

@@ -298,7 +298,7 @@ namespace MiniFanControl
                 };
                 if (!c.SupportsPwmWrite)
                 {
-                    pumpCb.Text = "Tach-Only (Read-Only)";
+                    pumpCb.Text = Loc.T("Wizard_TachOnly", "Tach-Only (Read-Only)");
                     pumpCb.ForeColor = _palette.TextDim;
                 }
                 Win11VisualStyle.EnableThemedCheckBox(pumpCb, () => _palette);
@@ -483,13 +483,13 @@ namespace MiniFanControl
             {
                 _confirmBtn.Enabled = false;
                 _validationLabel.ForeColor = _palette.Warning;
-                _validationLabel.Text = "⚠ Keep at least 1 controllable fan header unchecked to enable control.";
+                _validationLabel.Text = Loc.T("Wizard_KeepOneFan", "⚠ Keep at least 1 controllable fan header unchecked to enable control.");
             }
             else
             {
                 _confirmBtn.Enabled = true;
                 _validationLabel.ForeColor = _palette.TextDim;
-                _validationLabel.Text = string.Format("Ready: {0} controllable header(s) to probe  •  {1} protected AIO pump(s).",
+                _validationLabel.Text = Loc.F("Wizard_ReadySummary", "Ready: {0} controllable header(s) to probe  •  {1} protected AIO pump(s).",
                     controllable, protectedPumps);
             }
         }

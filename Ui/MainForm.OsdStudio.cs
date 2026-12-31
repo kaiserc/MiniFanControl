@@ -354,7 +354,7 @@ namespace MiniFanControl
                 if (_perfCanvas != null && !_perfCanvas.IsPoppedOut) _perfCanvas.Visible = false;
                 if (_sensorsTable != null && !_sensorsTable.IsPoppedOut) _sensorsTable.Visible = false;
                 if (_curveHintLabel != null)
-                    _curveHintLabel.Text = "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics";
+                    _curveHintLabel.Text = Loc.T("OsdStudio_Hint", "OSD Overlay Studio — configure live graphs, placement, opacity and telemetry metrics");
                 SyncOsdStudioUiFromOverlay();
             }
             else

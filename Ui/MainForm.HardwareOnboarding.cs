@@ -13,7 +13,7 @@ namespace MiniFanControl
             if (_calibrationRunning)
             {
                 if (_statusBarLabel != null)
-                    _statusBarLabel.Text = "↻ Calibration in progress — stop calibration before switching hardware profile";
+                    _statusBarLabel.Text = Loc.T("Status_CalibStopProfile", "↻ Calibration in progress — stop calibration before switching hardware profile");
                 return;
             }
             _profileOverrideId = string.IsNullOrEmpty(profileId) ? "auto" : profileId;
@@ -343,7 +343,7 @@ namespace MiniFanControl
             }
 
             SetHardwareProfile("auto");
-            _statusBarLabel.Text = "🔒 Local unlock revoked — restored BIOS Auto & Safe Read-Only Mode";
+            _statusBarLabel.Text = Loc.T("Status_UnlockRevoked", "🔒 Local unlock revoked — restored BIOS Auto & Safe Read-Only Mode");
         }
 
         private void UpdateReadOnlyUiState()

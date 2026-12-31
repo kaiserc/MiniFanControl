@@ -62,7 +62,7 @@ namespace MiniFanControl
             _errorBanner.Text = "⚠️ " + ex.Message;
             _errorBanner.Visible = true;
             _statusBarLabel.ForeColor = _isDarkMode ? ErrorFgDark : ErrorFgLight;
-            _statusBarLabel.Text = "⚠️ Driver/Hardware probe notice (see banner)";
+            _statusBarLabel.Text = Loc.T("Status_DriverProbeNotice", "⚠️ Driver/Hardware probe notice (see banner)");
         }
 
         private static void SetLabelIfChanged(Label lbl, string text)
@@ -174,14 +174,14 @@ namespace MiniFanControl
             if (!_demoMode && !NativeInpOut.IsDriverOpen() &&
                 _errorBanner != null && string.IsNullOrEmpty(_uiWriteErrorBannerDetail))
             {
-                _errorBanner.Text = "⚠ No active kernel driver (Windows 11 HVCI may have blocked InpOut64) — click here to install HVCI-safe PawnIO (pawnio.eu) or inspect Kernel Driver Status.";
+                _errorBanner.Text = Loc.T("Banner_NoKernelDriver", "⚠ No active kernel driver (Windows 11 HVCI may have blocked InpOut64) — click here to install HVCI-safe PawnIO (pawnio.eu) or inspect Kernel Driver Status.");
                 _errorBanner.Cursor = Cursors.Hand;
                 if (!_errorBanner.Visible) _errorBanner.Visible = true;
             }
             else if (!_demoMode && NativeInpOut.IsDriverOpen() && EcBusMutex.UsesLocalNamespaceFallback &&
                 _errorBanner != null && string.IsNullOrEmpty(_uiWriteErrorBannerDetail))
             {
-                _errorBanner.Text = "⚠ Cross-session Global\\Access_EC mutex unavailable (Local\\ fallback active) — HWiNFO64/CapFrameX bus coordination is degraded. Run as Administrator for full synchronization.";
+                _errorBanner.Text = Loc.T("Banner_LocalMutexFallback", "⚠ Cross-session Global\\Access_EC mutex unavailable (Local\\ fallback active) — HWiNFO64/CapFrameX bus coordination is degraded. Run as Administrator for full synchronization.");
                 _errorBanner.Cursor = Cursors.Default;
                 if (!_errorBanner.Visible) _errorBanner.Visible = true;
             }
