@@ -1,9 +1,10 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Net;
 #if NET5_0_OR_GREATER
 using System.Net.Http;
+#else
+using System.Net;
 #endif
 using System.Text;
 
