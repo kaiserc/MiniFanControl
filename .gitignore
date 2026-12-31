@@ -1,6 +1,7 @@
 # Visual Studio & VS Code
 .vs/
 .vscode/
+*.csproj.user
 bin/
 obj/
 

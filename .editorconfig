@@ -1,0 +1,99 @@
+# MiniFanControl EditorConfig
+# Keeps Visual Studio / Rider / VS Code aligned with this repository's
+# flat root namespace (namespace MiniFanControl) and strict C# 5 compatibility
+# required by build-windows.bat (.NET Framework 4.8 inbox csc.exe).
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = false
+
+[*.{json,md,yml,yaml,svg,sh}]
+indent_size = 2
+
+[*.cs]
+# Flat root namespace `namespace MiniFanControl` is intentional across Core/, Curves/, Hardware/, Telemetry/, Ui/, and Tests/.
+dotnet_diagnostic.IDE0130.severity = none
+
+# Keep block-scoped namespaces and C# 5 syntax so build-windows.bat (inbox .NET 4.8 csc.exe) never breaks.
+csharp_style_namespace_declarations = block_scoped:silent
+csharp_style_expression_bodied_methods = false:silent
+csharp_style_expression_bodied_constructors = false:silent
+csharp_style_expression_bodied_operators = false:silent
+csharp_style_expression_bodied_properties = false:silent
+csharp_style_expression_bodied_indexers = false:silent
+csharp_style_expression_bodied_accessors = false:silent
+csharp_style_expression_bodied_lambdas = false:silent
+csharp_style_expression_bodied_local_functions = false:silent
+csharp_style_inlined_variable_declaration = false:silent
+csharp_style_throw_expression = false:silent
+csharp_style_conditional_delegate_call = false:silent
+csharp_style_pattern_matching_over_is_with_cast_check = false:silent
+csharp_style_pattern_matching_over_as_with_null_check = false:silent
+csharp_style_prefer_switch_expression = false:silent
+csharp_style_prefer_pattern_matching = false:silent
+csharp_style_prefer_not_pattern = false:silent
+csharp_style_prefer_extended_property_pattern = false:silent
+csharp_style_prefer_index_operator = false:silent
+csharp_style_prefer_range_operator = false:silent
+csharp_style_prefer_null_check_over_type_check = false:silent
+csharp_prefer_simple_using_statement = false:silent
+csharp_prefer_static_local_function = false:silent
+csharp_style_implicit_object_creation_when_type_is_apparent = false:silent
+csharp_style_prefer_primary_constructors = false:silent
+dotnet_style_coalesce_expression = false:silent
+dotnet_style_null_propagation = false:silent
+dotnet_style_object_initializer = false:silent
+dotnet_style_collection_initializer = false:silent
+dotnet_style_prefer_collection_expression = false:silent
+dotnet_style_prefer_compound_assignment = false:silent
+dotnet_style_prefer_simplified_interpolation = false:silent
+dotnet_style_prefer_auto_properties = false:silent
+dotnet_style_prefer_is_null_check_over_reference_equality_method = false:silent
+
+# Silence C# 6+ modernization diagnostics that would break inbox .NET 4.8 csc.exe
+dotnet_diagnostic.IDE0016.severity = none
+dotnet_diagnostic.IDE0017.severity = none
+dotnet_diagnostic.IDE0018.severity = none
+dotnet_diagnostic.IDE0019.severity = none
+dotnet_diagnostic.IDE0020.severity = none
+dotnet_diagnostic.IDE0021.severity = none
+dotnet_diagnostic.IDE0022.severity = none
+dotnet_diagnostic.IDE0023.severity = none
+dotnet_diagnostic.IDE0024.severity = none
+dotnet_diagnostic.IDE0025.severity = none
+dotnet_diagnostic.IDE0026.severity = none
+dotnet_diagnostic.IDE0027.severity = none
+dotnet_diagnostic.IDE0028.severity = none
+dotnet_diagnostic.IDE0029.severity = none
+dotnet_diagnostic.IDE0030.severity = none
+dotnet_diagnostic.IDE0031.severity = none
+dotnet_diagnostic.IDE0034.severity = none
+dotnet_diagnostic.IDE0038.severity = none
+dotnet_diagnostic.IDE0042.severity = none
+dotnet_diagnostic.IDE0046.severity = none
+dotnet_diagnostic.IDE0053.severity = none
+dotnet_diagnostic.IDE0054.severity = none
+dotnet_diagnostic.IDE0056.severity = none
+dotnet_diagnostic.IDE0057.severity = none
+dotnet_diagnostic.IDE0063.severity = none
+dotnet_diagnostic.IDE0066.severity = none
+dotnet_diagnostic.IDE0071.severity = none
+dotnet_diagnostic.IDE0074.severity = none
+dotnet_diagnostic.IDE0075.severity = none
+dotnet_diagnostic.IDE0078.severity = none
+dotnet_diagnostic.IDE0083.severity = none
+dotnet_diagnostic.IDE0090.severity = none
+dotnet_diagnostic.IDE0161.severity = none
+dotnet_diagnostic.IDE0250.severity = none
+dotnet_diagnostic.IDE0251.severity = none
+dotnet_diagnostic.IDE0270.severity = none
+dotnet_diagnostic.IDE0290.severity = none
+dotnet_diagnostic.IDE0300.severity = none
+dotnet_diagnostic.IDE0301.severity = none
+dotnet_diagnostic.IDE0305.severity = none
+dotnet_diagnostic.IDE1005.severity = none
