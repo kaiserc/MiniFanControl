@@ -223,7 +223,9 @@ namespace MiniFanControl
             string ramLoadPkPart = (st.DdrStickCount == 2 && stats != null && stats.MaxRamLoad > 0)
                 ? string.Format(" • ▲{0}%", stats.MaxRamLoad)
                 : "";
-            string ramSpdPart = st.RamSpeedMhz > 0 ? string.Format("{0} MHz", st.RamSpeedMhz) : "DDR5";
+            string ramSpdPart = st.RamSpeedMhz > 0
+                ? (st.IsSystemRamSpeedRatedOnly ? string.Format("{0} MHz (Rated)", st.RamSpeedMhz) : string.Format("{0} MHz", st.RamSpeedMhz))
+                : "DDR5";
             string fclkPart = st.FabricClockMhz > 0
                 ? string.Format(" • FCLK {0} MHz{1}", st.FabricClockMhz, st.IsFabricSynced ? " (1:1)" : "")
                 : "";

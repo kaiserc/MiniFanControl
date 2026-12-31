@@ -148,8 +148,9 @@ namespace MiniFanControl
                 return 0;
             }
         }
-        public int SystemRamSpeedMt; // Actual system DRAM MT/s from SMBIOS Type 17 (prevents dGPU VRAM clock leakage on desktops)
-        public int RamSpeedMhz       // Dual Data Rate (DDR) effective transfer speed (e.g. 5600 / 6000 MT/s)
+        public int SystemRamSpeedMt;        // SMBIOS Type 17 Configured Memory Speed (0x20), or rated capability (0x15) when IsSystemRamSpeedRatedOnly is true
+        public bool IsSystemRamSpeedRatedOnly; // True when SMBIOS omitted Configured Memory Speed (0x20) and only rated max capability (0x15) was reported
+        public int RamSpeedMhz              // Dual Data Rate (DDR) effective transfer speed (e.g. 5600 / 6000 MT/s)
         {
             get
             {
@@ -705,10 +706,17 @@ namespace MiniFanControl
                 string standard = baseMclk >= 3200
                     ? string.Format("LPDDR5X-{0}", effRamMt)
                     : (baseMclk >= 2400 ? string.Format("DDR5-{0}", effRamMt) : string.Format("DDR4-{0}", effRamMt));
-                sb.AppendFormat(Loc.T("Tip_Ram_Speed", "• Memory Speed (Dual Data Rate): {0} MT/s ({1})") + "\r\n", effRamMt, standard);
-                if (!IsDiscreteGpu || SystemRamSpeedMt <= 0)
+                if (SystemRamSpeedMt > 0 && IsSystemRamSpeedRatedOnly)
                 {
-                    sb.AppendFormat(Loc.T("Tip_Ram_BaseClk", "  - Base Memory Clock (PMLOG_CLK_MEMCLK): {0} MHz (Real MCLK • {1} MT/s Dual Data Rate)") + "\r\n", baseMclk, effRamMt);
+                    sb.AppendFormat(Loc.T("Tip_Ram_SpeedRated", "• Memory Speed (SMBIOS Rated Max — Configured Speed Unavailable): {0} MT/s ({1})") + "\r\n", effRamMt, standard);
+                }
+                else
+                {
+                    sb.AppendFormat(Loc.T("Tip_Ram_Speed", "• Memory Speed (Dual Data Rate): {0} MT/s ({1})") + "\r\n", effRamMt, standard);
+                    if (!IsDiscreteGpu || SystemRamSpeedMt <= 0)
+                    {
+                        sb.AppendFormat(Loc.T("Tip_Ram_BaseClk", "  - Base Memory Clock (PMLOG_CLK_MEMCLK): {0} MHz (Real MCLK • {1} MT/s Dual Data Rate)") + "\r\n", baseMclk, effRamMt);
+                    }
                 }
             }
             if (DdrStickCount == 2 && DdrTemp1 > 0 && DdrTemp2 > 0)

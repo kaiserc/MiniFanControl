@@ -781,7 +781,8 @@ namespace MiniFanControl
                 }
                 if (st.RamSpeedMhz > 0)
                 {
-                    AddRow(rows, filter, "Memory", "Memory Transfer Rate",
+                    AddRow(rows, filter, "Memory",
+                        st.IsSystemRamSpeedRatedOnly ? "Memory Transfer Rate (Rated Max)" : "Memory Transfer Rate",
                         string.Format(CultureInfo.InvariantCulture, "{0} MT/s", st.RamSpeedMhz), "--", "--", "--", SensorValueKind.Clock);
                 }
                 if (st.FabricClockMhz > 0)

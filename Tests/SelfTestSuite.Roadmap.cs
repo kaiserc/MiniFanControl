@@ -7927,10 +7927,10 @@ namespace MiniFanControl
                 rsmbExpo[50 + 0x20] = (byte)(9999 & 0xFF); rsmbExpo[50 + 0x21] = (byte)((9999 >> 8) & 0xFF);
 
                 int expoMt, stickCountA;
-                bool hasDdr4A;
-                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbExpo, rsmbExpo.Length, out stickCountA, out hasDdr4A, out expoMt);
+                bool hasDdr4A, expoIsRated;
+                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbExpo, rsmbExpo.Length, out stickCountA, out hasDdr4A, out expoMt, out expoIsRated);
 
-                // Fallback entry where ConfiguredMemorySpeed == 0 -> uses rated Speed (5600)
+                // Fallback entry where ConfiguredMemorySpeed == 0 -> uses rated Speed (5600) AND explicitly sets isRatedFallback = true
                 byte[] rsmbFallback = new byte[8 + 40 + 2];
                 rsmbFallback[8 + 0] = 17;
                 rsmbFallback[8 + 1] = 40;
@@ -7939,21 +7939,42 @@ namespace MiniFanControl
                 rsmbFallback[8 + 0x15] = (byte)(5600 & 0xFF); rsmbFallback[8 + 0x16] = (byte)((5600 >> 8) & 0xFF);
                 rsmbFallback[8 + 0x20] = 0; rsmbFallback[8 + 0x21] = 0;
                 int fallbackMt, stickCountB;
-                bool hasDdr4B;
-                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbFallback, rsmbFallback.Length, out stickCountB, out hasDdr4B, out fallbackMt);
-                bool smbiosSpeedOk = stickCountA == 1 && !hasDdr4A && expoMt == 6000 && stickCountB == 1 && !hasDdr4B && fallbackMt == 5600;
+                bool hasDdr4B, fallbackIsRated;
+                Ddr5SpdSensor.ParseSmbiosType17Info(rsmbFallback, rsmbFallback.Length, out stickCountB, out hasDdr4B, out fallbackMt, out fallbackIsRated);
+                bool smbiosSpeedOk = stickCountA == 1 && !hasDdr4A && expoMt == 6000 && !expoIsRated
+                    && stickCountB == 1 && !hasDdr4B && fallbackMt == 5600 && fallbackIsRated;
 
-                // B. FanStatus.RamSpeedMhz & FormatRamTooltip: dGPU VRAM clock never leaks into DDR5 speed
-                FanStatus dgpuWithSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 6000, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
+                // B. FanStatus.RamSpeedMhz, FormatRamTooltip & UI rated-vs-configured provenance
+                FanStatus dgpuWithSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 6000, IsSystemRamSpeedRatedOnly = false, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
+                FanStatus dgpuRatedOnly = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 2728, SystemRamSpeedMt = 5600, IsSystemRamSpeedRatedOnly = true, DdrTemp = 44, RamUsedGb = 24.0, RamTotalGb = 63.4, RamLoadPct = 38 };
                 FanStatus dgpuNoSmbios = new FanStatus { IsDiscreteGpu = true, MemClockMhz = 1973, SystemRamSpeedMt = 0, DdrTemp = 44 };
                 FanStatus apuFallback = new FanStatus { IsDiscreteGpu = false, MemClockMhz = 2800, SystemRamSpeedMt = 0, DdrTemp = 44 };
                 string dgpuTip = dgpuWithSmbios.FormatRamTooltip(null);
+                string ratedTip = dgpuRatedOnly.FormatRamTooltip(null);
+                ThemePalette pal227 = ThemePalette.Resolve(ThemePreference.StandbyOled, true);
+                TelemetryTileViewModel ratedTile = DashboardTelemetryPresenter.BuildRamTile(dgpuRatedOnly, null, false, DateTime.UtcNow, pal227, pal227.Text, pal227.Danger);
+                List<SensorRow> ratedRows = new List<SensorRow>();
+                LiveSensorsRowBuilder.PopulateRows(ratedRows, dgpuRatedOnly, null, new SensorsTableContext { IsDesktopPlatform = true }, false, "", null, null, false);
+                bool ratedSensorRowOk = false;
+                for (int ri = 0; ri < ratedRows.Count; ri++)
+                {
+                    if (!ratedRows[ri].IsGroupHeader && ratedRows[ri].Name == "Memory Transfer Rate (Rated Max)")
+                    {
+                        ratedSensorRowOk = true;
+                        break;
+                    }
+                }
                 bool ramIsolationOk = dgpuWithSmbios.RamSpeedMhz == 6000
                     && dgpuNoSmbios.RamSpeedMhz == 0
                     && apuFallback.RamSpeedMhz == 5600
                     && dgpuTip.IndexOf("6000 MT/s", StringComparison.Ordinal) >= 0
+                    && dgpuTip.IndexOf("Rated", StringComparison.Ordinal) < 0
                     && dgpuTip.IndexOf("5456", StringComparison.Ordinal) < 0
-                    && dgpuTip.IndexOf("PMLOG_CLK_MEMCLK", StringComparison.Ordinal) < 0;
+                    && dgpuTip.IndexOf("PMLOG_CLK_MEMCLK", StringComparison.Ordinal) < 0
+                    && ratedTip.IndexOf("Rated Max", StringComparison.Ordinal) >= 0
+                    && ratedTip.IndexOf("5600 MT/s", StringComparison.Ordinal) >= 0
+                    && ratedTile.Detail2.IndexOf("5600 MHz (Rated)", StringComparison.Ordinal) >= 0
+                    && ratedSensorRowOk;
 
                 // C. Desktop Auto-Tune curve label avoids Mini PC "35W" TDP tag while Mini PC preserves it
                 string deskSum, miniSum;

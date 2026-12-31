@@ -30,9 +30,11 @@ namespace MiniFanControl
         private static int _cachedDdrStickCount = 0;
         private static bool? _cachedSmbiosHasDdr4 = null;
         private static int? _cachedSmbiosRamSpeedMt = null;
+        private static bool? _cachedSmbiosRamSpeedIsRatedOnly = null;
         private static bool _ddr4Page0RecoveryAttempted = false;
         internal static bool? SimulatedSmbiosHasDdr4ForTest = null;
         internal static int? SimulatedSmbiosRamSpeedMtForTest = null;
+        internal static bool? SimulatedSmbiosRamSpeedIsRatedOnlyForTest = null;
 
         private static readonly RefreshThrottle _spdDiscoveryThrottle = new RefreshThrottle(TimeSpan.FromSeconds(30), TimeSpan.Zero);
         private static readonly RefreshThrottle _spdThrottleStick0 = new RefreshThrottle(TimeSpan.FromMilliseconds(1500), TimeSpan.Zero);
@@ -62,9 +64,11 @@ namespace MiniFanControl
                 _discoveredAddrs = null;
                 _cachedSmbiosHasDdr4 = null;
                 _cachedSmbiosRamSpeedMt = null;
+                _cachedSmbiosRamSpeedIsRatedOnly = null;
                 _ddr4Page0RecoveryAttempted = false;
                 SimulatedSmbiosHasDdr4ForTest = null;
                 SimulatedSmbiosRamSpeedMtForTest = null;
+                SimulatedSmbiosRamSpeedIsRatedOnlyForTest = null;
                 _cachedSpd1 = 0;
                 _cachedSpd2 = 0;
                 _cachedSpd1Ok = false;
@@ -837,14 +841,22 @@ namespace MiniFanControl
         internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4)
         {
             int unusedSpeed;
-            ParseSmbiosType17Info(buf, read, out populatedStickCount, out hasDdr4, out unusedSpeed);
+            bool unusedRated;
+            ParseSmbiosType17Info(buf, read, out populatedStickCount, out hasDdr4, out unusedSpeed, out unusedRated);
         }
 
         internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4, out int configuredSpeedMt)
         {
+            bool unusedRated;
+            ParseSmbiosType17Info(buf, read, out populatedStickCount, out hasDdr4, out configuredSpeedMt, out unusedRated);
+        }
+
+        internal static void ParseSmbiosType17Info(byte[] buf, int read, out int populatedStickCount, out bool hasDdr4, out int speedMt, out bool isRatedFallback)
+        {
             populatedStickCount = 0;
             hasDdr4 = false;
-            configuredSpeedMt = 0;
+            speedMt = 0;
+            isRatedFallback = false;
             if (buf == null || read < 8 || buf.Length < read) return;
 
             int ratedFallbackMt = 0;
@@ -866,14 +878,14 @@ namespace MiniFanControl
                         {
                             hasDdr4 = true;
                         }
-                        // SMBIOS 2.7+ Configured Memory Speed at offset 0x20 (actual running MT/s, e.g. 6000 for DDR5-6000 EXPO)
+                        // SMBIOS 2.7+ Configured Memory Speed at offset 0x20 (actual configured operating MT/s, e.g. 6000 for DDR5-6000 EXPO)
                         if (len >= 0x22 && offset + 0x22 <= read)
                         {
                             ushort cfgSpd = (ushort)(buf[offset + 0x20] | (buf[offset + 0x21] << 8));
-                            if (cfgSpd >= 1600 && cfgSpd <= 12800 && cfgSpd > configuredSpeedMt)
-                                configuredSpeedMt = cfgSpd;
+                            if (cfgSpd >= 1600 && cfgSpd <= 12800 && cfgSpd > speedMt)
+                                speedMt = cfgSpd;
                         }
-                        // SMBIOS 2.3+ rated Speed at offset 0x15 as fallback when Configured Speed is unset
+                        // SMBIOS 2.3+ Speed at offset 0x15 (module rated max capability — NOT current operating speed)
                         if (len >= 0x17 && offset + 0x17 <= read)
                         {
                             ushort ratedSpd = (ushort)(buf[offset + 0x15] | (buf[offset + 0x16] << 8));
@@ -889,8 +901,11 @@ namespace MiniFanControl
                 offset += 2;
             }
 
-            if (configuredSpeedMt <= 0 && ratedFallbackMt > 0)
-                configuredSpeedMt = ratedFallbackMt;
+            if (speedMt <= 0 && ratedFallbackMt > 0)
+            {
+                speedMt = ratedFallbackMt;
+                isRatedFallback = true;
+            }
         }
 
         internal static bool DetectSmbiosHasDdr4()
@@ -905,17 +920,34 @@ namespace MiniFanControl
         }
 
         /// <summary>
-        /// Returns the system DRAM transfer rate in MT/s from SMBIOS Type 17 (Configured Memory Speed,
-        /// falling back to rated Speed). Cached after first probe; returns 0 if unavailable.
+        /// Returns the system DRAM transfer rate in MT/s from SMBIOS Type 17 (Configured Memory Speed at offset 0x20,
+        /// or rated capability at offset 0x15 when Configured Memory Speed is unavailable). Cached after first probe; returns 0 if unavailable.
         /// </summary>
         public static int GetConfiguredRamSpeedMt()
         {
+            bool unusedRated;
+            return GetConfiguredRamSpeedMt(out unusedRated);
+        }
+
+        /// <summary>
+        /// Returns the system DRAM transfer rate in MT/s from SMBIOS Type 17 and sets <paramref name="isRatedFallback"/>
+        /// to true when firmware omitted Configured Memory Speed (0x20) and only rated module capability (0x15) was available.
+        /// </summary>
+        public static int GetConfiguredRamSpeedMt(out bool isRatedFallback)
+        {
             if (SimulatedSmbiosRamSpeedMtForTest.HasValue)
+            {
+                isRatedFallback = SimulatedSmbiosRamSpeedIsRatedOnlyForTest ?? false;
                 return SimulatedSmbiosRamSpeedMtForTest.Value;
+            }
             if (_cachedSmbiosRamSpeedMt.HasValue)
+            {
+                isRatedFallback = _cachedSmbiosRamSpeedIsRatedOnly ?? false;
                 return _cachedSmbiosRamSpeedMt.Value;
+            }
 
             DetectPhysicalMemoryStickCountFromSmbios();
+            isRatedFallback = _cachedSmbiosRamSpeedIsRatedOnly ?? false;
             return _cachedSmbiosRamSpeedMt ?? 0;
         }
 
@@ -929,6 +961,7 @@ namespace MiniFanControl
                 {
                     _cachedSmbiosHasDdr4 = false;
                     _cachedSmbiosRamSpeedMt = 0;
+                    _cachedSmbiosRamSpeedIsRatedOnly = false;
                     return 0;
                 }
 
@@ -940,9 +973,11 @@ namespace MiniFanControl
                     int count;
                     bool hasDdr4;
                     int speedMt;
-                    ParseSmbiosType17Info(buf, (int)read, out count, out hasDdr4, out speedMt);
+                    bool isRated;
+                    ParseSmbiosType17Info(buf, (int)read, out count, out hasDdr4, out speedMt, out isRated);
                     _cachedSmbiosHasDdr4 = hasDdr4;
                     _cachedSmbiosRamSpeedMt = speedMt;
+                    _cachedSmbiosRamSpeedIsRatedOnly = isRated;
                     return count;
                 }
                 finally
@@ -954,6 +989,7 @@ namespace MiniFanControl
             {
                 _cachedSmbiosHasDdr4 = false;
                 _cachedSmbiosRamSpeedMt = 0;
+                _cachedSmbiosRamSpeedIsRatedOnly = false;
                 return 0;
             }
         }

@@ -1514,13 +1514,14 @@ namespace MiniFanControl
             int activeGamePid = 0;
 
             int smbiosRamSpeedMt = 0;
+            bool smbiosRamSpeedIsRatedOnly = false;
             bool preResolvedDiscreteGpu = false;
             if (!_isSimulatedMode)
             {
                 if (!LeanServiceMode)
                 {
                     SystemStorageMemorySensor.Sample(out nvme, out mem);
-                    smbiosRamSpeedMt = Ddr5SpdSensor.GetConfiguredRamSpeedMt();
+                    smbiosRamSpeedMt = Ddr5SpdSensor.GetConfiguredRamSpeedMt(out smbiosRamSpeedIsRatedOnly);
                     // Read-only architectural APERF/MPERF MSRs (0xC00000E7/0xC00000E8) are safe on all AMD CPUs
                     // including read-only/unverified desktop motherboards (e.g. AM5 X870E + 9800X3D);
                     // zero-driver native Windows PDH % Processor Performance provides automatic fallback.
@@ -1551,11 +1552,12 @@ namespace MiniFanControl
                         (Profile != null && Profile.IsReadOnly && (rad.SmartAccessMemory || adlPowerWatts > 95 || gfxClk > 2950));
 
                     // On discrete-GPU desktops, ADL memClk & adlFclk belong to the discrete GPU (GDDR6/dGPU FCLK),
-                    // not the CPU's system DDR5 or Infinity Fabric — use SMBIOS DDR5 MCLK instead so idle GPU downclocking
-                    // never makes RAM speed / CPU FCLK swing wildly.
+                    // not the CPU's system DDR5 or Infinity Fabric — use configured SMBIOS DDR5 MCLK (never rated-only
+                    // capability) so idle GPU downclocking never makes RAM speed / CPU FCLK swing wildly.
+                    int configuredSmbiosMclk = (smbiosRamSpeedMt > 0 && !smbiosRamSpeedIsRatedOnly) ? (smbiosRamSpeedMt / 2) : 0;
                     int smuMemClk = preResolvedDiscreteGpu
-                        ? (smbiosRamSpeedMt > 0 ? smbiosRamSpeedMt / 2 : 0)
-                        : (memClk > 0 ? memClk : (smbiosRamSpeedMt > 0 ? smbiosRamSpeedMt / 2 : 0));
+                        ? configuredSmbiosMclk
+                        : (memClk > 0 ? memClk : configuredSmbiosMclk);
                     int smuAdlFclk = preResolvedDiscreteGpu ? 0 : adlFclk;
                     smu = AmdSmuSiliconSensor.Sample(
                         cpuPwr > 0 ? cpuPwr : (apuPower > 0 ? apuPower : 15),
@@ -1686,6 +1688,7 @@ namespace MiniFanControl
                 GfxVoltageMv = gfxVolt,
                 MemClockMhz = memClk,
                 SystemRamSpeedMt = smbiosRamSpeedMt,
+                IsSystemRamSpeedRatedOnly = smbiosRamSpeedIsRatedOnly,
                 GpuHotspotTemp = hotspot,
                 GpuMemTemp = gpuMemTemp,
                 GpuFanRpm = gpuFanRpm,
